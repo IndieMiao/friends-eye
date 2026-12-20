@@ -63,7 +63,7 @@ a {
   display: grid;
   grid-template-columns: calc(var(--tap-min) * 2) minmax(0, 1fr) calc(var(--tap-min) * 2);
   align-items: center;
-  min-height: calc(var(--navbar-height) + var(--safe-top));
+  height: calc(var(--navbar-height) + var(--safe-top) + var(--border-width));
   padding: var(--safe-top) max(var(--space-1), var(--safe-right)) 0 max(var(--space-1), var(--safe-left));
   background: var(--color-overlay);
   border-bottom: var(--border-width) solid var(--color-border);
