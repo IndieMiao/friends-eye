@@ -7,4 +7,5 @@ export interface HealthResponse {
 }
 
 export * from "./account.js";
+export * from "./chat.js";
 export * from "./config.js";

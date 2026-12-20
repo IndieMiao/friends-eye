@@ -1,6 +1,7 @@
-import type { AccountSettings } from "../config.js";
+import type { AccountSettings, PhotoSettings } from "../config.js";
 import type { Db } from "../db/index.js";
 import type { AttemptLimiter } from "../http/rate-limit.js";
+import type { PhotoStore } from "../storage/photo-store.js";
 
 /** 业务路由共用的依赖。now 可注入，测试里用来拨时间。 */
 export interface RouteContext {
@@ -8,6 +9,8 @@ export interface RouteContext {
   settings: AccountSettings;
   now: () => Date;
   limiter: AttemptLimiter;
+  photoStore: PhotoStore;
+  photoSettings: PhotoSettings;
 }
 
 /** 码一类的请求体字段：限制长度，防止超大输入。 */

@@ -1,7 +1,16 @@
 // Drizzle 表定义；改动后运行 `pnpm --filter @friends-eye/server db:generate` 生成迁移。
 // 时间都存毫秒时间戳。令牌和各种码只存 SHA-256 哈希（十六进制），不存明文。
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  type AnySQLiteColumn,
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
@@ -115,4 +124,82 @@ export const transferCodes = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [index("transfer_codes_user_idx").on(t.userId)],
+);
+
+/**
+ * 照片：文件存在本机磁盘（见 src/storage/），这里只记元数据。
+ * 上传时已转正、去掉全部 EXIF/XMP（含定位），存原图和缩略图两份 JPEG。
+ */
+export const photos = sqliteTable(
+  "photos",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id),
+    caption: text("caption"),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    thumbWidth: integer("thumb_width").notNull(),
+    thumbHeight: integer("thumb_height").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("photos_group_created_idx").on(t.groupId, t.createdAt)],
+);
+
+/** 群时间线：一个群一条，文字消息和照片按发出时间混排。照片的配文记在 photos 上。 */
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind", { enum: ["text", "photo"] }).notNull(),
+    text: text("text"),
+    photoId: text("photo_id")
+      .unique()
+      .references(() => photos.id),
+    /** 手机端生成的发送编号，重试时用来去重。 */
+    clientId: text("client_id"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    index("messages_group_created_idx").on(t.groupId, t.createdAt),
+    uniqueIndex("messages_author_client_idx").on(t.authorId, t.clientId),
+    check(
+      "messages_kind_shape",
+      sql`(${t.kind} = 'text' and ${t.text} is not null and ${t.photoId} is null) or (${t.kind} = 'photo' and ${t.text} is null and ${t.photoId} is not null)`,
+    ),
+  ],
+);
+
+/** 照片评论：以照片为根。直接评论 parent_id 为空；回复的 parent_id 指向被回复的评论，root_id 指向所在的那条直接评论。 */
+export const photoComments = sqliteTable(
+  "photo_comments",
+  {
+    id: text("id").primaryKey(),
+    photoId: text("photo_id")
+      .notNull()
+      .references(() => photos.id),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id),
+    parentId: text("parent_id").references((): AnySQLiteColumn => photoComments.id),
+    rootId: text("root_id").references((): AnySQLiteColumn => photoComments.id),
+    text: text("text").notNull(),
+    clientId: text("client_id"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    index("photo_comments_photo_created_idx").on(t.photoId, t.createdAt),
+    uniqueIndex("photo_comments_author_client_idx").on(t.authorId, t.clientId),
+    check("photo_comments_reply_shape", sql`(${t.parentId} is null) = (${t.rootId} is null)`),
+  ],
 );

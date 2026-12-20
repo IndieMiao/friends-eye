@@ -1,0 +1,218 @@
+import {
+  type AuthorRef,
+  MESSAGE_MAX_LENGTH,
+  type PhotoInfo,
+  type TimelineItem,
+  type TimelineResponse,
+} from "@friends-eye/shared";
+import { and, asc, desc, eq, gt, gte, lt, or, type SQL, sql } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { Db } from "../db/index.js";
+import { messages, photoComments, photos, users } from "../db/schema.js";
+import type { Q, UserRow } from "./accounts.js";
+import { invalidInput } from "./errors.js";
+import { randomId } from "./secrets.js";
+import { cleanText } from "./text.js";
+import { requireJoinedAt } from "./visibility.js";
+
+export interface PageQuery {
+  before?: string | undefined;
+  after?: string | undefined;
+  limit: number;
+}
+
+/** 同一毫秒发出的内容按插入顺序排：时间相同再比 rowid。 */
+export const messageRowid = sql<number>`${messages}.rowid`;
+
+/** 照片的评论和回复总数。 */
+export const photoCommentCount = (photoId: AnySQLiteColumn) =>
+  sql<number>`(select count(*) from ${photoComments} where ${photoComments.photoId} = ${photoId})`;
+
+/** 时间线条目连同作者和照片一起查出来的一行。 */
+const timelineColumns = {
+  id: messages.id,
+  groupId: messages.groupId,
+  kind: messages.kind,
+  text: messages.text,
+  clientId: messages.clientId,
+  createdAt: messages.createdAt,
+  authorId: users.id,
+  authorNickname: users.nickname,
+  photoId: photos.id,
+  caption: photos.caption,
+  width: photos.width,
+  height: photos.height,
+  thumbWidth: photos.thumbWidth,
+  thumbHeight: photos.thumbHeight,
+  commentCount: photoCommentCount(messages.photoId),
+};
+
+function timelineSelect(q: Q) {
+  return q
+    .select(timelineColumns)
+    .from(messages)
+    .innerJoin(users, eq(users.id, messages.authorId))
+    .leftJoin(photos, eq(photos.id, messages.photoId));
+}
+
+type TimelineRow = Awaited<ReturnType<ReturnType<typeof timelineSelect>["all"]>>[number];
+
+export interface PhotoRowFields {
+  photoId: string;
+  groupId: string;
+  authorId: string;
+  authorNickname: string;
+  caption: string | null;
+  width: number;
+  height: number;
+  thumbWidth: number;
+  thumbHeight: number;
+  createdAt: Date;
+  commentCount: number;
+}
+
+export function toPhotoInfo(row: PhotoRowFields): PhotoInfo {
+  return {
+    id: row.photoId,
+    groupId: row.groupId,
+    author: { id: row.authorId, nickname: row.authorNickname },
+    caption: row.caption,
+    createdAt: row.createdAt.toISOString(),
+    full: { width: row.width, height: row.height },
+    thumb: { width: row.thumbWidth, height: row.thumbHeight },
+    commentCount: Number(row.commentCount),
+  };
+}
+
+function toTimelineItem(row: TimelineRow): TimelineItem {
+  const author: AuthorRef = { id: row.authorId, nickname: row.authorNickname };
+  const base = { id: row.id, groupId: row.groupId, author, createdAt: row.createdAt.toISOString() };
+  if (row.kind === "photo") {
+    if (row.photoId === null) throw new Error(`照片消息 ${row.id} 缺少照片`);
+    return {
+      ...base,
+      kind: "photo",
+      photo: toPhotoInfo({
+        photoId: row.photoId,
+        groupId: row.groupId,
+        authorId: row.authorId,
+        authorNickname: row.authorNickname,
+        caption: row.caption,
+        width: row.width ?? 0,
+        height: row.height ?? 0,
+        thumbWidth: row.thumbWidth ?? 0,
+        thumbHeight: row.thumbHeight ?? 0,
+        createdAt: row.createdAt,
+        commentCount: row.commentCount,
+      }),
+    };
+  }
+  return { ...base, kind: "text", text: row.text ?? "" };
+}
+
+export function getTimelineItem(q: Q, messageId: string): TimelineItem {
+  const row = timelineSelect(q).where(eq(messages.id, messageId)).get();
+  if (!row) throw new Error(`找不到时间线条目 ${messageId}`);
+  return toTimelineItem(row);
+}
+
+/**
+ * 同一个人用过的 clientId 再来时返回第一次发出的那条（不重复发）。
+ * 用在别的群里就说明手机端搞混了，按输入错误处理。
+ */
+export function findByClientId(q: Q, groupId: string, authorId: string, clientId: string): TimelineItem | null {
+  const row = q
+    .select({ id: messages.id, groupId: messages.groupId })
+    .from(messages)
+    .where(and(eq(messages.authorId, authorId), eq(messages.clientId, clientId)))
+    .get();
+  if (!row) return null;
+  if (row.groupId !== groupId) throw invalidInput("clientId 已经用过了");
+  return getTimelineItem(q, row.id);
+}
+
+export interface Created<T> {
+  value: T;
+  /** false 表示按 clientId 认出是重发，返回的是之前那条。 */
+  created: boolean;
+}
+
+/** 在群里发一条文字消息。 */
+export function sendTextMessage(
+  db: Db,
+  groupId: string,
+  user: UserRow,
+  input: { text: string; clientId?: string | undefined },
+  now: Date,
+): Created<TimelineItem> {
+  const text = cleanText(input.text, "消息", MESSAGE_MAX_LENGTH);
+  return db.transaction(
+    (tx) => {
+      requireJoinedAt(tx, groupId, user.id);
+      if (input.clientId !== undefined) {
+        const existing = findByClientId(tx, groupId, user.id, input.clientId);
+        if (existing) return { value: existing, created: false };
+      }
+      const id = randomId();
+      tx.insert(messages)
+        .values({
+          id,
+          groupId,
+          authorId: user.id,
+          kind: "text",
+          text,
+          clientId: input.clientId ?? null,
+          createdAt: now,
+        })
+        .run();
+      return { value: getTimelineItem(tx, id), created: true };
+    },
+    { behavior: "immediate" },
+  );
+}
+
+/** 找到游标那条，且必须是当前用户看得到的同群条目。 */
+function messageCursor(db: Db, groupId: string, messageId: string, joinedAt: Date) {
+  const row = db
+    .select({ createdAt: messages.createdAt, rowid: messageRowid })
+    .from(messages)
+    .where(and(eq(messages.id, messageId), eq(messages.groupId, groupId), gte(messages.createdAt, joinedAt)))
+    .get();
+  if (!row) throw invalidInput("翻页位置不对");
+  return row;
+}
+
+/**
+ * 读群时间线。只返回入群之后发的条目；一页内按时间从早到晚。
+ * 不带游标读最新一页，before 往前翻，after 取之后新发的。
+ */
+export function listTimeline(db: Db, groupId: string, userId: string, query: PageQuery): TimelineResponse {
+  if (query.before !== undefined && query.after !== undefined) throw invalidInput("before 和 after 不能同时带");
+  const joinedAt = requireJoinedAt(db, groupId, userId);
+  const conditions: SQL[] = [eq(messages.groupId, groupId), gte(messages.createdAt, joinedAt)];
+  const forward = query.after !== undefined;
+  const cursorId = query.after ?? query.before;
+  if (cursorId !== undefined) {
+    const cursor = messageCursor(db, groupId, cursorId, joinedAt);
+    const condition = forward
+      ? or(
+          gt(messages.createdAt, cursor.createdAt),
+          and(eq(messages.createdAt, cursor.createdAt), sql`${messageRowid} > ${cursor.rowid}`),
+        )
+      : or(
+          lt(messages.createdAt, cursor.createdAt),
+          and(eq(messages.createdAt, cursor.createdAt), sql`${messageRowid} < ${cursor.rowid}`),
+        );
+    if (condition) conditions.push(condition);
+  }
+  const order = forward ? [asc(messages.createdAt), asc(messageRowid)] : [desc(messages.createdAt), desc(messageRowid)];
+  const rows = timelineSelect(db)
+    .where(and(...conditions))
+    .orderBy(...order)
+    .limit(query.limit + 1)
+    .all();
+  const hasMore = rows.length > query.limit;
+  const page = rows.slice(0, query.limit).map(toTimelineItem);
+  if (!forward) page.reverse();
+  return { items: page, hasMore };
+}
