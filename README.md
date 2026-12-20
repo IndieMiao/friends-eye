@@ -1,6 +1,6 @@
 # friends-eye
 
-「朋友眼里的我」手机端。当前只有工程骨架：占位首页显示后端健康检查的结果，还没有业务功能。
+「朋友眼里的我」手机端。当前有界面框架：底部四个主入口（照片、群聊、拍照、关于我）和交互稿 v2 各画面的占位页面，只有深色主题，还没有接业务数据。界面规范和界面验收清单见 [docs/design/ui-guidelines.md](docs/design/ui-guidelines.md)。
 
 技术栈（FEY-C-2 方案，所有者已确认）：可添加到主屏幕的手机网页应用（PWA），React + Vite + vite-plugin-pwa 写前端，Node 24 + Fastify 写后端，SQLite + Drizzle 存数据，pnpm 工作区管理。
 
@@ -33,7 +33,7 @@ pnpm dev
 - 后端：<http://127.0.0.1:3000>，健康检查 <http://127.0.0.1:3000/api/health>
 - 手机端：<http://127.0.0.1:5173>，开发服务器把 `/api` 转发给后端
 
-用电脑浏览器打开 <http://127.0.0.1:5173>，在开发者工具里切到手机机型。后端和数据库正常时首页显示“后端正常”，后端没启动或数据库打不开时显示“连不上后端”。
+用电脑浏览器打开 <http://127.0.0.1:5173>，在开发者工具里切到手机机型。打开后进入“照片”。后端连接状态在 关于我 › 设置 › 服务器：后端和数据库正常时显示“正常”，后端没启动或数据库打不开时显示“连不上”。
 
 本机数据库默认在 `apps/server/data/friends-eye.db`，`data/` 目录不进仓库。表定义写在 `apps/server/src/db/schema.ts`，改动后用 `pnpm --filter @friends-eye/server db:generate` 生成迁移文件（drizzle-kit）。
 
