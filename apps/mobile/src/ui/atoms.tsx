@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, useId } from "react";
 import { Link } from "../router/Router.js";
 
 export function Avatar({ name, size = "m" }: { name: string; size?: "s" | "m" | "l" }) {
@@ -18,14 +18,30 @@ export function PhotoBox({ label }: { label: string }) {
   );
 }
 
-export function Chip({ children, to }: { children: ReactNode; to?: string }) {
-  return to ? (
-    <Link to={to} className="chip">
-      {children}
-    </Link>
-  ) : (
-    <span className="chip">{children}</span>
-  );
+interface ChipProps {
+  children: ReactNode;
+  to?: string;
+  /** 传了就是可点的切换按钮，selected 表示当前选中。 */
+  onClick?: () => void;
+  selected?: boolean;
+}
+
+export function Chip({ children, to, onClick, selected }: ChipProps) {
+  if (to) {
+    return (
+      <Link to={to} className="chip">
+        {children}
+      </Link>
+    );
+  }
+  if (onClick) {
+    return (
+      <button type="button" className="chip" data-selected={selected} aria-pressed={selected} onClick={onClick}>
+        {children}
+      </button>
+    );
+  }
+  return <span className="chip">{children}</span>;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" };
@@ -57,12 +73,85 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
-/** 表单字段占位：框架阶段只展示结构，不可编辑。 */
-export function Field({ label, value, placeholder }: { label: string; value?: string; placeholder?: string }) {
+/** 引用块：朋友写的原话，可带署名。 */
+export function Quote({ children, by }: { children: ReactNode; by?: string | undefined }) {
   return (
-    <label className="field">
-      <span className="field__label">{label}</span>
-      <input className="field__input" readOnly value={value ?? ""} placeholder={placeholder} />
-    </label>
+    <blockquote className="quote">
+      <p className="quote__text">{children}</p>
+      {by ? (
+        <footer className="quote__by">
+          <Avatar name={by} size="s" />
+          <span>{by}</span>
+        </footer>
+      ) : null}
+    </blockquote>
+  );
+}
+
+/** 只显示一次的码（恢复码等），大字居中。 */
+export function CodeBlock({ children }: { children: string }) {
+  return <p className="code-block">{children}</p>;
+}
+
+/** 失败原因，放在出错的按钮或那一行旁边。 */
+export function ErrorText({ children }: { children: ReactNode }) {
+  return (
+    <span className="error-text" role="alert">
+      {children}
+    </span>
+  );
+}
+
+interface FieldProps {
+  label: string;
+  value?: string | undefined;
+  placeholder?: string | undefined;
+  /** 不传时只展示，不可编辑（框架占位页用）。 */
+  onChange?: ((value: string) => void) | undefined;
+  /** 多行输入。 */
+  multiline?: boolean;
+  maxLength?: number | undefined;
+  name?: string | undefined;
+  autoComplete?: string | undefined;
+  autoCapitalize?: "off" | "characters" | undefined;
+  inputMode?: "text" | "numeric" | undefined;
+}
+
+/** 表单字段：标签 + 输入框。 */
+export function Field({
+  label,
+  value,
+  placeholder,
+  onChange,
+  multiline = false,
+  maxLength,
+  name,
+  autoComplete,
+  autoCapitalize,
+  inputMode,
+}: FieldProps) {
+  const id = useId();
+  const common = {
+    id,
+    className: "field__input",
+    name,
+    placeholder,
+    maxLength,
+    value: value ?? "",
+    readOnly: !onChange,
+    autoComplete,
+    autoCapitalize,
+    spellCheck: autoCapitalize === "characters" ? false : undefined,
+    onChange: onChange
+      ? (event: { currentTarget: { value: string } }) => onChange(event.currentTarget.value)
+      : undefined,
+  };
+  return (
+    <div className="field">
+      <label className="field__label" htmlFor={id}>
+        {label}
+      </label>
+      {multiline ? <textarea {...common} rows={3} /> : <input {...common} inputMode={inputMode} />}
+    </div>
   );
 }

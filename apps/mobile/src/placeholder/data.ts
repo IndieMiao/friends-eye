@@ -108,8 +108,6 @@ export const QUOTES: readonly Entry[] = [
 
 export const STORIES: readonly Entry[] = [{ id: "e7", title: "“大雨那天她带了三把伞…”", byId: "m4", groupId: "g2" }];
 
-export const INVITE_CODE = "FEY7Q2K";
-
 const UNKNOWN_GROUP: Group = { id: "", name: "群聊", memberCount: 0, preview: "", time: "" };
 const UNKNOWN_MEMBER: Member = { id: "", name: "朋友", handle: "" };
 

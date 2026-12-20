@@ -108,15 +108,15 @@
 
 页面只用下面这些组件组合，不在页面里自己拼导航栏、入口栏或列表行。缺少能力时先扩展共用组件。
 
-| 组件                                                                   | 位置                 | 说明                                                                                 |
-| ---------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
-| `Page`                                                                 | `src/app/Page.tsx`   | 顶部导航栏 + 内容 + 可选底部输入条（`footer`）。入口首页没有返回按钮，其它页面自动有 |
-| `NavBar` / `NavAction`                                                 | `src/ui/NavBar.tsx`  | 导航栏；右侧图标操作用 `NavAction`                                                   |
-| `TabBar`                                                               | `src/ui/TabBar.tsx`  | 底部四个主入口，由外壳按路由自动显示，页面不要自己放                                 |
-| `List` / `Row`                                                         | `src/ui/List.tsx`    | 分组列表；`Row` 传 `to` 时整行可点并带箭头，`tone="danger"` 用于危险操作             |
-| `Section`                                                              | `src/ui/Section.tsx` | 带小标题的一段                                                                       |
-| `Avatar`、`PhotoBox`、`Chip`、`Button`、`ButtonLink`、`Empty`、`Field` | `src/ui/atoms.tsx`   | 头像、照片占位、胶囊、按钮、空状态、表单字段                                         |
-| `Icon`                                                                 | `src/ui/Icon.tsx`    | 线条图标，颜色跟随文字                                                               |
+| 组件                                                                                                      | 位置                 | 说明                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Page`                                                                                                    | `src/app/Page.tsx`   | 顶部导航栏 + 内容 + 可选底部输入条（`footer`）。入口首页没有返回按钮，其它页面自动有；`hideBack` 只用于确认前不能离开的一步（如保存恢复码）                           |
+| `NavBar` / `NavAction`                                                                                    | `src/ui/NavBar.tsx`  | 导航栏；右侧图标操作用 `NavAction`                                                                                                                                    |
+| `TabBar`                                                                                                  | `src/ui/TabBar.tsx`  | 底部四个主入口，由外壳按路由自动显示，页面不要自己放                                                                                                                  |
+| `List` / `Row` / `RowAction` / `CheckRow`                                                                 | `src/ui/List.tsx`    | 分组列表；`Row` 传 `to` 时整行可点并带箭头，`tone="danger"` 用于危险操作；行尾文字按钮（撤销、复制）用 `RowAction` 放进 `trailing`；勾选行用 `CheckRow`               |
+| `Section`                                                                                                 | `src/ui/Section.tsx` | 带小标题的一段                                                                                                                                                        |
+| `Avatar`、`PhotoBox`、`Chip`、`Button`、`ButtonLink`、`Empty`、`Field`、`Quote`、`CodeBlock`、`ErrorText` | `src/ui/atoms.tsx`   | 头像、照片占位、胶囊（传 `onClick` 为切换按钮）、按钮、空状态、表单字段（传 `onChange` 可编辑，`multiline` 多行）、带署名的引用、只显示一次的码、出错按钮旁的失败原因 |
+| `Icon`                                                                                                    | `src/ui/Icon.tsx`    | 线条图标，颜色跟随文字                                                                                                                                                |
 
 路由登记在 `src/app/routes.ts`：每个页面一条，写明承载的交互稿画面编号和直接打开时“返回”去的上级页面；页面里的链接一律用 `pathTo(编号, 参数)` 拼地址。四个入口首页是 `/photos`、`/chats`、`/camera`、`/me`，根地址 `/` 跳到 `/photos`。
 
