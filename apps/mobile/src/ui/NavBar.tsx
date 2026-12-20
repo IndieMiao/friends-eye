@@ -20,12 +20,14 @@ interface NavBarProps {
   titlePicker?: TitlePicker | undefined;
   /** preview：可见范围预览，导航栏换成预览色。 */
   tone?: "preview" | undefined;
+  /** 标题下面常驻的一行（群聊的“聊天 / 照片墙”切换），跟导航栏一起固定在顶部。 */
+  toolbar?: ReactNode;
 }
 
-/** 顶部导航栏：左返回、中标题、右操作。顶部留出刘海安全区。 */
-export function NavBar({ title, subtitle, onBack, actions, titlePicker, tone }: NavBarProps) {
+/** 顶部导航栏：左返回、中标题、右操作，可在标题下面再带一行。顶部留出刘海安全区。 */
+export function NavBar({ title, subtitle, onBack, actions, titlePicker, tone, toolbar }: NavBarProps) {
   return (
-    <header className="navbar" data-shell="navbar" data-tone={tone}>
+    <header className="navbar" data-shell="navbar" data-tone={tone} data-toolbar={toolbar ? true : undefined}>
       <div className="navbar__side">
         {onBack ? (
           <button type="button" className="icon-button" aria-label="返回" onClick={onBack}>
@@ -59,6 +61,7 @@ export function NavBar({ title, subtitle, onBack, actions, titlePicker, tone }: 
         ) : null}
       </div>
       <div className="navbar__side navbar__side--end">{actions}</div>
+      {toolbar ? <div className="navbar__toolbar">{toolbar}</div> : null}
     </header>
   );
 }

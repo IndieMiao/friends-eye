@@ -20,6 +20,10 @@ export interface CommentDraft {
   replyTo: ReplyTarget | null;
 }
 
+/** 评论草稿的“空”：没写字也没选回复对象。讨论页和照片墙用同一份草稿。 */
+export const EMPTY_COMMENT_DRAFT: CommentDraft = { text: "", replyTo: null };
+export const isEmptyCommentDraft = (draft: CommentDraft): boolean => draft.text.trim() === "" && draft.replyTo === null;
+
 export interface ComposeDraft {
   caption: string;
   groupId: string | null;

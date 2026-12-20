@@ -18,6 +18,8 @@ interface PageProps {
   titlePicker?: TitlePicker | undefined;
   /** preview：可见范围预览，整页底色和导航栏换成预览色，和本人视图区分开。 */
   tone?: "preview" | undefined;
+  /** 导航栏标题下面常驻的一行（群聊的“聊天 / 照片墙”切换）。 */
+  toolbar?: ReactNode;
   children: ReactNode;
 }
 
@@ -25,7 +27,17 @@ interface PageProps {
  * 页面骨架：顶部导航栏 + 内容。四个入口首页没有返回按钮，其它页面都有：
  * 应用内有上一页时退回上一页，直接打开的深链接退到路由表里登记的上级页面。
  */
-export function Page({ title, subtitle, actions, footer, hideBack = false, titlePicker, tone, children }: PageProps) {
+export function Page({
+  title,
+  subtitle,
+  actions,
+  footer,
+  hideBack = false,
+  titlePicker,
+  tone,
+  toolbar,
+  children,
+}: PageProps) {
   const resolved = useCurrentRoute();
   const { back } = useRouter();
   const isTabHome = Boolean(resolved?.route.tab);
@@ -42,6 +54,7 @@ export function Page({ title, subtitle, actions, footer, hideBack = false, title
         actions={actions}
         titlePicker={titlePicker}
         tone={tone}
+        toolbar={toolbar}
         onBack={isTabHome || hideBack ? undefined : () => back(resolved ? parentPath(resolved) : HOME_PATH)}
       />
       <div className="page" data-tone={tone}>
