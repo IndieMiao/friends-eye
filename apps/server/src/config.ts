@@ -49,6 +49,8 @@ export interface ReactionSettings {
   superReactionsPerDay: number;
   /** 超级回应次数按这个时区的 0 点恢复（IANA 时区名）。 */
   superReactionTimeZone: string;
+  /** 新人长按提示在每个群最多显示几次。 */
+  longPressHintLimit: number;
 }
 
 export interface ServerConfig {
@@ -83,6 +85,7 @@ export const DEFAULT_REACTION_SETTINGS: ReactionSettings = {
   reactionsPerUserPerTarget: REACTION_DEFAULTS.reactionsPerUserPerTarget,
   superReactionsPerDay: REACTION_DEFAULTS.superReactionsPerDay,
   superReactionTimeZone: REACTION_DEFAULTS.superReactionTimeZone,
+  longPressHintLimit: REACTION_DEFAULTS.longPressHintLimit,
 };
 
 export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
@@ -184,6 +187,7 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
       "FEY_SUPER_REACTIONS_PER_DAY",
       DEFAULT_REACTION_SETTINGS.superReactionsPerDay,
     ),
+    longPressHintLimit: readPositiveInt(env, "FEY_LONG_PRESS_HINT_LIMIT", DEFAULT_REACTION_SETTINGS.longPressHintLimit),
   };
   const editors = env.FEY_CODEWORD_EDITORS;
   if (editors !== undefined && editors !== "") {

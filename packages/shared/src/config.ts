@@ -81,6 +81,8 @@ export const REACTION_DEFAULTS = {
   superReactionsPerDay: 5,
   /** 超级回应次数按哪个时区的 0 点恢复（IANA 时区名）。 */
   superReactionTimeZone: "Asia/Shanghai",
+  /** 新人长按提示在每个群最多显示几次（FEY-C-29 设计说明第 6、10 节）。 */
+  longPressHintLimit: 2,
   /** 一条消息或评论最多提到几个人。 */
   mentionsPerContent: 20,
   /** 通知每页默认条数和上限。 */
