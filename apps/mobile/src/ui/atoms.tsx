@@ -289,12 +289,15 @@ export function PhotoImage({
   height,
   alt,
   onLoad,
+  onError,
 }: {
   src: string;
   width?: number | undefined;
   height?: number | undefined;
   alt: string;
   onLoad?: (() => void) | undefined;
+  /** 没加载出来（断网、服务器出错）：页面换成 PhotoFailed，点重试再挂一张新的。 */
+  onError?: (() => void) | undefined;
 }) {
   return (
     <img
@@ -306,7 +309,56 @@ export function PhotoImage({
       loading="lazy"
       decoding="async"
       onLoad={onLoad}
+      onError={onError}
     />
+  );
+}
+
+/** 照片没加载出来时占在图位上：“图片没加载出来 ↻ 重试”，点了只重载这一张（FEY-C-10 S1）。 */
+export function PhotoFailed({ label, onRetry }: { label: string; onRetry: () => void }) {
+  return (
+    <div className="photo-box photo-box--failed" role="img" aria-label={label}>
+      <span>图片没加载出来</span>
+      <TextAction onClick={onRetry}>↻ 重试</TextAction>
+    </div>
+  );
+}
+
+interface SegmentedProps<T extends string> {
+  /** 读屏念的这组切换的名字，如“展示模式”。 */
+  label: string;
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}
+
+/** 两三段等宽的切换（群聊“聊天 / 照片墙”）：当前段实底高亮，点另一段立即切换，不用确认。 */
+export function Segmented<T extends string>({ label, options, value, onChange }: SegmentedProps<T>) {
+  return (
+    <fieldset className="segmented" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className="segmented__item tap-target"
+          aria-pressed={option.value === value}
+          onClick={() => {
+            if (option.value !== value) onChange(option.value);
+          }}
+        >
+          {option.label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** 浮在页面右下角的主操作（照片墙的“📷 发照片”），在底部安全区之上；页面内容底部自动留出它的高度。 */
+export function FloatingLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="button floating-action" data-variant="primary">
+      {children}
+    </Link>
   );
 }
 

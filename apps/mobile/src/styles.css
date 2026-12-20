@@ -67,6 +67,11 @@ a {
   padding-bottom: calc(var(--tap-min) + var(--space-4) + var(--safe-bottom) + var(--space-4));
 }
 
+/* 右下角浮着主操作（照片墙的“发照片”）时，最后一条也能滚到它上方 */
+.shell__main:has(.floating-action) {
+  padding-bottom: calc(var(--tap-min) + var(--space-4) + var(--safe-bottom) + var(--space-4));
+}
+
 .shell:has(.tabbar) .shell__main {
   padding-bottom: calc(var(--tabbar-height) + var(--safe-bottom) + var(--space-4));
 }
@@ -84,6 +89,18 @@ a {
   border-bottom: var(--border-width) solid var(--color-border);
   backdrop-filter: blur(var(--blur-bar));
   -webkit-backdrop-filter: blur(var(--blur-bar));
+}
+
+/* 导航栏标题下面再带一行（群聊“聊天 / 照片墙”切换），一起固定在顶部 */
+.navbar[data-toolbar] {
+  grid-template-rows: var(--navbar-height) var(--navbar-toolbar-height);
+  height: calc(var(--navbar-height) + var(--navbar-toolbar-height) + var(--safe-top) + var(--border-width));
+}
+
+.navbar__toolbar {
+  grid-column: 1 / -1;
+  align-self: start;
+  padding: 0 var(--space-3) var(--space-2);
 }
 
 .navbar__side {
@@ -1577,6 +1594,151 @@ button.message__body {
 
 .text-action[data-tone="danger"] {
   color: var(--color-danger);
+}
+
+/* 两段等宽的切换（群聊“聊天 / 照片墙”）：当前段实底高亮 */
+.segmented {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-bg);
+}
+
+.segmented__item {
+  flex: 1;
+  min-height: calc(var(--tap-min) - var(--space-3) - var(--border-width) * 2);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-footnote);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+}
+
+.segmented__item[aria-pressed="true"] {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-weight: var(--font-weight-bold);
+}
+
+/* 浮在右下角的主操作（照片墙的“📷 发照片”）：在底部安全区之上，内容宽于 600 时跟着内容右边缘 */
+.floating-action {
+  position: fixed;
+  right: max(var(--space-4), var(--safe-right), calc((100% - var(--content-max-width)) / 2 + var(--space-4)));
+  bottom: calc(var(--safe-bottom) + var(--space-4));
+  z-index: 10;
+  font-size: var(--font-size-body);
+}
+
+/* 照片没加载出来：图位上原地“图片没加载出来 ↻ 重试” */
+.photo-box--failed {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.photo-box--failed span {
+  margin: 0;
+}
+
+/* 照片墙：离开期间的新照片，顶部“↑ N 张新照片”，跟着导航栏固定在上面 */
+.wall__fresh {
+  position: sticky;
+  top: calc(
+    var(--navbar-height) +
+    var(--navbar-toolbar-height) +
+    var(--safe-top) +
+    var(--border-width) +
+    var(--space-2)
+  );
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  overflow: visible;
+}
+
+.wall__fresh .chip {
+  color: var(--color-accent);
+  box-shadow: 0 0 0 var(--border-width) var(--color-accent);
+}
+
+/* 照片墙卡片：没有回应时回应条那一行不占位 */
+.card__foot:empty {
+  display: none;
+}
+
+/*
+ * 照片墙的评论缩略：回应条下面隔 12（回应条点按区往下扩 8，不和评论行相接），
+ * 最新两条、“共 N 条评论 ›”、没发出去的那条和“写评论…”。评论行不属于消息区，点了进讨论页。
+ */
+.wall-comments {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  font-size: var(--font-size-footnote);
+}
+
+.wall-comments__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.wall-comments__text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.wall-comments__text b {
+  font-weight: var(--font-weight-medium);
+}
+
+.wall-comments__more {
+  color: var(--color-accent);
+}
+
+.wall-comments__line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-2) 0;
+}
+
+.wall-comments__line[data-state="sending"] .wall-comments__text {
+  color: var(--color-text-secondary);
+}
+
+.wall-comments__write {
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: start;
+  cursor: text;
+}
+
+.wall-comments__list + .wall-comments__write,
+.wall-comments__line + .wall-comments__write {
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 .composer {
