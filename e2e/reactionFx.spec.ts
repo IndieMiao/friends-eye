@@ -267,23 +267,30 @@ test("点暗号表情：含义字幕从回应条右侧弹出，过一会儿收�
   const tagline = page.locator(".fx-tagline");
   await expect(tagline).toHaveText("🥢 算我一个");
   await page.waitForTimeout(450);
-  const [tag, chips, tapped] = await Promise.all([
+  const [tag, chips, tapped, strip] = await Promise.all([
     tagline.boundingBox(),
     bar.evaluate((element) =>
       [...element.querySelectorAll(".chip")].map((chip) => chip.getBoundingClientRect().toJSON()),
     ),
     chipOf(page, "我十点半才下班", "🥢").boundingBox(),
+    bar.boundingBox(),
   ]);
-  if (!tag || !tapped) throw new Error("没有字幕");
+  if (!tag || !tapped || !strip) throw new Error("没有字幕");
   const last = chips.at(-1) as DOMRect;
   const width = page.viewportSize()?.width ?? 0;
-  // 紧跟在这一行最后一个按钮右边 8px；挤一点时贴着屏幕右边（离边 6px，按弹出时 1.15 倍的宽度留位置），
-  // 不盖住这一行的按钮（再放不下见下面“回应条放满”）；竖直方向和这一行居中对齐。
-  expect(tag.x).toBeCloseTo(Math.min(last.right + 8, width - 6 - tag.width * 1.15), 0);
-  expect(tag.x).toBeGreaterThanOrEqual(last.right + 4);
-  expect(tag.x).toBeGreaterThanOrEqual(tapped.x + tapped.width);
-  expect(Math.abs(tag.y + tag.height / 2 - (last.top + last.height / 2))).toBeLessThan(2);
   expect(tag.x + tag.width).toBeLessThanOrEqual(width);
+  if (last.right + 4 + tag.width * 1.15 <= width - 6) {
+    // 紧跟在这一行最后一个按钮右边 8px；挤一点时贴着屏幕右边（离边 6px，按弹出时 1.15 倍的宽度留位置），
+    // 和最后一个按钮至少隔 4px；竖直方向和这一行居中对齐。
+    expect(tag.x).toBeCloseTo(Math.min(last.right + 8, width - 6 - tag.width * 1.15), 0);
+    expect(tag.x).toBeGreaterThanOrEqual(last.right + 4);
+    expect(tag.x).toBeGreaterThanOrEqual(tapped.x + tapped.width);
+    expect(Math.abs(tag.y + tag.height / 2 - (last.top + last.height / 2))).toBeLessThan(2);
+  } else {
+    // 这一行放不下（字体宽一些的浏览器）：在回应条下面新起一行，和回应条左边对齐，不盖住按钮（FEY-C-50）。
+    expect(tag.x).toBeCloseTo(strip.x, 0);
+    expect(tag.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+  }
   await expect(page.getByRole("status").filter({ hasText: "算我一个" })).toHaveText("🥢 算我一个 · 约饭时点它报名");
   await expect(tagline).toHaveCount(0, { timeout: 3000 });
   expect(state.posts).toEqual(["message/m2"]);
