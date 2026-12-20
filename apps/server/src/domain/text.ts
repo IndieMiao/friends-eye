@@ -16,3 +16,14 @@ export function cleanLine(value: string, label: string, maxLength: number): stri
   if (cleaned.includes("\n")) throw invalidInput(`${label}不能换行`);
   return cleaned;
 }
+
+/** 一个系统 Emoji：Unicode 推荐的 Emoji（含肤色、多人组合、旗帜、键帽），不收文字和多个表情。 */
+// 编译目标是 ES2023，不认 v 标志的正则字面量；Node 24 运行时支持，所以用构造函数。
+// biome-ignore lint/complexity/useRegexLiterals: 见上
+const SINGLE_EMOJI = new RegExp("^\\p{RGI_Emoji}$", "v");
+
+export function cleanEmoji(value: string): string {
+  const emoji = value.trim();
+  if (!SINGLE_EMOJI.test(emoji)) throw invalidInput("请选一个表情");
+  return emoji;
+}

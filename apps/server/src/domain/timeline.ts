@@ -2,6 +2,7 @@ import {
   type AuthorRef,
   MESSAGE_MAX_LENGTH,
   type PhotoInfo,
+  type ReactionSummary,
   type TimelineItem,
   type TimelineResponse,
 } from "@friends-eye/shared";
@@ -11,6 +12,8 @@ import type { Db } from "../db/index.js";
 import { messages, photoComments, photos, users } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { invalidInput } from "./errors.js";
+import { notifyMentions } from "./notifications.js";
+import { loadReactions, type ReactionLookup } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
 import { requireJoinedAt } from "./visibility.js";
@@ -71,7 +74,7 @@ export interface PhotoRowFields {
   commentCount: number;
 }
 
-export function toPhotoInfo(row: PhotoRowFields): PhotoInfo {
+export function toPhotoInfo(row: PhotoRowFields, reactions: ReactionSummary): PhotoInfo {
   return {
     id: row.photoId,
     groupId: row.groupId,
@@ -81,10 +84,18 @@ export function toPhotoInfo(row: PhotoRowFields): PhotoInfo {
     full: { width: row.width, height: row.height },
     thumb: { width: row.thumbWidth, height: row.thumbHeight },
     commentCount: Number(row.commentCount),
+    reactions,
   };
 }
 
-function toTimelineItem(row: TimelineRow): TimelineItem {
+/** 时间线条目上的回应挂在哪：照片卡挂在照片上，文字消息挂在消息上。 */
+function reactionTargetOf(row: TimelineRow) {
+  return row.kind === "photo" && row.photoId !== null
+    ? { type: "photo" as const, id: row.photoId }
+    : { type: "message" as const, id: row.id };
+}
+
+function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): TimelineItem {
   const author: AuthorRef = { id: row.authorId, nickname: row.authorNickname };
   const base = { id: row.id, groupId: row.groupId, author, createdAt: row.createdAt.toISOString() };
   if (row.kind === "photo") {
@@ -92,28 +103,37 @@ function toTimelineItem(row: TimelineRow): TimelineItem {
     return {
       ...base,
       kind: "photo",
-      photo: toPhotoInfo({
-        photoId: row.photoId,
-        groupId: row.groupId,
-        authorId: row.authorId,
-        authorNickname: row.authorNickname,
-        caption: row.caption,
-        width: row.width ?? 0,
-        height: row.height ?? 0,
-        thumbWidth: row.thumbWidth ?? 0,
-        thumbHeight: row.thumbHeight ?? 0,
-        createdAt: row.createdAt,
-        commentCount: row.commentCount,
-      }),
+      photo: toPhotoInfo(
+        {
+          photoId: row.photoId,
+          groupId: row.groupId,
+          authorId: row.authorId,
+          authorNickname: row.authorNickname,
+          caption: row.caption,
+          width: row.width ?? 0,
+          height: row.height ?? 0,
+          thumbWidth: row.thumbWidth ?? 0,
+          thumbHeight: row.thumbHeight ?? 0,
+          createdAt: row.createdAt,
+          commentCount: row.commentCount,
+        },
+        reactionsOf("photo", row.photoId),
+      ),
     };
   }
-  return { ...base, kind: "text", text: row.text ?? "" };
+  return { ...base, kind: "text", text: row.text ?? "", reactions: reactionsOf("message", row.id) };
 }
 
-export function getTimelineItem(q: Q, messageId: string): TimelineItem {
+/** 查出若干行并带上回应条；userId 用来标出哪些表情是我点的。 */
+function toTimelineItems(q: Q, rows: TimelineRow[], userId: string): TimelineItem[] {
+  const reactionsOf = loadReactions(q, userId, rows.map(reactionTargetOf));
+  return rows.map((row) => toTimelineItem(row, reactionsOf));
+}
+
+export function getTimelineItem(q: Q, messageId: string, userId: string): TimelineItem {
   const row = timelineSelect(q).where(eq(messages.id, messageId)).get();
   if (!row) throw new Error(`找不到时间线条目 ${messageId}`);
-  return toTimelineItem(row);
+  return toTimelineItems(q, [row], userId)[0] as TimelineItem;
 }
 
 /**
@@ -128,7 +148,7 @@ export function findByClientId(q: Q, groupId: string, authorId: string, clientId
     .get();
   if (!row) return null;
   if (row.groupId !== groupId) throw invalidInput("clientId 已经用过了");
-  return getTimelineItem(q, row.id);
+  return getTimelineItem(q, row.id, authorId);
 }
 
 export interface Created<T> {
@@ -142,7 +162,7 @@ export function sendTextMessage(
   db: Db,
   groupId: string,
   user: UserRow,
-  input: { text: string; clientId?: string | undefined },
+  input: { text: string; clientId?: string | undefined; mentions?: string[] | undefined },
   now: Date,
 ): Created<TimelineItem> {
   const text = cleanText(input.text, "消息", MESSAGE_MAX_LENGTH);
@@ -165,7 +185,10 @@ export function sendTextMessage(
           createdAt: now,
         })
         .run();
-      return { value: getTimelineItem(tx, id), created: true };
+      notifyMentions(tx, { groupId, actorId: user.id, target: { type: "message", id } }, input.mentions, now, {
+        visibleFrom: now,
+      });
+      return { value: getTimelineItem(tx, id, user.id), created: true };
     },
     { behavior: "immediate" },
   );
@@ -212,7 +235,7 @@ export function listTimeline(db: Db, groupId: string, userId: string, query: Pag
     .limit(query.limit + 1)
     .all();
   const hasMore = rows.length > query.limit;
-  const page = rows.slice(0, query.limit).map(toTimelineItem);
+  const page = toTimelineItems(db, rows.slice(0, query.limit), userId);
   if (!forward) page.reverse();
   return { items: page, hasMore };
 }

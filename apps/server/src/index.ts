@@ -14,6 +14,7 @@ const app = buildApp(
     settings: config.account,
     photoStore: new LocalDiskPhotoStore(config.photoDir),
     photoSettings: config.photos,
+    reactionSettings: config.reactions,
   },
   { logger: true },
 );

@@ -17,14 +17,20 @@ afterEach(() => {
 });
 
 const TABLES = [
+  "codeword_versions",
+  "codewords",
   "group_codes",
   "groups",
   "invites",
   "memberships",
   "messages",
+  "notifications",
   "photo_comments",
   "photos",
   "profile_entries",
+  "reaction_closures",
+  "reaction_removals",
+  "reactions",
   "sessions",
   "transfer_codes",
   "users",
@@ -268,6 +274,66 @@ describe("朋友投稿表的约束", () => {
     insert.run("ok2", "g", "a", "b", "quote", null, "m", null, null);
     insert.run("ok3", "g", "a", "b", "quote", null, null, "c", null);
     insert.run("ok4", "g", "a", "b", "photo", null, null, null, "p");
+    handle.close();
+  });
+});
+
+describe("表情回应、暗号和通知的迁移", () => {
+  it("在已到朋友投稿（C-21）的库上升级，原有数据不动，新表可用", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0002_profile_entries"));
+    old.close();
+    expect(tableNames(path)).not.toContain("reactions");
+
+    const seed = new Database(path);
+    seed.prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h',1)").run();
+    seed.prepare("insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',1)").run();
+    seed.prepare("insert into memberships (group_id, user_id, joined_at) values ('g','u',1)").run();
+    seed
+      .prepare(
+        "insert into messages (id, group_id, author_id, kind, text, created_at) values ('m','g','u','text','十点吃面',2)",
+      )
+      .run();
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(check.prepare("select id, text from messages").all()).toEqual([{ id: "m", text: "十点吃面" }]);
+    check
+      .prepare(
+        "insert into reactions (id, group_id, target_type, target_id, user_id, emoji, created_at) values ('r','g','message','m','u','🔥',3)",
+      )
+      .run();
+    expect(check.prepare("select count(*) as n from reactions").get()).toEqual({ n: 1 });
+    check.close();
+  });
+
+  it("同一个人同一种表情只能有一条有效回应，撤回后可以再点；暗号表情在群里不重复", () => {
+    const handle = openDatabase(":memory:");
+    runMigrations(handle.db);
+    const sqlite = (handle.db as unknown as { $client: Database.Database }).$client;
+    sqlite.prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h',0)").run();
+    sqlite.prepare("insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',0)").run();
+    const react = sqlite.prepare(
+      "insert into reactions (id, group_id, target_type, target_id, user_id, emoji, created_at, withdrawn_at) values (?,'g',?,'t','u','🔥',0,?)",
+    );
+    react.run("r1", "message", null);
+    expect(() => react.run("r2", "message", null)).toThrow(/UNIQUE/);
+    expect(() => react.run("r3", "video", null)).toThrow(/CHECK/);
+    sqlite.prepare("update reactions set withdrawn_at = 1 where id = 'r1'").run();
+    expect(() => react.run("r4", "message", null)).not.toThrow();
+
+    const codeword = sqlite.prepare(
+      "insert into codewords (id, group_id, emoji, meaning, current_version_id, created_by, created_at, updated_by, updated_at, deleted_at) values (?,'g','🥢','算我一个','v','u',0,'u',0,?)",
+    );
+    codeword.run("c1", null);
+    expect(() => codeword.run("c2", null)).toThrow(/UNIQUE/);
+    expect(() => codeword.run("c3", 1)).not.toThrow();
     handle.close();
   });
 });

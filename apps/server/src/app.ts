@@ -6,7 +6,9 @@ import {
   DEFAULT_ACCOUNT_SETTINGS,
   DEFAULT_PHOTO_DIR,
   DEFAULT_PHOTO_SETTINGS,
+  DEFAULT_REACTION_SETTINGS,
   type PhotoSettings,
+  type ReactionSettings,
 } from "./config.js";
 import type { Db } from "./db/index.js";
 import { ApiFailure } from "./domain/errors.js";
@@ -17,7 +19,9 @@ import type { RouteContext } from "./routes/context.js";
 import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerInviteRoutes } from "./routes/invites.js";
+import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerProfileRoutes } from "./routes/profile.js";
+import { registerReactionRoutes } from "./routes/reactions.js";
 import { LocalDiskPhotoStore, type PhotoStore } from "./storage/photo-store.js";
 
 export interface AppDeps {
@@ -26,6 +30,7 @@ export interface AppDeps {
   /** 照片文件存放处；不传就用本机默认目录 data/photos。 */
   photoStore?: PhotoStore;
   photoSettings?: PhotoSettings;
+  reactionSettings?: ReactionSettings;
   /** 当前时间；测试里注入以模拟过期。 */
   now?: () => Date;
 }
@@ -40,6 +45,7 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
     limiter: new AttemptLimiter(settings.codeAttemptsPerWindow, settings.codeAttemptWindowMinutes * 60 * 1000),
     photoStore: deps.photoStore ?? new LocalDiskPhotoStore(DEFAULT_PHOTO_DIR),
     photoSettings: deps.photoSettings ?? DEFAULT_PHOTO_SETTINGS,
+    reactionSettings: deps.reactionSettings ?? DEFAULT_REACTION_SETTINGS,
   };
 
   // 接口返回里有会话、恢复码、邀请码等，一律不让浏览器和中间代理缓存。
@@ -71,5 +77,7 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   // 只有发照片用 multipart；大小上限在读取时按 photoSettings 再设一次。
   app.register(multipart, { limits: { fileSize: ctx.photoSettings.maxBytes, files: 1 } });
   app.register(async (scoped) => registerChatRoutes(scoped, ctx));
+  registerReactionRoutes(app, ctx);
+  registerNotificationRoutes(app, ctx);
   return app;
 }

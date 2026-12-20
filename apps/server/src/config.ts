@@ -1,4 +1,4 @@
-import { ACCOUNT_DEFAULTS, CHAT_DEFAULTS } from "@friends-eye/shared";
+import { ACCOUNT_DEFAULTS, CHAT_DEFAULTS, type CodewordEditors, REACTION_DEFAULTS } from "@friends-eye/shared";
 
 export interface AccountSettings {
   inviteMaxUses: number;
@@ -23,6 +23,13 @@ export interface PhotoSettings {
   thumbLongEdge: number;
 }
 
+/** 表情回应和本群暗号的上限。 */
+export interface ReactionSettings {
+  codewordLimit: number;
+  codewordEditors: CodewordEditors;
+  reactionsPerUserPerTarget: number;
+}
+
 export interface ServerConfig {
   host: string;
   port: number;
@@ -31,6 +38,7 @@ export interface ServerConfig {
   photoDir: string;
   account: AccountSettings;
   photos: PhotoSettings;
+  reactions: ReactionSettings;
 }
 
 /** 默认只监听本机回环地址；要让局域网里的手机访问时再显式设置 HOST。 */
@@ -46,6 +54,12 @@ export const DEFAULT_PHOTO_SETTINGS: PhotoSettings = {
   maxPixels: CHAT_DEFAULTS.photoMaxPixels,
   longEdge: CHAT_DEFAULTS.photoLongEdge,
   thumbLongEdge: CHAT_DEFAULTS.thumbLongEdge,
+};
+
+export const DEFAULT_REACTION_SETTINGS: ReactionSettings = {
+  codewordLimit: REACTION_DEFAULTS.codewordLimit,
+  codewordEditors: REACTION_DEFAULTS.codewordEditors,
+  reactionsPerUserPerTarget: REACTION_DEFAULTS.reactionsPerUserPerTarget,
 };
 
 export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
@@ -107,6 +121,25 @@ export function readPhotoSettings(env: NodeJS.ProcessEnv = process.env): PhotoSe
   };
 }
 
+export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): ReactionSettings {
+  const settings: ReactionSettings = {
+    ...DEFAULT_REACTION_SETTINGS,
+    codewordLimit: readPositiveInt(env, "FEY_CODEWORD_LIMIT", DEFAULT_REACTION_SETTINGS.codewordLimit),
+    reactionsPerUserPerTarget: readPositiveInt(
+      env,
+      "FEY_REACTIONS_PER_USER_PER_TARGET",
+      DEFAULT_REACTION_SETTINGS.reactionsPerUserPerTarget,
+    ),
+  };
+  const editors = env.FEY_CODEWORD_EDITORS;
+  if (editors !== undefined && editors !== "") {
+    if (editors !== "member" && editors !== "creator")
+      throw new Error(`FEY_CODEWORD_EDITORS 只能是 member 或 creator，当前是 ${editors}`);
+    settings.codewordEditors = editors;
+  }
+  return settings;
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const port = env.PORT === undefined || env.PORT === "" ? DEFAULT_PORT : Number(env.PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -119,5 +152,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     photoDir: env.FEY_PHOTO_DIR || DEFAULT_PHOTO_DIR,
     account: readAccountSettings(env),
     photos: readPhotoSettings(env),
+    reactions: readReactionSettings(env),
   };
 }
