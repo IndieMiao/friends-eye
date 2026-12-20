@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { postTime } from "../src/pages/chatText.js";
+import { smsHref, smsPlatform } from "../src/pages/inviteText.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
 /** FEY-C-32：通讯录邀请、好友列表与拉人进群（FEY-C-30 交互稿 v1 的 P、Q、F、L、S 组）。 */
@@ -113,8 +114,11 @@ describe("通讯录邀请 · 有联系人选择器（P1–P5、S1）", () => {
     });
     openAt("/groups/g1");
 
-    expect(await screen.findByText("从通讯录邀请几位朋友")).toBeTruthy();
-    expect(screen.getByText("号码只在这台手机上用，不会上传。")).toBeTruthy();
+    // P1 是带拖动条的底部弹层（Sheet），不是时间线里的卡片。
+    const prompt = await screen.findByRole("dialog", { name: "从通讯录邀请几位朋友" });
+    expect(prompt.closest("[data-ui='sheet']")).toBeTruthy();
+    expect(prompt.closest(".timeline")).toBeNull();
+    expect(within(prompt).getByText("号码只在这台手机上用，不会上传。")).toBeTruthy();
     expect(await screen.findByText("你加入了群")).toBeTruthy();
     // 选择器只在点按后弹出，只要姓名和电话、可多选。
     expect(select).not.toHaveBeenCalled();
@@ -136,7 +140,9 @@ describe("通讯录邀请 · 有联系人选择器（P1–P5、S1）", () => {
     expect(within(list).getByText("尾号 0012")).toBeTruthy();
     expect(screen.queryByLabelText("138 0013 5521")).toBeNull();
 
-    // ✕ 只是从这次名单里去掉。
+    // ✕ 只是从这次名单里去掉；只有图形，点按区按 44×44 的图标按钮排（data-shape="icon"）。
+    expect(button("去掉 大刘").dataset.shape).toBe("icon");
+    expect(button("换号码").dataset.shape).toBeUndefined();
     fireEvent.click(button("去掉 大刘"));
     expect(within(list).queryByText("大刘")).toBeNull();
 
@@ -212,7 +218,59 @@ describe("通讯录邀请 · 有联系人选择器（P1–P5、S1）", () => {
     openAt("/groups/g1/invite/contacts");
     await waitFor(() => expect(heading().textContent).toBe("邀请到 深夜食堂"));
     expect(screen.queryByText("阿May")).toBeNull();
-    expect(button("生成 0 份邀请").disabled).toBe(true);
+    // 名单为空只写“生成邀请”，不写“生成 0 份邀请”。
+    expect(button("生成邀请").disabled).toBe(true);
+    expect(screen.queryByText(/0 份/)).toBeNull();
+  });
+
+  it("服务器返回的份数少于名单：按返回的份数展示，不当失败，不会再生成一批", async () => {
+    stubPicker([
+      [
+        { name: ["阿May"], tel: ["138 0013 5521"] },
+        { name: ["大刘"], tel: ["186 0000 7730"] },
+      ],
+    ]);
+    const server = fakeServer({
+      "GET /api/groups/g1": GROUP_G1,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/invites": { body: { invites: [] } },
+      "POST /api/groups/g1/contact-invites": created(1),
+    });
+    openAt("/groups/g1/invite");
+    const start = await screen.findByRole("button", { name: "从通讯录挑人" });
+    await act(async () => {
+      fireEvent.click(start);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "生成 2 份邀请" }));
+    expect(await screen.findByText("已生成 1 份")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+    expect(screen.getByText("阿May")).toBeTruthy();
+    expect(screen.queryByText("大刘")).toBeNull();
+    expect(server.calls.filter((call) => call.key === "POST /api/groups/g1/contact-invites")).toHaveLength(1);
+    // 本机只记服务器真有的那一份。
+    expect(Object.keys(local())).toEqual(["n0"]);
+  });
+
+  it("服务器返回的份数多于名单：多的那份写“邀请 · 时间”，照样能发", async () => {
+    vi.stubGlobal("navigator", Object.assign(navigator, { share: vi.fn(async () => undefined) }));
+    const server = fakeServer({
+      "GET /api/groups/g1": GROUP_G1,
+      "GET /api/me": ME,
+      "POST /api/groups/g1/contact-invites": created(2),
+    });
+    openAt("/groups/g1/invite/contacts");
+    await waitFor(() => expect(heading().textContent).toBe("邀请到 深夜食堂"));
+    type("名字", "阿May");
+    fireEvent.click(button("添加"));
+    fireEvent.click(button("生成 1 份邀请"));
+    expect(await screen.findByText("已生成 2 份")).toBeTruthy();
+    const extra = screen.getByText(`邀请 · ${postTime(T0)}`).closest("li") as HTMLElement;
+    expect(within(extra).getByText("内测码 Q9C2LK")).toBeTruthy();
+    expect(within(extra).getByRole("button", { name: "分享" })).toBeTruthy();
+    expect(extra.querySelector(".avatar")).toBeNull();
+    expect(server.calls.filter((call) => call.key === "POST /api/groups/g1/contact-invites")).toHaveLength(1);
+    expect(Object.keys(local())).toEqual(["n0"]);
   });
 });
 
@@ -226,7 +284,7 @@ describe("通讯录邀请 · 没有联系人选择器（Q1–Q4）", () => {
       "GET /api/groups/g1/welcome": { body: { via: "invite", inviterNickname: "小满", impression: null } },
     });
     const first = openAt("/groups/g1");
-    expect(await screen.findByText("邀请几位朋友")).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "邀请几位朋友" })).toBeTruthy();
     expect(screen.queryByText(/号码|通讯录/)).toBeNull();
     expect(button("填名字邀请")).toBeTruthy();
     fireEvent.click(button("跳过"));
@@ -235,6 +293,38 @@ describe("通讯录邀请 · 没有联系人选择器（Q1–Q4）", () => {
     openAt("/groups/g1");
     await screen.findByText("你加入了群");
     expect(screen.queryByText("邀请几位朋友")).toBeNull();
+  });
+
+  it("弹层往下滑或点外面关掉，也不再弹；面板里只轻轻一拖不关", async () => {
+    const routes = {
+      "GET /api/groups/g1": GROUP_G1,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": EMPTY_TIMELINE,
+      "GET /api/groups/g1/welcome": { body: { via: "invite", inviterNickname: "小满", impression: null } },
+    } as const;
+    localStorage.setItem("fey.invitePrompt.g1", "true");
+    fakeServer(routes);
+    const first = openAt("/groups/g1");
+    const panel = await screen.findByRole("dialog", { name: "邀请几位朋友" });
+    fireEvent.touchStart(panel, { touches: [{ clientY: 500 }] });
+    fireEvent.touchEnd(panel, { changedTouches: [{ clientY: 530 }] });
+    expect(screen.getByRole("dialog", { name: "邀请几位朋友" })).toBeTruthy();
+    fireEvent.touchStart(panel, { touches: [{ clientY: 500 }] });
+    fireEvent.touchEnd(panel, { changedTouches: [{ clientY: 600 }] });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem("fey.invitePrompt.g1")).toBeNull();
+    first.unmount();
+
+    localStorage.setItem("fey.invitePrompt.g1", "true");
+    const second = openAt("/groups/g1");
+    await screen.findByRole("dialog", { name: "邀请几位朋友" });
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem("fey.invitePrompt.g1")).toBeNull();
+    second.unmount();
+    openAt("/groups/g1");
+    await screen.findByText("你加入了群");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("填名字、去掉，生成后用分享发出；分享面板里选了去处才标已分享", async () => {
@@ -352,6 +442,10 @@ describe("群设置 › 邀请朋友（P6 / Q4、S4）", () => {
     expect(screen.getByText("已加入")).toBeTruthy();
     expect(screen.getByText(`邀请 · ${postTime(T0)}`)).toBeTruthy();
     expect(screen.getByText("“最会挑店”")).toBeTruthy();
+    // P6 这一列不放头像：没有名字的行也就不会出现“?”。
+    const sent = screen.getByText("阿May").closest("ul") as HTMLElement;
+    expect(sent.querySelector(".avatar")).toBeNull();
+    expect(within(sent).queryByText("?")).toBeNull();
     expect(screen.getByRole("link", { name: "再发" }).getAttribute("href")).toMatch(/^sms:13800135521\?body=/);
     expect(screen.getAllByRole("button", { name: "再分享" })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "撤销" })).toHaveLength(4);
@@ -590,5 +684,41 @@ describe("被拉的人（L4–L6、S3）", () => {
     const timeline = container.querySelector(".timeline") as HTMLElement;
     expect(timeline.firstElementChild).toBe(note);
     expect(screen.queryByText(/邀请几位朋友/)).toBeNull();
+  });
+});
+
+describe("短信链接按平台写（V-50 建议）", () => {
+  const IPHONE =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 Version/18.2 Mobile Safari/604.1";
+  const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.2 Safari/605.1.15";
+  const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36";
+
+  it("iPhone、iPad 用 &body=，安卓和其它用 ?body=", () => {
+    expect(smsPlatform({ userAgent: IPHONE, maxTouchPoints: 5 })).toBe("ios");
+    expect(smsPlatform({ userAgent: IPAD, maxTouchPoints: 5 })).toBe("ios");
+    expect(smsPlatform({ userAgent: IPAD, maxTouchPoints: 0 })).toBe("android");
+    expect(smsPlatform({ userAgent: ANDROID, maxTouchPoints: 5 })).toBe("android");
+    const text = "阿哲邀请你加入「深夜食堂」：https://x/i/t 内测码 4F7M，3 天内有效";
+    expect(smsHref("138 0013 5521", text, "ios")).toBe(`sms:13800135521&body=${encodeURIComponent(text)}`);
+    expect(smsHref("+86 138-0013-5521", text, "android")).toBe(`sms:+8613800135521?body=${encodeURIComponent(text)}`);
+  });
+
+  it("页面上的“发短信”在 iPhone 上带 &body=", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE);
+    fakeServer({
+      "GET /api/groups/g1": GROUP_G1,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/invites": { body: { invites: [invite({ id: "v1" })] } },
+    });
+    localStorage.setItem(
+      "fey.contactInvites",
+      JSON.stringify({
+        v1: { inviteId: "v1", groupId: "g1", name: "阿May", phone: "13800135521", linkPath: "/i/t", code: "4F7M" },
+      }),
+    );
+    openAt("/groups/g1/invite");
+    const sms = await screen.findByRole("link", { name: "再发" });
+    expect(sms.getAttribute("href")).toMatch(/^sms:13800135521&body=.+/);
+    vi.restoreAllMocks();
   });
 });

@@ -19,10 +19,12 @@ import {
   saveLocalInvites,
   takePicks,
 } from "../state/contacts.js";
-import { Avatar, Button, Card, Chip, Field, RetryState } from "../ui/atoms.js";
+import { Avatar, Button, Chip, Field, RetryState } from "../ui/atoms.js";
 import { useCopy } from "../ui/copy.js";
 import { List, RadioRow, Row, RowAction } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
+import { Sheet } from "../ui/Sheet.js";
+import { postTime } from "./chatText.js";
 import { inviteMessage, smsHref, ttlDays } from "./inviteText.js";
 import { UnavailablePage } from "./parts.js";
 
@@ -48,7 +50,10 @@ export function useStartContactInvite(groupId: string): () => Promise<boolean> {
   };
 }
 
-/** P1 / Q1 新账号第一次进群后的提示，只弹一次；跳过后在 群设置 › 邀请朋友 随时可用。 */
+/**
+ * P1 / Q1 新账号第一次进群后的底部弹层，只弹一次：点跳过、点外面、下滑或按 Esc 关掉后不再弹，
+ * 以后在 群设置 › 邀请朋友 随时可用。选择器里什么都没挑时弹层留着。
+ */
 export function InvitePrompt({ groupId }: { groupId: string }) {
   const [open, setOpen] = useState(() => hasInvitePrompt(groupId));
   const [picker] = useState(hasContactPicker);
@@ -62,9 +67,10 @@ export function InvitePrompt({ groupId }: { groupId: string }) {
     if (await start()) clearInvitePrompt(groupId);
   };
   return (
-    <Card
+    <Sheet
       title={picker ? "从通讯录邀请几位朋友" : "邀请几位朋友"}
       detail={picker ? "号码只在这台手机上用，不会上传。" : undefined}
+      onClose={skip}
     >
       <div className="actions">
         <Button onClick={() => void go()}>{picker ? "从通讯录挑人" : "填名字邀请"}</Button>
@@ -72,12 +78,12 @@ export function InvitePrompt({ groupId }: { groupId: string }) {
           跳过
         </Button>
       </div>
-    </Card>
+    </Sheet>
   );
 }
 
 /** 名单里的一个人：从通讯录挑的带号码，手动填的只有名字。 */
-interface Invitee {
+export interface Invitee {
   key: string;
   name: string;
   phones: string[];
@@ -90,9 +96,18 @@ const toInvitee = (contact: PickedContact): Invitee => {
   return { key: `p${nextKey}`, name: contact.name, phones: contact.phones, phone: contact.phones[0] ?? null };
 };
 
+/** 生成好的一份邀请；服务器多给的那几份没有对应的人（person 为 null）。 */
 interface Created {
-  person: Invitee;
+  person: Invitee | null;
   invite: CreateInviteResponse;
+}
+
+/**
+ * 把服务器返回的邀请按顺序配给名单上的人。份数以服务器为准：少了就只展示返回的那几份，
+ * 多了的也照样展示（“邀请 · 时间”），不当失败，免得重试再生成一批。
+ */
+export function pairInvites(people: readonly Invitee[], invites: readonly CreateInviteResponse[]): Created[] {
+  return invites.map((invite, index) => ({ person: people[index] ?? null, invite }));
 }
 
 /**
@@ -163,23 +178,26 @@ function InviteeList({
     setFailed(false);
     const result = await createContactInvites(groupId, people.length);
     setSending(false);
-    if (!result.ok || result.data.invites.length !== people.length) {
+    if (!result.ok) {
       setFailed(true);
       return;
     }
-    const created = people.map((person, index) => ({
-      person,
-      invite: result.data.invites[index] as CreateInviteResponse,
-    }));
+    const created = pairInvites(people, result.data.invites);
     saveLocalInvites(
-      created.map(({ person, invite }) => ({
-        inviteId: invite.invite.id,
-        groupId,
-        name: person.name,
-        phone: person.phone,
-        linkPath: invite.linkPath,
-        code: invite.code,
-      })),
+      created.flatMap(({ person, invite }) =>
+        person
+          ? [
+              {
+                inviteId: invite.invite.id,
+                groupId,
+                name: person.name,
+                phone: person.phone,
+                linkPath: invite.linkPath,
+                code: invite.code,
+              },
+            ]
+          : [],
+      ),
     );
     onCreated(created);
   };
@@ -240,7 +258,7 @@ function InviteeList({
       ) : null}
       <div className="actions">
         <Button disabled={!people.length || sending} onClick={() => void generate()}>
-          {sending ? "正在生成" : `生成 ${people.length} 份邀请`}
+          {sending ? "正在生成" : people.length ? `生成 ${people.length} 份邀请` : "生成邀请"}
         </Button>
         {failed ? <RetryState text="没生成" onRetry={() => void generate()} /> : null}
       </div>
@@ -271,7 +289,7 @@ function InviteeRow({
         trailing={
           <>
             {person.phones.length > 1 ? <RowAction onClick={onChoose}>{choosing ? "收起" : "换号码"}</RowAction> : null}
-            <RowAction label={`去掉 ${person.name}`} onClick={onRemove}>
+            <RowAction icon label={`去掉 ${person.name}`} onClick={onRemove}>
               ✕
             </RowAction>
           </>
@@ -314,12 +332,12 @@ function InvitesCreated({
           {created.map(({ person, invite }) => (
             <Row
               key={invite.invite.id}
-              leading={<Avatar name={person.name} />}
-              title={person.name}
+              leading={person ? <Avatar name={person.name} /> : undefined}
+              title={person ? person.name : `邀请 · ${postTime(invite.invite.createdAt)}`}
               detail={`内测码 ${invite.code}`}
               trailing={
                 <SendActions
-                  phone={person.phone}
+                  phone={person?.phone}
                   message={inviteMessage(
                     inviter,
                     groupName,
