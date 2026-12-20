@@ -6,13 +6,13 @@ import {
 } from "@friends-eye/shared";
 import { type FormEvent, useState } from "react";
 import { acceptFailureText, acceptInvite, fetchMe, isInviteGone, previewInvite } from "../api/account.js";
-import { acceptEntry, entryFailureText } from "../api/profile.js";
+import { acceptEntry, alreadyDecided, entryFailureText } from "../api/profile.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
-import { Button, Empty, ErrorText, Field, Quote } from "../ui/atoms.js";
+import { Button, Empty, ErrorText, FailableAction, Field, Quote } from "../ui/atoms.js";
 import { NavAction } from "../ui/NavBar.js";
 import { InviteHead } from "./parts.js";
 import { ScopeLine } from "./profileParts.js";
@@ -149,7 +149,7 @@ function JoinStep({
 
 /**
  * A5 首条印象：它已作为邀请人写的一条送到了你的待收（FEY-C-22）。
- * “收下”点了就提交，成功后放进主页；失败在按钮旁原位提示，可重试。“先跳过”就留在待收，以后在 关于我 › 待收 再处理。
+ * “收下”点了就提交，成功后放进主页；失败紧挨在“收下”上方原位提示，可重试。“先跳过”就留在待收，以后在 关于我 › 待收 再处理。
  */
 function ImpressionStep({ joined, onDecide }: { joined: InviteAcceptResponse; onDecide: (accepted: boolean) => void }) {
   const { group, inviterNickname, impressionEntryId } = joined;
@@ -160,9 +160,11 @@ function ImpressionStep({ joined, onDecide }: { joined: InviteAcceptResponse; on
     setSending(true);
     setError(null);
     const result = await acceptEntry(impressionEntryId);
+    // 上一次其实已经收下、只是回包没收到时，再点按收下处理，不报错。
+    const done = result.ok || (result.status === 400 && (await alreadyDecided(impressionEntryId, "accept")));
     setSending(false);
-    if (result.ok) onDecide(true);
-    else setError(entryFailureText(result, "收下"));
+    if (done) onDecide(true);
+    else if (!result.ok) setError(entryFailureText(result, "收下"));
   };
   return (
     <Page
@@ -174,13 +176,14 @@ function ImpressionStep({ joined, onDecide }: { joined: InviteAcceptResponse; on
       <div className="actions">
         {impressionEntryId ? (
           <>
-            <Button disabled={sending} onClick={() => void keep()}>
-              {sending ? "正在收下" : "收下"}
-            </Button>
+            <FailableAction error={error}>
+              <Button disabled={sending} onClick={() => void keep()}>
+                {sending ? "正在收下" : "收下"}
+              </Button>
+            </FailableAction>
             <Button variant="secondary" disabled={sending} onClick={() => onDecide(false)}>
               先跳过
             </Button>
-            {error ? <ErrorText>{error}</ErrorText> : null}
           </>
         ) : (
           <Button onClick={() => onDecide(false)}>继续</Button>

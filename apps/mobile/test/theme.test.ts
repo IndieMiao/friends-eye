@@ -131,6 +131,19 @@ describe("深色主题与设计变量", () => {
         expect(contrast(get(text), get(background)), `${text} / ${background}`).toBeGreaterThanOrEqual(4.5);
       }
     }
+    // 可见范围预览页换了整页底色，导航栏的半透明色叠在它上面
+    const previewBg = get("color-bg-preview");
+    const previewOverlay = parseColor(colors.get("color-overlay-preview") ?? "", previewBg);
+    for (const text of texts) {
+      for (const [name, background] of [
+        ["color-bg-preview", previewBg],
+        ["color-overlay-preview", previewOverlay],
+      ] as const) {
+        expect(contrast(get(text), background), `${text} / ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // 角标：深色字在危险色底上
+    expect(contrast(get("color-on-accent"), get("color-danger"))).toBeGreaterThanOrEqual(4.5);
     // 次级以上文字在按下态和选中底色上也要达标；三级文字只用于不会被按下的位置和图标
     for (const text of ["color-text", "color-text-secondary", "color-accent", "color-danger"]) {
       for (const background of ["color-surface-pressed", "color-accent-soft"]) {

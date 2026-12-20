@@ -103,11 +103,14 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(screen.getByText(`“${accepted.impression}”`)).toBeTruthy();
     expect(screen.getByText("阿哲 · 深夜食堂")).toBeTruthy();
     // 可见范围写明是这个群的人。
-    expect(await screen.findByText("收下后 深夜食堂 的 6 人可见")).toBeTruthy();
+    expect(await screen.findByText("👁 收下后 深夜食堂 的 6 人可见")).toBeTruthy();
 
     // 收下点了就提交；失败原位提示，留在这一步可重试。
     fireEvent.click(button("收下"));
-    expect((await screen.findByRole("alert")).textContent).toBe("没收下，网络连不上");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("没收下，网络连不上");
+    // 提示紧挨在出错的“收下”上方，不在“先跳过”下面。
+    expect(alert.nextElementSibling).toBe(button("收下"));
     expect(heading().textContent).toBe("阿哲写给你");
     fireEvent.click(button("收下"));
 

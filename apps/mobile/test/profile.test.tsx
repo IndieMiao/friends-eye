@@ -10,6 +10,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client.js";
 import { App } from "../src/app/App.js";
+import { shortDate } from "../src/pages/chatText.js";
+import { resetInboxCount } from "../src/state/inboxCount.js";
 import { resetOutbox } from "../src/state/outbox.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -128,6 +130,7 @@ beforeEach(() => {
   window.scrollBy = vi.fn();
   window.localStorage.clear();
   resetOutbox();
+  resetInboxCount();
 });
 
 afterEach(() => {
@@ -146,6 +149,9 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
       "GET /api/groups/g1/photos/p1": { body: DISCUSSION },
       "GET /api/me/sent-entries": [{ body: { entries: [] } }, sentTo("waiting")],
       "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups/g1/members/u1/profile": {
+        body: { user: XIAOMAN, group: FOOD, entries: [QUOTE, entry("e5", { tag: "🌙 夜猫子" })] },
+      },
       "GET /api/groups/g1/entry-recipients": {
         body: {
           members: [
@@ -179,19 +185,31 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
     fireEvent.click(radios[0] as HTMLInputElement);
     fireEvent.click(button("下一步"));
 
-    // F3：原话锁定只读，只有阿哲自己的话；列出不会带上的别人的内容。
+    // F3：原话锁定只读，只有阿哲自己的话，写明出处不可改；列出不会带上的别人的内容。
     await waitFor(() => expect(heading().textContent).toBe("写给 小满"));
     expect(window.location.pathname).toBe("/groups/g1/contribute/u1");
     await screen.findByText(`“${AZHE_SAYS}”`);
+    expect(screen.getByText("🔒 你在 深夜食堂 的评论 · 不可改")).toBeTruthy();
     expect(screen.queryByText("还按营业时间分好了组。")).toBeNull();
     expect(screen.getByText("不会带上：小满的原照 · 小鹿的回复")).toBeTruthy();
     expect(screen.queryByLabelText("写一句")).toBeNull();
-    expect(screen.getByText("小满 收下前，只有你们两人能看到")).toBeTruthy();
-    type("配一个标签（可选）", "🍜 人形美食地图");
+    expect(screen.getByText("🔒 小满 收下前，只有你们两人能看到")).toBeTruthy();
+    // 标签：小满主页上已有的标签做成胶囊，加“＋ 新标签”；没有“比如：”这样的占位提示。
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { pressed: false }).map((chip) => chip.textContent)).toEqual([
+        "🍜 人形美食地图",
+        "🌙 夜猫子",
+        "＋ 新标签",
+      ]),
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText(/比如/)).toBeNull();
+    fireEvent.click(button("🍜 人形美食地图"));
+    expect(button("🍜 人形美食地图").getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(button("送给 小满"));
     expect((await screen.findByRole("alert")).textContent).toBe("没送出，网络连不上");
-    expect(field("配一个标签（可选）").value).toBe("🍜 人形美食地图");
+    expect(button("🍜 人形美食地图").getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(button("送给 小满"));
 
     // 送出后回到讨论页（F2 那一步已被替换掉），评论下显示状态，只有作者自己看得到。
@@ -209,20 +227,28 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it("写了一半离开，回来草稿还在", async () => {
+  it("写了一半离开，回来草稿还在（含写到一半的新标签）", async () => {
     fakeServer({
       "GET /api/me": { body: AZHE },
       "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups/g1/members/u1/profile": { body: { user: XIAOMAN, group: FOOD, entries: [QUOTE] } },
     });
     openAt("/groups/g1/contribute/u1");
     await waitFor(() => expect(heading().textContent).toBe("写给 小满"));
     type("写一句", "每次聚餐都是她找的店");
-    type("配一个标签（可选）", "🍜 人形美食地图");
+    fireEvent.click(await screen.findByRole("button", { name: "＋ 新标签" }));
+    expect(field("新标签").placeholder).toBe("");
+    type("新标签", "🧭 活地图");
     cleanup();
     openAt("/groups/g1/contribute/u1");
     await waitFor(() => expect(heading().textContent).toBe("写给 小满"));
     expect(field("写一句").value).toBe("每次聚餐都是她找的店");
-    expect(field("配一个标签（可选）").value).toBe("🍜 人形美食地图");
+    expect(field("新标签").value).toBe("🧭 活地图");
+    expect(button("＋ 新标签").getAttribute("aria-pressed")).toBe("true");
+    // 改选已有标签，新标签输入框收起。
+    fireEvent.click(await screen.findByRole("button", { name: "🍜 人形美食地图" }));
+    expect(screen.queryByLabelText("新标签")).toBeNull();
+    expect(button("🍜 人形美食地图").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("对方没开放投稿时原样提示；不是自己的内容不能送", async () => {
@@ -265,29 +291,61 @@ describe("G1–G4 本人预览后收下、隐藏或移除", () => {
     fireEvent.click(within(cards[0] as HTMLElement).getByRole("link"));
 
     await waitFor(() => expect(heading().textContent).toBe("预览"));
-    expect(await screen.findByText("阿哲 · 来自 深夜食堂 的照片评论")).toBeTruthy();
+    expect(await screen.findByText(`阿哲 · 来自 深夜食堂 的照片评论 · ${shortDate(T0)}`)).toBeTruthy();
     expect(screen.getByText("🍜 人形美食地图")).toBeTruthy();
-    expect(await screen.findByText("深夜食堂 的 6 人可见 · 404 宿舍看不到")).toBeTruthy();
+    expect(await screen.findByText("👁 深夜食堂 的 6 人可见 · 404 宿舍看不到")).toBeTruthy();
 
     fireEvent.click(button("收下"));
-    expect((await screen.findByRole("alert")).textContent).toBe("没收下，网络连不上");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("没收下，网络连不上");
+    // 提示紧挨在出错的“收下”上方。
+    expect(alert.nextElementSibling).toBe(button("收下"));
     fireEvent.click(button("收下"));
     await waitFor(() => expect(window.location.pathname).toBe("/me"));
     expect(server.calls.filter((call) => call.key === "POST /api/me/profile/inbox/e1/accept")).toHaveLength(2);
   });
 
-  it("不收：从待收去掉，回到待收", async () => {
+  it("不收：失败提示紧挨“不收”，重试后从待收去掉，回到待收；待收为 0 时只有空状态", async () => {
     fakeServer({
       "GET /api/me/profile/inbox": [{ body: { entries: [QUOTE] } }, { body: { entries: [] } }],
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/groups": MY_GROUPS,
-      "POST /api/me/profile/inbox/e1/decline": { body: {} },
+      "POST /api/me/profile/inbox/e1/decline": ["network", { body: {} }],
     });
     openAt("/me/inbox/e1");
     await screen.findByText(`“${AZHE_SAYS}”`);
     fireEvent.click(button("不收"));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("没处理，网络连不上");
+    expect(alert.nextElementSibling).toBe(button("不收"));
+    expect(alert.previousElementSibling).toBeNull();
+    fireEvent.click(button("不收"));
     await waitFor(() => expect(window.location.pathname).toBe("/me/inbox"));
     expect(await screen.findByText("没有待收的内容")).toBeTruthy();
+    expect(heading().textContent).toBe("待收");
+    expect(document.querySelector(".navbar__title p")).toBeNull();
+  });
+
+  it("收下其实已经成功、只是回包丢了：再点不报错，主页上只有一条", async () => {
+    const server = fakeServer({
+      "GET /api/me/profile/inbox": [{ body: { entries: [QUOTE] } }, { body: { entries: [] } }],
+      "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups": MY_GROUPS,
+      "POST /api/me/profile/inbox/e1/accept": [
+        "network",
+        { status: 400, body: { error: "invalid_input", message: "这条现在不能这样操作" } },
+      ],
+      "GET /api/me/profile": { body: { user: XIAOMAN, pendingCount: 0, entries: [own(QUOTE)] } },
+    });
+    openAt("/me/inbox/e1");
+    await screen.findByText(`“${AZHE_SAYS}”`);
+    fireEvent.click(button("收下"));
+    expect((await screen.findByRole("alert")).textContent).toBe("没收下，网络连不上");
+    fireEvent.click(button("收下"));
+    await waitFor(() => expect(window.location.pathname).toBe("/me"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await screen.findAllByText(`“${AZHE_SAYS}”`)).toHaveLength(1);
+    expect(server.calls.filter((call) => call.key === "POST /api/me/profile/inbox/e1/accept")).toHaveLength(2);
   });
 
   it("已收下的条目：隐藏后可以恢复，移除后回到主页；不能改写原话", async () => {
@@ -354,6 +412,46 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
     expect(screen.getByText(`“${AZHE_SAYS}”`)).toBeTruthy();
   });
 
+  it("关于我入口的待收角标：数字和待收条数一致，全部处理完后消失", async () => {
+    let pending: ProfileEntry[] = [QUOTE, LENS];
+    fakeServer({
+      "GET /api/photos": { body: { photos: [], hasMore: false } },
+      "GET /api/me/profile/inbox": () => ({ body: { entries: pending } }),
+      "GET /api/me/profile": () => ({ body: { user: XIAOMAN, pendingCount: pending.length, entries: [] } }),
+      "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups": MY_GROUPS,
+      "POST /api/me/profile/inbox/e1/accept": () => {
+        pending = [LENS];
+        return { body: own(QUOTE) };
+      },
+    });
+    const meTab = () => document.querySelector('.tabbar [data-tab="me"]') as HTMLElement;
+    openAt("/photos");
+    await waitFor(() => expect(meTab().querySelector(".badge")?.textContent).toBe("2"));
+    expect(meTab().getAttribute("aria-label")).toBe("关于我，2 条待收");
+
+    fireEvent.click(meTab());
+    await screen.findByText("小满", { selector: ".profile-head__name" });
+    expect(screen.getByRole("link", { name: "待收 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "待收 2" }));
+    await waitFor(() => expect(heading().textContent).toBe("待收"));
+    expect(await screen.findAllByRole("article")).toHaveLength(2);
+
+    // 收下一条：回到关于我，角标跟着变成 1。
+    fireEvent.click(within((await screen.findAllByRole("article"))[0] as HTMLElement).getByRole("link"));
+    fireEvent.click(await screen.findByRole("button", { name: "收下" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/me"));
+    await waitFor(() => expect(meTab().querySelector(".badge")?.textContent).toBe("1"));
+    expect(await screen.findByRole("link", { name: "待收 1" })).toBeTruthy();
+
+    // 另一条在别处处理掉了：再回到入口首页时以服务器为准，角标消失。
+    pending = [];
+    fireEvent.click(within(screen.getByRole("navigation", { name: "主入口" })).getByRole("link", { name: "照片" }));
+    await waitFor(() => expect(meTab().querySelector(".badge")).toBeNull());
+    expect(meTab().getAttribute("aria-label")).toBeNull();
+    expect(meTab().textContent).toBe("关于我");
+  });
+
   it("预览：以某个群的成员看，只有那个群的条目，提示别的群隐去几条；可以换群", async () => {
     fakeServer({
       "GET /api/me/profile": MINE,
@@ -363,10 +461,18 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
     });
     openAt("/me/preview");
     await waitFor(() => expect(heading().textContent).toBe("以 深夜食堂 成员看"));
+    // 整页换成预览底色（导航栏和内容区都标了 preview），和本人视图区分开。
+    expect(document.querySelector(".navbar")?.getAttribute("data-tone")).toBe("preview");
+    expect(page().getAttribute("data-tone")).toBe("preview");
     expect(await screen.findByText(`“${AZHE_SAYS}”`)).toBeTruthy();
+    expect(screen.getByText("朋友给我的标签")).toBeTruthy();
     expect(screen.queryByText("“大雨那天她带了三把伞。”")).toBeNull();
     expect(screen.getByText("404 宿舍 的 1 条不显示")).toBeTruthy();
-    fireEvent.click(button("404 宿舍"));
+    // 换群用标题上的下拉“以哪个群的成员看”，不再是一排胶囊。
+    expect(screen.queryByRole("button", { name: "404 宿舍" })).toBeNull();
+    const picker = screen.getByRole("combobox", { name: "以哪个群的成员看" }) as HTMLSelectElement;
+    expect([...picker.options].map((option) => option.textContent)).toEqual(["深夜食堂", "404 宿舍"]);
+    fireEvent.change(picker, { target: { value: "g2" } });
     await waitFor(() => expect(heading().textContent).toBe("以 404 宿舍 成员看"));
     expect(await screen.findByText("“大雨那天她带了三把伞。”")).toBeTruthy();
     expect(screen.getByText("深夜食堂 的 2 条不显示")).toBeTruthy();
