@@ -122,7 +122,7 @@ describe("点表情和撤回", () => {
     expect(first.statusCode).toBe(201);
     expect(first.json()).toEqual({
       target: { type: "message", id: messageId },
-      reactions: { closed: false, counts: [{ emoji: "🔥", count: 1, mine: true, codeword: null }] },
+      reactions: { closed: false, counts: [{ emoji: "🔥", count: 1, mine: true, codeword: null, supers: [] }] },
     });
     const again = await react(friend.cookie, "message", messageId, "🔥");
     expect(again.statusCode).toBe(200);
@@ -138,9 +138,9 @@ describe("点表情和撤回", () => {
     expect(items[0].reactions).toEqual({
       closed: false,
       counts: [
-        { emoji: "🔥", count: 2, mine: false, codeword: null },
-        { emoji: "😂", count: 1, mine: false, codeword: null },
-        { emoji: "👍🏽", count: 1, mine: false, codeword: null },
+        { emoji: "🔥", count: 2, mine: false, codeword: null, supers: [] },
+        { emoji: "😂", count: 1, mine: false, codeword: null, supers: [] },
+        { emoji: "👍🏽", count: 1, mine: false, codeword: null, supers: [] },
       ],
     });
     const friendView = (await timeline(friend.cookie)).json().items[0].reactions.counts;
@@ -334,7 +334,7 @@ describe("作者管理自己内容的回应", () => {
     const reopened = await setClosed(owner.cookie, "message", messageId, false);
     expect(reopened.json().reactions).toEqual({
       closed: false,
-      counts: [{ emoji: "🎂", count: 1, mine: false, codeword: null }],
+      counts: [{ emoji: "🎂", count: 1, mine: false, codeword: null, supers: [] }],
     });
     expect((await roster(friend.cookie, "message", messageId)).json().groups[0].users).toHaveLength(1);
     expect((await react(third.cookie, "message", messageId, "🎉")).statusCode).toBe(201);
@@ -499,7 +499,9 @@ describe("本群暗号", () => {
     // 改之后再在老消息上点：这条消息上的暗号仍显示原意，名单里每个人显示自己点的时候的含义。
     await react(third.cookie, "message", before, "🥢");
     const items = (await timeline(owner.cookie)).json().items;
-    expect(items[0].reactions.counts).toEqual([{ emoji: "🥢", count: 2, mine: false, codeword: oldMeaning }]);
+    expect(items[0].reactions.counts).toEqual([
+      { emoji: "🥢", count: 2, mine: false, codeword: oldMeaning, supers: [] },
+    ]);
     const list = (await roster(owner.cookie, "message", before)).json();
     expect(list.groups[0].codeword).toEqual(oldMeaning);
     expect(list.groups[0].users.map((u: { codeword: unknown }) => u.codeword)).toEqual([oldMeaning, newMeaning]);
@@ -507,7 +509,7 @@ describe("本群暗号", () => {
     // 第一个按旧含义点的人撤回了，这条消息上的暗号仍显示原意。
     await withdraw(friend.cookie, "message", before, "🥢");
     expect((await timeline(owner.cookie)).json().items[0].reactions.counts).toEqual([
-      { emoji: "🥢", count: 1, mine: false, codeword: oldMeaning },
+      { emoji: "🥢", count: 1, mine: false, codeword: oldMeaning, supers: [] },
     ]);
 
     // 改之后的新消息用新含义。

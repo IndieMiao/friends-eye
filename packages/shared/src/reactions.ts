@@ -1,4 +1,4 @@
-/** 表情回应、本群暗号、通知接口的路径、请求和返回体，前后端共用（FEY-C-19）。 */
+/** 表情回应、超级回应、本群暗号、通知接口的路径、请求和返回体，前后端共用（FEY-C-19、FEY-C-25）。 */
 
 import type { AuthorRef, GroupSummary } from "./account.js";
 
@@ -27,6 +27,11 @@ export const REACTION_API_PATHS = {
   /** PUT `{ closed }` 内容作者关闭或重新打开这条内容的回应。 */
   closed: (groupId: string, type: ReactionTargetType, targetId: string) =>
     `/api/groups/${groupId}/reactions/${type}/${targetId}/closed`,
+  /** POST `{ emoji }` 发一个超级回应：同时算一次这个表情的普通回应，用掉今天的一次超级回应（FEY-C-25）。 */
+  superReaction: (groupId: string, type: ReactionTargetType, targetId: string) =>
+    `/api/groups/${groupId}/reactions/${type}/${targetId}/super`,
+  /** GET 我今天的超级回应次数。 */
+  mySuperReactions: "/api/me/super-reactions",
   /** GET 本群暗号；POST 新建暗号。 */
   codewords: (groupId: string) => `/api/groups/${groupId}/codewords`,
   /** PUT 修改暗号（只影响之后的回应）；DELETE 删除暗号（历史回应仍显示当时的含义）。 */
@@ -53,6 +58,33 @@ export interface ReactionCount {
   mine: boolean;
   /** 这个表情在这条内容上第一次按本群暗号点下时的含义；不是暗号时为 null。 */
   codeword: CodewordMeaning | null;
+  /**
+   * 这个表情上还挂着的超级回应，按发出的先后排；没有时为空。撤回或被作者移除的回应不带。
+   * 界面据此判断别人发的超级回应要不要在首次看到时播一次。
+   */
+  supers: SuperReactionMark[];
+}
+
+/** 一个超级回应：谁发的、什么时候。 */
+export interface SuperReactionMark {
+  /** 每次超级回应一个编号；界面记“看过没有”用它。 */
+  id: string;
+  user: AuthorRef;
+  sentAt: string;
+}
+
+/** 我今天的超级回应次数。以服务器为准。 */
+export interface SuperReactionQuota {
+  /** 今天一共能发几次。 */
+  limit: number;
+  /** 今天已经用掉几次；撤回不退。 */
+  used: number;
+  /** 今天还剩几次。 */
+  remaining: number;
+  /** 算的是哪一天（YYYY-MM-DD，按服务器配置的时区）。 */
+  day: string;
+  /** 下一次恢复的时间：下一天 0 点。 */
+  resetsAt: string;
 }
 
 /** 一条内容下的回应条。时间线、照片流、讨论页里每条内容都带。 */
@@ -78,11 +110,18 @@ export interface ReactionStateResponse {
   reactions: ReactionSummary;
 }
 
+/** 发超级回应之后：这条内容最新的回应条，加上我今天剩下的次数。 */
+export interface SuperReactionResponse extends ReactionStateResponse {
+  quota: SuperReactionQuota;
+}
+
 export interface ReactionRosterEntry {
   user: AuthorRef;
   reactedAt: string;
   /** 这个人点的时候这个表情是暗号：当时的含义。 */
   codeword: CodewordMeaning | null;
+  /** 这个人在这个表情上发了超级回应：发出的时间；没发为 null。 */
+  superSentAt: string | null;
 }
 
 export interface ReactionGroup extends ReactionCount {

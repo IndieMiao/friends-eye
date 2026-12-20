@@ -16,6 +16,7 @@ import {
 import { type DbHandle, openDatabase } from "../src/db/index.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { createGroupCode } from "../src/domain/groups.js";
+import type { SuperReactionAllowance } from "../src/domain/super-reactions.js";
 import { LocalDiskPhotoStore } from "../src/storage/photo-store.js";
 
 export interface TestApp {
@@ -38,6 +39,7 @@ export function buildTestApp(
   path = ":memory:",
   photoSettings: Partial<PhotoSettings> = {},
   reactionSettings: Partial<ReactionSettings> = {},
+  superReactionAllowance?: SuperReactionAllowance,
 ): TestApp {
   const database = openDatabase(path);
   const photoDir = mkdtempSync(joinPath(tmpdir(), "fey-photos-"));
@@ -58,6 +60,7 @@ export function buildTestApp(
       photoStore,
       photoSettings: { ...DEFAULT_PHOTO_SETTINGS, ...photoSettings },
       reactionSettings: { ...DEFAULT_REACTION_SETTINGS, ...reactionSettings },
+      ...(superReactionAllowance ? { superReactionAllowance } : {}),
       now: () => clock.now,
     },
     { logger: { level: "info", stream } },

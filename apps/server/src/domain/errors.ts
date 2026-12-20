@@ -1,4 +1,4 @@
-import type { ApiErrorCode } from "@friends-eye/shared";
+import type { ApiError, ApiErrorCode } from "@friends-eye/shared";
 
 /** 业务上的失败：带 HTTP 状态码和对外的错误码，由统一的错误处理转成 JSON。 */
 export class ApiFailure extends Error {
@@ -6,7 +6,7 @@ export class ApiFailure extends Error {
     readonly statusCode: number,
     readonly code: ApiErrorCode,
     message: string,
-    readonly extra: { attemptsLeft?: number } = {},
+    readonly extra: Omit<ApiError, "error" | "message"> = {},
   ) {
     super(message);
     this.name = "ApiFailure";

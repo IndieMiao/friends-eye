@@ -36,6 +36,13 @@
       "when": 1797746531027,
       "tag": "0004_privacy_moderation",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797750898252,
+      "tag": "0005_super_reactions",
+      "breakpoints": true
     }
   ]
 }

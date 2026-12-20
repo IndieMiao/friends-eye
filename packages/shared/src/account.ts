@@ -54,13 +54,18 @@ export type ApiErrorCode =
   | "reaction_limit"
   | "codeword_limit"
   | "codeword_taken"
-  | "entries_closed";
+  | "entries_closed"
+  | "super_reaction_limit";
 
 export interface ApiError {
   error: ApiErrorCode;
   message: string;
   /** 只在 wrong_code 时返回：还能再输几次。 */
   attemptsLeft?: number;
+  /** 只在 super_reaction_limit 时返回：今天还剩几次（0）。 */
+  remaining?: number;
+  /** 只在 super_reaction_limit 时返回：次数下一次恢复的时间（下一天 0 点）。 */
+  resetsAt?: string;
 }
 
 export interface MeResponse {

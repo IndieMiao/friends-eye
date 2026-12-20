@@ -35,6 +35,7 @@ const TABLES = [
   "reactions",
   "reports",
   "sessions",
+  "super_reactions",
   "transfer_codes",
   "user_blocks",
   "users",
@@ -424,5 +425,40 @@ describe("隐私、屏蔽、举报与撤回的迁移", () => {
     expect(() => report.run("r4", "photo", "other")).toThrow(/UNIQUE/);
     expect(() => report.run("r5", "caption", "other")).not.toThrow();
     handle.close();
+  });
+});
+
+describe("超级回应的迁移", () => {
+  it("在已到隐私与举报（C-23）的库上升级，原有回应不动、没有超级回应标记；一条回应只能挂一个超级回应", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0004_privacy_moderation"));
+    old.close();
+    expect(tableNames(path)).not.toContain("super_reactions");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h',1);
+      insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',1);
+      insert into memberships (group_id, user_id, joined_at) values ('g','u',1);
+      insert into messages (id, group_id, author_id, kind, text, created_at) values ('m','g','u','text','十点吃面',2);
+      insert into reactions (id, group_id, target_type, target_id, user_id, emoji, created_at) values ('r','g','message','m','u','🔥',3);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(check.prepare("select id, emoji from reactions").all()).toEqual([{ id: "r", emoji: "🔥" }]);
+    expect(check.prepare("select count(*) as n from super_reactions").get()).toEqual({ n: 0 });
+    const insert = check.prepare(
+      "insert into super_reactions (id, reaction_id, group_id, user_id, day, created_at) values (?,'r','g','u','2026-12-20',4)",
+    );
+    insert.run("s1");
+    expect(() => insert.run("s2")).toThrow(/UNIQUE/);
+    check.close();
   });
 });
