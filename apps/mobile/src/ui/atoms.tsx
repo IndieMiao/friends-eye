@@ -24,10 +24,21 @@ interface ChipProps {
   /** 传了就是可点的切换按钮，selected 表示当前选中。 */
   onClick?: () => void;
   selected?: boolean;
+  /** 传了就是可去掉的一项（填名字邀请的名单），胶囊带“✕”，点了去掉；removeLabel 给读屏用。 */
+  onRemove?: () => void;
+  removeLabel?: string;
 }
 
-/** 胶囊；传 to 或 onClick 时可点，点按区扩到 44×44。 */
-export function Chip({ children, to, onClick, selected }: ChipProps) {
+/** 胶囊；传 to、onClick 或 onRemove 时可点，点按区扩到 44×44。 */
+export function Chip({ children, to, onClick, selected, onRemove, removeLabel }: ChipProps) {
+  if (onRemove) {
+    return (
+      <button type="button" className="chip tap-target" aria-label={removeLabel} onClick={onRemove}>
+        {children}
+        <span aria-hidden="true">✕</span>
+      </button>
+    );
+  }
   if (to) {
     return (
       <Link to={to} className="chip tap-target">
@@ -100,6 +111,42 @@ export function CodeBlock({ children }: { children: string }) {
   return <p className="code-block">{children}</p>;
 }
 
+/** 页面里的一张卡片：标题、说明和一组按钮（进群后的邀请提示、别人拉我进群）。muted 时标题变灰（已失效）。 */
+export function Card({
+  title,
+  detail,
+  muted = false,
+  children,
+}: {
+  title: ReactNode;
+  detail?: ReactNode;
+  muted?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="card" data-ui="card" data-muted={muted || undefined}>
+      <p className="card__title">{title}</p>
+      {detail ? <p className="card__detail">{detail}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+/** 居中的一行事实（时间线开头的“某人 拉你进了群”）。 */
+export function Note({ children }: { children: ReactNode }) {
+  return <p className="note">{children}</p>;
+}
+
+/** 提交失败后放在按钮正下方或那一行里：“⚠ 没生成 重试”。 */
+export function RetryNote({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+  return (
+    <span className="send-state">
+      <ErrorText>⚠ {children}</ErrorText>
+      <TextAction onClick={onRetry}>重试</TextAction>
+    </span>
+  );
+}
+
 /** 失败原因，放在出错的按钮或那一行旁边。 */
 export function ErrorText({ children }: { children: ReactNode }) {
   return (
@@ -122,9 +169,11 @@ interface FieldProps {
   autoComplete?: string | undefined;
   autoCapitalize?: "off" | "characters" | undefined;
   inputMode?: "text" | "numeric" | undefined;
+  /** 输入框右边的按钮（如“添加”）。 */
+  action?: ReactNode;
 }
 
-/** 表单字段：标签 + 输入框。 */
+/** 表单字段：标签 + 输入框，可带右侧按钮。 */
 export function Field({
   label,
   value,
@@ -136,6 +185,7 @@ export function Field({
   autoComplete,
   autoCapitalize,
   inputMode,
+  action,
 }: FieldProps) {
   const id = useId();
   const common = {
@@ -158,7 +208,16 @@ export function Field({
       <label className="field__label" htmlFor={id}>
         {label}
       </label>
-      {multiline ? <textarea {...common} rows={3} /> : <input {...common} inputMode={inputMode} />}
+      {multiline ? (
+        <textarea {...common} rows={3} />
+      ) : action ? (
+        <span className="field__bar">
+          <input {...common} inputMode={inputMode} />
+          {action}
+        </span>
+      ) : (
+        <input {...common} inputMode={inputMode} />
+      )}
     </div>
   );
 }

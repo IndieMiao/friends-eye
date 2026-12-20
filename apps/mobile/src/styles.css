@@ -259,7 +259,18 @@ a {
   text-decoration: none;
 }
 
-a.row:active {
+/* 整行是按钮（展开其余几人）：去掉按钮默认样式，和链接行一样 */
+button.row {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+a.row:active,
+button.row:active {
   background: var(--color-surface-pressed);
 }
 
@@ -272,6 +283,16 @@ a.row:active {
 
 .row[data-tone="danger"] .row__title {
   color: var(--color-danger);
+}
+
+.row[data-tone="accent"] .row__title {
+  color: var(--color-accent);
+}
+
+/* 不能勾的一行（已邀请）整行变淡 */
+label.row[data-disabled] {
+  cursor: default;
+  opacity: var(--opacity-disabled);
 }
 
 .row__leading {
@@ -321,6 +342,17 @@ a.row:active {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-medium);
   cursor: pointer;
+}
+
+a.row__action {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+/* 并排的几个行尾按钮：只有最后一个往外伸，点按区不重叠 */
+.row__action:not(:last-child) {
+  margin-right: 0;
 }
 
 .row__action[data-tone="danger"] {
@@ -521,6 +553,16 @@ label.button {
   gap: var(--space-3);
 }
 
+/* 并排的两个按钮（拒绝 / 同意、再挑几位 / 填名字），平分宽度 */
+.actions[data-layout="row"] {
+  flex-direction: row;
+}
+
+.actions[data-layout="row"] > * {
+  flex: 1;
+  min-width: 0;
+}
+
 .scope {
   margin: 0;
   font-size: var(--font-size-footnote);
@@ -560,6 +602,17 @@ label.button {
 
 .field__input::placeholder {
   color: var(--color-text-tertiary);
+}
+
+/* 输入框和右侧按钮（添加）一行 */
+.field__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.field__bar > .button {
+  flex: none;
 }
 
 textarea.field__input {
@@ -615,6 +668,30 @@ textarea.field__input {
   padding: var(--space-3);
   border-radius: var(--radius-l);
   background: var(--color-surface);
+}
+
+.card__title {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.card__detail {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.card[data-muted] .card__title {
+  color: var(--color-text-secondary);
+}
+
+/* 时间线开头居中的一行事实 */
+.note {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+  text-align: center;
 }
 
 .card__link {

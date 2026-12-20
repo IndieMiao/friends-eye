@@ -14,8 +14,10 @@ export function fakeServer(routes: Record<string, Handler | Reply | Reply[]>) {
     if (route === undefined) throw new Error(`没有登记 ${key}`);
     const reply = typeof route === "function" ? route(body) : Array.isArray(route) ? (route.shift() as Reply) : route;
     if (reply === "network") throw new TypeError("network down");
-    return new Response(JSON.stringify(reply.body), {
-      status: reply.status ?? 200,
+    // 204 之类没有返回体的状态不能带正文。
+    const status = reply.status ?? 200;
+    return new Response(status === 204 ? null : JSON.stringify(reply.body), {
+      status,
       headers: { "content-type": "application/json" },
     });
   });

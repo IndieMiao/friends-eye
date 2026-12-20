@@ -7,7 +7,7 @@ import {
   type InviteSummary,
   NICKNAME_MAX_LENGTH,
 } from "@friends-eye/shared";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { createGroup, createInvite, fetchGroup, fetchMe, listInvites, revokeInvite } from "../api/account.js";
 import type { ApiFailure } from "../api/client.js";
 import { type Loaded, useLoad } from "../api/useLoad.js";
@@ -15,12 +15,15 @@ import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
+import { forgetInactive, hasContactPicker, type LocalInvite, readLocalInvites } from "../state/contacts.js";
 import { Avatar, Button, ButtonLink, Chip, Empty, ErrorText, Field } from "../ui/atoms.js";
 import { useCopy } from "../ui/copy.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
-import { inviteStatusText } from "./inviteText.js";
-import { InviteHead, UnavailablePage } from "./parts.js";
+import { postTime } from "./chatText.js";
+import { SendActions, useStartContactInvite } from "./contactInvite.js";
+import { inviteMessage, inviteStatusText, ttlDays } from "./inviteText.js";
+import { UnavailablePage } from "./parts.js";
 import { RecoveryCodeStep } from "./recovery.js";
 
 function failureText(failure: ApiFailure): string {
@@ -125,8 +128,8 @@ function useGroupDetail(groupId: string): [Loaded<GroupDetail>, () => void] {
   return useLoad(() => fetchGroup(groupId), groupId);
 }
 
-/** A2 邀请朋友：可以先写一句印象，生成一次性链接和内测码。 */
-export function GroupInvitePage() {
+/** A2 生成一份邀请链接：可以先写一句印象，生成一次性链接和内测码。 */
+export function GroupInviteLinkPage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reload] = useGroupDetail(groupId);
   const [impression, setImpression] = useState("");
@@ -192,9 +195,6 @@ export function GroupInvitePage() {
           {error ? <ErrorText>{error}</ErrorText> : null}
         </div>
       </form>
-      <List>
-        <Row title="已发出的邀请" to={pathTo("groupInvites", { groupId })} />
-      </List>
     </Page>
   );
 }
@@ -237,8 +237,8 @@ function InviteCreated({ title, groupId, created }: { title: string; groupId: st
         ) : (
           <Button onClick={() => copyAll(message)}>{allCopy === "copied" ? "已复制" : "复制链接和内测码"}</Button>
         )}
-        <ButtonLink to={pathTo("groupInvites", { groupId })} variant="secondary">
-          已发出的邀请
+        <ButtonLink to={pathTo("groupInvite", { groupId })} variant="secondary">
+          我发出的
         </ButtonLink>
         {failed ? <ErrorText>没复制上，请长按选中后复制</ErrorText> : null}
       </div>
@@ -246,8 +246,11 @@ function InviteCreated({ title, groupId, created }: { title: string; groupId: st
   );
 }
 
-/** A3 已发出的邀请：外部只露邀请人和群名；还有效的可以撤销。 */
-export function GroupInvitesPage() {
+/**
+ * P6 / Q4 群设置 › 邀请朋友：顶部“从通讯录挑人”（没有联系人选择器时“填名字邀请”）和“生成一份邀请链接”，
+ * 下面是“我发出的”（合并 v2 A3）：通讯录邀请显示本机记下的名字，换手机后显示“邀请 · 时间”，照样能撤销。
+ */
+export function GroupInvitePage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reloadGroup] = useGroupDetail(groupId);
   const [me] = useLoad(fetchMe, "me");
@@ -255,26 +258,47 @@ export function GroupInvitesPage() {
   // 撤销后用服务器返回的那条替换列表里的旧状态。
   const [updated, setUpdated] = useState<Readonly<Record<string, InviteSummary>>>({});
   const [now] = useState(() => new Date());
+  const [picker] = useState(hasContactPicker);
+  const [local] = useState(readLocalInvites);
+  const start = useStartContactInvite(groupId);
 
-  if (group.state === "loading" || list.state === "loading") return <Page title="邀请">{null}</Page>;
-  if (group.state === "error") return <GroupUnavailable title="邀请" failure={group.failure} retry={reloadGroup} />;
-  if (list.state === "error") return <GroupUnavailable title="邀请" failure={list.failure} retry={reloadList} />;
+  const invites = list.state === "ok" ? list.data.invites.map((invite) => updated[invite.id] ?? invite) : [];
+  const inactive = invites
+    .filter((invite) => invite.status !== "active")
+    .map((invite) => invite.id)
+    .join(",");
+  useEffect(() => {
+    if (inactive) forgetInactive(inactive.split(","));
+  }, [inactive]);
 
-  const invites = list.data.invites.map((invite) => updated[invite.id] ?? invite);
+  if (group.state === "loading" || list.state === "loading") return <Page title="邀请朋友">{null}</Page>;
+  if (group.state === "error") return <GroupUnavailable title="邀请朋友" failure={group.failure} retry={reloadGroup} />;
+  if (list.state === "error") return <GroupUnavailable title="邀请朋友" failure={list.failure} retry={reloadList} />;
+
   const replace = (next: InviteSummary) => setUpdated((current) => ({ ...current, [next.id]: next }));
+  const inviter = me.state === "ok" ? me.data.nickname : "";
 
   return (
-    <Page title="邀请" subtitle={group.data.name}>
-      {me.state === "ok" ? (
-        <Section>
-          <InviteHead inviter={me.data.nickname} groupName={group.data.name} framed />
-        </Section>
-      ) : null}
+    <Page title="邀请朋友" subtitle={group.data.name}>
+      <div className="actions">
+        <Button onClick={() => void start()}>{picker ? "从通讯录挑人" : "填名字邀请"}</Button>
+        <ButtonLink to={pathTo("groupInviteLink", { groupId })} variant="secondary">
+          生成一份邀请链接
+        </ButtonLink>
+      </div>
       <Section title="我发出的">
         {invites.length ? (
           <List>
             {invites.map((invite) => (
-              <InviteRow key={invite.id} groupId={groupId} invite={invite} now={now} onChange={replace} />
+              <InviteRow
+                key={invite.id}
+                groupId={groupId}
+                invite={invite}
+                local={local[invite.id]}
+                message={(link, code) => inviteMessage(inviter, group.data.name, link, code, ttlDays(invite))}
+                now={now}
+                onChange={replace}
+              />
             ))}
           </List>
         ) : (
@@ -285,14 +309,25 @@ export function GroupInvitesPage() {
   );
 }
 
+/** 一份邀请在“我发出的”里的标题：本机记得名字就写名字；通讯录邀请换了手机写“邀请 · 时间”；单份链接写印象。 */
+function inviteTitle(invite: InviteSummary, local: LocalInvite | undefined): string {
+  if (local) return local.name;
+  if (invite.source === "contacts") return `邀请 · ${postTime(invite.createdAt)}`;
+  return invite.impression ? `“${invite.impression}”` : "直接邀请";
+}
+
 function InviteRow({
   groupId,
   invite,
+  local,
+  message,
   now,
   onChange,
 }: {
   groupId: string;
   invite: InviteSummary;
+  local: LocalInvite | undefined;
+  message: (link: string, code: string) => string;
   now: Date;
   onChange: (invite: InviteSummary) => void;
 }) {
@@ -307,16 +342,30 @@ function InviteRow({
     if (result.ok) onChange(result.data);
     else setError(result.error.error === "network" ? "没撤销，网络连不上" : `没撤销，${result.error.message}`);
   };
+  const active = invite.status === "active";
+  // 通讯录邀请一份只给一个人，用完就是那个人进群了。
+  const status = invite.source === "contacts" && invite.status === "used_up" ? "已加入" : inviteStatusText(invite, now);
+  const resend =
+    active && local?.linkPath && local.code ? (
+      <SendActions
+        phone={local.phone}
+        message={message(`${window.location.origin}${local.linkPath}`, local.code)}
+        again
+      />
+    ) : null;
   return (
     <Row
-      leading={<Avatar name="?" size="s" />}
-      title={invite.impression ? `“${invite.impression}”` : "直接邀请"}
-      detail={error ? <ErrorText>{error}</ErrorText> : inviteStatusText(invite, now)}
+      leading={<Avatar name={local?.name ?? "?"} />}
+      title={inviteTitle(invite, local)}
+      detail={error ? <ErrorText>{error}</ErrorText> : status}
       trailing={
-        invite.status === "active" ? (
-          <RowAction tone="danger" disabled={pending} onClick={() => void revoke()}>
-            {error ? "重试" : "撤销"}
-          </RowAction>
+        active ? (
+          <>
+            {resend}
+            <RowAction tone="danger" disabled={pending} onClick={() => void revoke()}>
+              {error ? "重试" : "撤销"}
+            </RowAction>
+          </>
         ) : undefined
       }
     />
