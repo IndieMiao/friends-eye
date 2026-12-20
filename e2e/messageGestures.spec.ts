@@ -246,6 +246,8 @@ test("真实触摸在面板里按住表情蓄满松手：关面板发一次超�
   await page.locator(".message", { has: bubble }).getByRole("button", { name: "添加回应" }).click();
   const all = page.getByRole("dialog", { name: "全部表情" });
   await expect(all).toBeVisible();
+  // 等面板滑上来停稳再量位置，不然手指落点会跟着面板移动
+  await page.waitForTimeout(400);
   await hold(all.locator('[data-section="recent"] .emoji-key').first(), 1200);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/groups\/g1$/);
