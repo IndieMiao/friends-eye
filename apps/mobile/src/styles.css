@@ -874,7 +874,7 @@ textarea.field__input {
 .fx-stamp {
   padding: 0 var(--space-2);
   border-radius: var(--radius-m);
-  background: linear-gradient(135deg, var(--color-super), var(--color-super-2));
+  background: linear-gradient(135deg, var(--color-super), var(--color-super-pink));
   color: var(--color-on-accent);
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-bold);

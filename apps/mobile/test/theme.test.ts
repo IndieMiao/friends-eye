@@ -140,6 +140,29 @@ describe("深色主题与设计变量", () => {
     expect(contrast(get("color-on-accent"), get("color-accent"))).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("超级回应的次数气泡、用完提示和盖章字对比度达到 4.5:1（FEY-C-26）", () => {
+    const colors = readTokens(tokens);
+    const bg = parseColor(colors.get("color-bg") ?? "", [0, 0, 0]);
+    const get = (name: string) => parseColor(colors.get(name) ?? "", bg);
+    const pairs = [
+      ["color-super-text", "color-super-soft"],
+      ["color-danger", "color-danger-soft"],
+      ["color-on-accent", "color-super"],
+      ["color-on-accent", "color-super-pink"],
+      ["color-accent", "color-accent-soft-opaque"],
+      ["color-text", "color-accent-soft-opaque"],
+    ];
+    for (const [text, background] of pairs) {
+      expect(contrast(get(text ?? ""), get(background ?? "")), `${text} / ${background}`).toBeGreaterThanOrEqual(4.5);
+    }
+    // 不透明的选中底色和 accent-soft 叠在页面底色上一样（每个通道差不超过 1）
+    const soft = get("color-accent-soft");
+    const opaque = get("color-accent-soft-opaque");
+    for (const [index, channel] of soft.entries()) {
+      expect(Math.abs(channel - (opaque[index] ?? 0))).toBeLessThanOrEqual(1);
+    }
+  });
+
   it("会按下变色的可点元素里，文字不用三级色（箭头图标除外）", () => {
     const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
     // 按下态：带 :active 且换成按下底色的规则，取它的组件块，如 a.row:active → row

@@ -57,13 +57,13 @@ const PALETTES: Record<string, readonly [string, string, string]> = {
   "🔥": ["color-fx-orange", "color-super", "color-fx-red"],
   "😂": ["color-super", "color-fx-sky", "color-fx-cream"],
   "👍": ["color-super", "color-fx-orange", "color-fx-cream"],
-  "❤️": ["color-fx-red", "color-super-2", "color-fx-cream"],
+  "❤️": ["color-fx-red", "color-super-pink", "color-fx-cream"],
   "😭": ["color-fx-sky", "color-super", "color-fx-white"],
   "👀": ["color-fx-white", "color-fx-sky", "color-accent"],
   "🎉": ["color-super", "color-fx-sky", "color-fx-red"],
-  "🎂": ["color-super-2", "color-super", "color-fx-white"],
+  "🎂": ["color-super-pink", "color-super", "color-fx-white"],
 };
-const DEFAULT_PALETTE = ["color-super", "color-super-2", "color-accent"] as const;
+const DEFAULT_PALETTE = ["color-super", "color-super-pink", "color-accent"] as const;
 
 function colorsOf(emoji: string): [string, string, string] {
   const names = PALETTES[emoji] ?? DEFAULT_PALETTE;
