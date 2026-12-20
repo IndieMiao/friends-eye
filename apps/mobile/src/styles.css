@@ -634,10 +634,6 @@ label.row[data-disabled] {
   gap: var(--space-2);
 }
 
-.chips--center {
-  justify-content: center;
-}
-
 .chip {
   display: inline-flex;
   align-items: center;
@@ -673,6 +669,36 @@ button.chip {
 .message .chip[data-selected="true"],
 .comment .chip[data-selected="true"] {
   background: var(--color-accent-soft-opaque);
+}
+
+/*
+ * 一行胶囊入口（ChipStrip）：不换行，放不下时横着滑。左右伸到屏幕边再用同样的内边距缩回，滑动时胶囊从屏幕边出入；
+ * 首尾用 auto 外边距居中，放不下时 auto 外边距归零、从头排起，不会把开头挤到滑不到的地方。
+ * 横向滚动会连带裁掉上下溢出，上下各留 --space-2（大于 tap-target 扩出的 6px）再用负外边距抵掉，外观位置不变。
+ * 胶囊左右内边距收到 --space-2，390 宽两位数的计数也能一行放下。
+ */
+.chip-strip {
+  display: flex;
+  gap: var(--space-2);
+  margin: calc(var(--space-2) * -1) calc(max(var(--space-4), var(--safe-right)) * -1) calc(var(--space-2) * -1)
+    calc(max(var(--space-4), var(--safe-left)) * -1);
+  padding: var(--space-2) max(var(--space-4), var(--safe-right)) var(--space-2) max(var(--space-4), var(--safe-left));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.chip-strip > .chip {
+  flex: none;
+  padding: 0 var(--space-2);
+}
+
+.chip-strip > :first-child {
+  margin-left: auto;
+}
+
+.chip-strip > :last-child {
+  margin-right: auto;
 }
 
 .button {

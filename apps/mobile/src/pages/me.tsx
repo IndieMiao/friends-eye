@@ -39,7 +39,18 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { setInboxCount } from "../state/inboxCount.js";
-import { Avatar, Badge, Button, Chip, Empty, ErrorText, FailableAction, Segmented, useToast } from "../ui/atoms.js";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Chip,
+  ChipStrip,
+  Empty,
+  ErrorText,
+  FailableAction,
+  Segmented,
+  useToast,
+} from "../ui/atoms.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
@@ -124,13 +135,13 @@ export function MePage() {
   return (
     <Page title="关于我" actions={settings}>
       <ProfileHead name={user.nickname} />
-      <div className="chips chips--center">
+      <ChipStrip>
         <Chip to={pathTo("inbox")}>待收 {pendingCount ? <Badge count={pendingCount} /> : null}</Chip>
         <Chip to={pathTo("friends")}>{friends.state === "ok" ? `好友 ${friends.data.total}` : "好友"}</Chip>
         <Chip to={pathTo("hidden")}>已隐藏 {hiddenCount}</Chip>
         <Chip to={pathTo("preview")}>预览</Chip>
         <Chip to={pathTo("posts")}>我发过的</Chip>
-      </div>
+      </ChipStrip>
       {groups.length > 1 ? (
         <div className="chips">
           <Chip selected={current === null} onClick={() => setFilter(null)}>

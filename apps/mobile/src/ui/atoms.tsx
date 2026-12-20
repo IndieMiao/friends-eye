@@ -98,6 +98,11 @@ export function ButtonLink({
   );
 }
 
+/** 一行胶囊入口（“关于我”顶部）：不换行；放得下时居中，放不下时整行横着滑，左右滑到屏幕边。 */
+export function ChipStrip({ children }: { children: ReactNode }) {
+  return <div className="chip-strip">{children}</div>;
+}
+
 /** 角标（待收条数），超过 99 写 99+。 */
 export function Badge({ count }: { count: number }) {
   return <span className="badge">{count > 99 ? "99+" : count}</span>;
