@@ -974,6 +974,10 @@ button.message__body {
   line-height: var(--line-height-tight);
 }
 
+.card__byline .card__author {
+  font-weight: var(--font-weight-medium);
+}
+
 .card__byline .card__time {
   margin-left: 0;
   font-size: var(--font-size-caption);
