@@ -162,3 +162,109 @@ export function Field({
     </div>
   );
 }
+
+/** 真实照片。宽高用来占位，图片没下来之前页面不跳。 */
+export function PhotoImage({
+  src,
+  width,
+  height,
+  alt,
+  onLoad,
+}: {
+  src: string;
+  width?: number | undefined;
+  height?: number | undefined;
+  alt: string;
+  onLoad?: (() => void) | undefined;
+}) {
+  return (
+    <img
+      className="photo"
+      src={src}
+      width={width}
+      height={height}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      onLoad={onLoad}
+    />
+  );
+}
+
+interface FilePickProps {
+  children: ReactNode;
+  /** 给输入框指定编号，取景框等别的 label 可以指向同一个输入框。 */
+  id?: string | undefined;
+  onPick: (file: File) => void;
+  /** 直接打开相机（手机上）；不传是从相册选。 */
+  camera?: boolean;
+  variant?: "primary" | "secondary";
+}
+
+/** 选照片的按钮：外观是按钮，点开系统的相机或相册。 */
+export function FilePick({ children, id, onPick, camera = false, variant = "primary" }: FilePickProps) {
+  return (
+    <label className="button" data-variant={variant}>
+      {children}
+      <input
+        id={id}
+        type="file"
+        className="visually-hidden"
+        accept="image/*"
+        capture={camera ? "environment" : undefined}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) onPick(file);
+        }}
+      />
+    </label>
+  );
+}
+
+/** 行内的小文字按钮（回复、重试、删除），点按区扩到 44×44。 */
+export function TextAction({
+  children,
+  onClick,
+  tone = "default",
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  tone?: "default" | "danger";
+}) {
+  return (
+    <button type="button" className="text-action tap-target" data-tone={tone} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+interface SendStateProps {
+  status: "sending" | "failed" | "sent";
+  error: string | null;
+  /** 发送中显示的文字，照片带上传进度。 */
+  sendingText?: string;
+  onRetry?: (() => void) | undefined;
+  onDiscard: () => void;
+}
+
+/** 正在发、没发出去的那条内容旁边的原位状态：失败时可重试、可删掉。 */
+export function SendState({ status, error, sendingText = "发送中", onRetry, onDiscard }: SendStateProps) {
+  if (status === "sent") return null;
+  if (status === "sending") {
+    return (
+      <span className="send-state" role="status">
+        {sendingText}
+      </span>
+    );
+  }
+  return (
+    <span className="send-state">
+      <ErrorText>⚠ {error}</ErrorText>
+      {onRetry ? <TextAction onClick={onRetry}>重试</TextAction> : null}
+      <TextAction tone="danger" onClick={onDiscard}>
+        删除
+      </TextAction>
+    </span>
+  );
+}

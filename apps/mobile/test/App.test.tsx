@@ -23,9 +23,14 @@ function heading() {
 }
 
 beforeEach(() => {
+  // 后端正常但没有登录：健康检查通过，其余接口都是 401。读后端的页面见 chat.test.tsx、invite.test.tsx。
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => jsonResponse({ status: "ok" })),
+    vi.fn(async (url: string) =>
+      url === "/api/health"
+        ? jsonResponse({ status: "ok" })
+        : jsonResponse({ error: "unauthorized", message: "请先登录" }, 401),
+    ),
   );
   window.scrollTo = vi.fn();
 });
@@ -64,16 +69,16 @@ describe("主入口", () => {
 
 describe("子页返回", () => {
   it("应用内进入子页，返回退回上一页", async () => {
-    openAt("/chats");
-    fireEvent.click(screen.getByRole("link", { name: /深夜食堂/ }));
-    expect(window.location.pathname).toBe("/groups/g1");
+    openAt("/me");
+    fireEvent.click(screen.getByRole("link", { name: "设置" }));
+    expect(window.location.pathname).toBe("/me/settings");
     expect(screen.queryByRole("navigation", { name: "主入口" })).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "返回" }));
       await new Promise<void>((resolve) => window.addEventListener("popstate", () => resolve(), { once: true }));
     });
-    expect(window.location.pathname).toBe("/chats");
-    expect(heading().textContent).toBe("群聊");
+    expect(window.location.pathname).toBe("/me");
+    expect(heading().textContent).toBe("关于我");
   });
 
   it("直接打开深链接，返回到登记的上级页面", () => {
@@ -125,10 +130,8 @@ describe("设置里的两份名单", () => {
 });
 
 describe("地址里的内容不存在", () => {
-  // 邀请朋友、已发出的邀请读的是后端，群不存在时的空状态在 invite.test.tsx。
+  // 群聊、群设置、照片讨论、邀请读的是后端，群和照片不存在时的空状态在 chat.test.tsx、invite.test.tsx。
   it.each([
-    ["/groups/zzz", "群聊", "没有这个群"],
-    ["/groups/zzz/settings", "群设置", "没有这个群"],
     ["/groups/zzz/codes", "本群暗号", "没有这个群"],
     ["/groups/zzz/codes/new", "新建暗号", "没有这个群"],
     ["/groups/zzz/codes/c1", "修改暗号", "没有这个群"],
@@ -136,8 +139,6 @@ describe("地址里的内容不存在", () => {
     ["/groups/zzz/members", "成员", "没有这个群"],
     ["/groups/zzz/members/m2", "成员", "没有这个群"],
     ["/groups/g1/members/zzz", "成员", "没有这个成员"],
-    ["/groups/zzz/photos/p1", "照片", "没有这个群"],
-    ["/groups/g1/photos/zzz", "照片", "没有这张照片"],
     ["/groups/g1/photos/zzz/withdraw", "撤回照片", "没有这张照片"],
     ["/groups/zzz/messages/p1/reactions", "回应", "没有这个群"],
     ["/groups/zzz/contribute", "写进谁的主页", "没有这个群"],
@@ -150,11 +151,6 @@ describe("地址里的内容不存在", () => {
     expect(container.querySelector(".page")?.textContent).toBe(empty);
     expect(screen.queryByText("0 人")).toBeNull();
     expect(screen.queryByRole("button", { name: "返回" })).toBeTruthy();
-  });
-
-  it("发照片预选的群不存在时选第一个群", () => {
-    openAt("/camera/compose?group=zzz");
-    expect(screen.getByText(/只有 深夜食堂 的 6 人能看到/)).toBeTruthy();
   });
 });
 

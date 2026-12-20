@@ -92,3 +92,28 @@ export function CheckRow({ title, checked, onChange }: CheckRowProps) {
     </li>
   );
 }
+
+interface RadioRowProps {
+  name: string;
+  title: ReactNode;
+  detail?: ReactNode | undefined;
+  leading?: ReactNode | undefined;
+  checked: boolean;
+  onChange: () => void;
+}
+
+/** 单选的一行，整行都可以点（发照片选群）。 */
+export function RadioRow({ name, title, detail, leading, checked, onChange }: RadioRowProps) {
+  return (
+    <li>
+      <label className="row" data-ui="row">
+        {leading ? <span className="row__leading">{leading}</span> : null}
+        <span className="row__text">
+          <span className="row__title">{title}</span>
+          {detail ? <span className="row__detail">{detail}</span> : null}
+        </span>
+        <input type="radio" className="row__check" name={name} checked={checked} onChange={onChange} />
+      </label>
+    </li>
+  );
+}
