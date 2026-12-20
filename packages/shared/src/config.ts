@@ -70,3 +70,6 @@ export const REACTION_DEFAULTS = {
 export const CODEWORD_MEANING_MAX_LENGTH = 12;
 export const CODEWORD_DESCRIPTION_MAX_LENGTH = 100;
 export const NOTIFICATION_EXCERPT_LENGTH = 60;
+/** 朋友投稿：直接写的一条、标签的长度上限（按字符计）（FEY-C-21）。 */
+export const PROFILE_STORY_MAX_LENGTH = 1000;
+export const PROFILE_TAG_MAX_LENGTH = 20;

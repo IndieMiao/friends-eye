@@ -27,6 +27,7 @@ const TABLES = [
   "notifications",
   "photo_comments",
   "photos",
+  "profile_entries",
   "reaction_closures",
   "reaction_removals",
   "reactions",
@@ -102,7 +103,7 @@ describe("数据库迁移", () => {
   });
 });
 
-/** 只含前几个迁移的迁移目录，用来造出某张卡上线前的旧库。 */
+/** 只含到 lastTag 为止的迁移目录，用来造出后面功能上线前的旧库。 */
 function migrationsUpTo(lastTag: string): string {
   const dir = mkdtempSync(join(tmpdir(), "fey-migrate-old-"));
   dirs.push(dir);
@@ -196,11 +197,92 @@ describe("群聊和照片表的约束", () => {
   });
 });
 
-describe("表情回应、暗号和通知的迁移", () => {
-  it("在已有 C-17 群聊和照片数据的库上升级，原有数据不动，新表可用", () => {
+describe("朋友投稿的迁移", () => {
+  it("在已有 C-17 群聊、照片、评论数据的库上升级，原有数据不动，原内容默认没撤回，投稿表可用", () => {
     const path = tempDbPath();
     const old = openDatabase(path);
     runMigrations(old.db, migrationsUpTo("0001_chat_photos"));
+    old.close();
+    expect(tableNames(path)).not.toContain("profile_entries");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1), ('u2','测试乙','h2',1);
+      insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1);
+      insert into memberships (group_id, user_id, joined_at) values ('g1','u1',1), ('g1','u2',1);
+      insert into photos (id, group_id, author_id, width, height, thumb_width, thumb_height, created_at)
+        values ('p1','g1','u2',4,3,4,3,2);
+      insert into messages (id, group_id, author_id, kind, text, created_at) values ('m1','g1','u1','text','你好',2);
+      insert into messages (id, group_id, author_id, kind, photo_id, created_at) values ('m2','g1','u2','photo','p1',2);
+      insert into photo_comments (id, photo_id, author_id, text, created_at) values ('c1','p1','u1','好看',3);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(check.prepare("select id, text, withdrawn_at from messages order by id").all()).toEqual([
+      { id: "m1", text: "你好", withdrawn_at: null },
+      { id: "m2", text: null, withdrawn_at: null },
+    ]);
+    expect(check.prepare("select id, text, withdrawn_at from photo_comments").all()).toEqual([
+      { id: "c1", text: "好看", withdrawn_at: null },
+    ]);
+    check
+      .prepare(
+        "insert into profile_entries (id, group_id, author_id, recipient_id, kind, source_comment_id, status, created_at) values ('e1','g1','u1','u2','quote','c1','pending',4)",
+      )
+      .run();
+    expect(check.prepare("select count(*) as n from profile_entries").get()).toEqual({ n: 1 });
+    check.close();
+  });
+});
+
+describe("朋友投稿表的约束", () => {
+  it("不能写给自己；直接写的必须有文字、不带原内容；送来的只能指向一条原内容、不另存文字", () => {
+    const handle = openDatabase(":memory:");
+    runMigrations(handle.db);
+    const sqlite = (handle.db as unknown as { $client: Database.Database }).$client;
+    sqlite.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('a','阿哲','h1',0), ('b','小满','h2',0);
+      insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','a',0);
+      insert into messages (id, group_id, author_id, kind, text, created_at) values ('m','g','a','text','原话',0);
+      insert into photos (id, group_id, author_id, width, height, thumb_width, thumb_height, created_at) values ('p','g','a',1,1,1,1,0);
+      insert into photo_comments (id, photo_id, author_id, text, created_at) values ('c','p','a','评论',0);
+    `);
+    const insert = sqlite.prepare(
+      "insert into profile_entries (id, group_id, author_id, recipient_id, kind, text, source_message_id, source_comment_id, source_photo_id, status, created_at) values (?,?,?,?,?,?,?,?,?,'pending',0)",
+    );
+    expect(() => insert.run("e1", "g", "a", "a", "story", "夸自己", null, null, null)).toThrow(/CHECK/);
+    expect(() => insert.run("e2", "g", "a", "b", "story", null, null, null, null)).toThrow(/CHECK/);
+    expect(() => insert.run("e3", "g", "a", "b", "story", "写的", "m", null, null)).toThrow(/CHECK/);
+    expect(() => insert.run("e4", "g", "a", "b", "quote", "改写的原话", "m", null, null)).toThrow(/CHECK/);
+    expect(() => insert.run("e5", "g", "a", "b", "quote", null, "m", "c", null)).toThrow(/CHECK/);
+    expect(() => insert.run("e6", "g", "a", "b", "quote", null, null, null, "p")).toThrow(/CHECK/);
+    expect(() => insert.run("e7", "g", "a", "b", "photo", null, null, "c", "p")).toThrow(/CHECK/);
+    expect(() =>
+      sqlite
+        .prepare(
+          "insert into profile_entries (id, group_id, author_id, recipient_id, kind, text, status, created_at) values ('e8','g','a','b','story','写的','published',0)",
+        )
+        .run(),
+    ).toThrow(/CHECK/);
+    insert.run("ok1", "g", "a", "b", "story", "写的", null, null, null);
+    insert.run("ok2", "g", "a", "b", "quote", null, "m", null, null);
+    insert.run("ok3", "g", "a", "b", "quote", null, null, "c", null);
+    insert.run("ok4", "g", "a", "b", "photo", null, null, null, "p");
+    handle.close();
+  });
+});
+
+describe("表情回应、暗号和通知的迁移", () => {
+  it("在已到朋友投稿（C-21）的库上升级，原有数据不动，新表可用", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0002_profile_entries"));
     old.close();
     expect(tableNames(path)).not.toContain("reactions");
 

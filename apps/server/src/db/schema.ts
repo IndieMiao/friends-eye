@@ -169,6 +169,11 @@ export const messages = sqliteTable(
     /** 手机端生成的发送编号，重试时用来去重。 */
     clientId: text("client_id"),
     createdAt: timestamp("created_at").notNull(),
+    /**
+     * 作者撤回或删除的时间（撤回入口在 FEY-C-23）。照片消息撤回就是照片撤回。
+     * 由它送到主页的条目在所有读取路径上一起下架（FEY-C-21）。
+     */
+    withdrawnAt: timestamp("withdrawn_at"),
   },
   (t) => [
     index("messages_group_created_idx").on(t.groupId, t.createdAt),
@@ -196,11 +201,63 @@ export const photoComments = sqliteTable(
     text: text("text").notNull(),
     clientId: text("client_id"),
     createdAt: timestamp("created_at").notNull(),
+    /** 作者撤回或删除的时间（撤回入口在 FEY-C-23）；由它送到主页的条目一起下架。 */
+    withdrawnAt: timestamp("withdrawn_at"),
   },
   (t) => [
     index("photo_comments_photo_created_idx").on(t.photoId, t.createdAt),
     uniqueIndex("photo_comments_author_client_idx").on(t.authorId, t.clientId),
     check("photo_comments_reply_shape", sql`(${t.parentId} is null) = (${t.rootId} is null)`),
+  ],
+);
+
+/**
+ * 朋友投稿：写进某人主页的一条（FEY-C-21，构想 04 节）。
+ * - 直接写的（story）自己存文字；从消息、评论、照片送来的（quote、photo）只记原内容编号，
+ *   读取时取原内容本身，所以只会带出作者本人的原话，也改写不了。
+ * - group_id 是投稿来源群，也是可见范围：只有这个群的成员能看到。
+ * - 状态：pending 待收（只有作者和本人能读）→ accepted 收下 / declined 不收；
+ *   accepted ⇄ hidden 隐藏和恢复；accepted、hidden → removed 移除。作者撤回直接删掉这一行。
+ * - 原内容撤回（withdrawn_at）或被删掉、作者或本人不在这个群里时，这条在所有读取路径上都读不到。
+ */
+export const profileEntries = sqliteTable(
+  "profile_entries",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id),
+    recipientId: text("recipient_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind", { enum: ["story", "quote", "photo"] }).notNull(),
+    /** 只有直接写的一条才存文字。 */
+    text: text("text"),
+    sourceMessageId: text("source_message_id").references(() => messages.id, { onDelete: "cascade" }),
+    sourceCommentId: text("source_comment_id").references(() => photoComments.id, { onDelete: "cascade" }),
+    sourcePhotoId: text("source_photo_id").references(() => photos.id, { onDelete: "cascade" }),
+    tag: text("tag"),
+    status: text("status", { enum: ["pending", "accepted", "hidden", "declined", "removed"] }).notNull(),
+    clientId: text("client_id"),
+    createdAt: timestamp("created_at").notNull(),
+    /** 本人最近一次收下、不收、隐藏、恢复或移除的时间。 */
+    decidedAt: timestamp("decided_at"),
+  },
+  (t) => [
+    index("profile_entries_recipient_status_idx").on(t.recipientId, t.status),
+    index("profile_entries_author_created_idx").on(t.authorId, t.createdAt),
+    uniqueIndex("profile_entries_author_client_idx").on(t.authorId, t.clientId),
+    check("profile_entries_not_self", sql`${t.authorId} <> ${t.recipientId}`),
+    check("profile_entries_status", sql`${t.status} in ('pending', 'accepted', 'hidden', 'declined', 'removed')`),
+    check(
+      "profile_entries_kind_shape",
+      sql`(${t.kind} = 'story' and ${t.text} is not null and ${t.sourceMessageId} is null and ${t.sourceCommentId} is null and ${t.sourcePhotoId} is null)
+        or (${t.kind} = 'quote' and ${t.text} is null and ${t.sourcePhotoId} is null and ((${t.sourceMessageId} is null) <> (${t.sourceCommentId} is null)))
+        or (${t.kind} = 'photo' and ${t.text} is null and ${t.sourceMessageId} is null and ${t.sourceCommentId} is null and ${t.sourcePhotoId} is not null)`,
+    ),
   ],
 );
 

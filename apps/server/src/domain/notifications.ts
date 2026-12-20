@@ -162,13 +162,14 @@ interface TargetContent {
   visibleFrom: Date;
 }
 
-/** 通知指向的内容现在的样子；内容没了（以后撤回、删除）返回 null，这条通知就不显示。 */
+/** 通知指向的内容现在的样子；内容没了或撤回了（照片撤回就是照片消息撤回）返回 null，这条通知就不显示。 */
 function targetContent(q: Q, target: ReactionTarget): TargetContent | null {
   if (target.type === "photo") {
     const row = q
       .select({ caption: photos.caption, createdAt: photos.createdAt })
       .from(photos)
-      .where(eq(photos.id, target.id))
+      .innerJoin(messages, eq(messages.photoId, photos.id))
+      .where(and(eq(photos.id, target.id), isNull(messages.withdrawnAt)))
       .get();
     return row ? { photoId: target.id, text: row.caption, visibleFrom: row.createdAt } : null;
   }
@@ -176,7 +177,7 @@ function targetContent(q: Q, target: ReactionTarget): TargetContent | null {
     const row = q
       .select({ text: messages.text, createdAt: messages.createdAt })
       .from(messages)
-      .where(eq(messages.id, target.id))
+      .where(and(eq(messages.id, target.id), isNull(messages.withdrawnAt)))
       .get();
     return row ? { photoId: null, text: row.text, visibleFrom: row.createdAt } : null;
   }
@@ -184,7 +185,8 @@ function targetContent(q: Q, target: ReactionTarget): TargetContent | null {
     .select({ photoId: photoComments.photoId, text: photoComments.text, photoCreatedAt: photos.createdAt })
     .from(photoComments)
     .innerJoin(photos, eq(photos.id, photoComments.photoId))
-    .where(eq(photoComments.id, target.id))
+    .innerJoin(messages, eq(messages.photoId, photos.id))
+    .where(and(eq(photoComments.id, target.id), isNull(photoComments.withdrawnAt), isNull(messages.withdrawnAt)))
     .get();
   return row ? { photoId: row.photoId, text: row.text, visibleFrom: row.photoCreatedAt } : null;
 }

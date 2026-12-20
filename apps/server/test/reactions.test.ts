@@ -806,4 +806,17 @@ describe("通知", () => {
     expect(top.notifications[0]).toMatchObject({ excerpt: "第1条", read: false, emojis: ["😂"] });
     expect(top.unreadCount).toBe(1);
   });
+
+  it("内容撤回后，指向它的通知不再显示（撤回入口在 FEY-C-23，这里直接改库）", async () => {
+    const messageId = await textMessage(owner.cookie, "说错了");
+    await react(friend.cookie, "message", messageId, "🔥");
+    const { photoId } = await photo(owner.cookie);
+    const commentId = await comment(friend.cookie, photoId, "要撤回的评论");
+    expect((await notifications(owner.cookie)).json().unreadCount).toBe(2);
+
+    const sqlite = (t.database.db as unknown as { $client: import("better-sqlite3").Database }).$client;
+    sqlite.prepare("update messages set withdrawn_at = 1 where id = ?").run(messageId);
+    sqlite.prepare("update photo_comments set withdrawn_at = 1 where id = ?").run(commentId);
+    expect((await notifications(owner.cookie)).json()).toMatchObject({ notifications: [], unreadCount: 0 });
+  });
 });

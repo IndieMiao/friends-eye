@@ -1,236 +1,9 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2f70439d-1437-40cc-9876-7bd5858536a7",
+  "id": "f0ddbc93-76e5-4805-868e-95ee52e73695",
   "prevId": "eb7b1752-c359-4bd9-bf1e-a64c7f6e536a",
   "tables": {
-    "codeword_versions": {
-      "name": "codeword_versions",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "codeword_id": {
-          "name": "codeword_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "emoji": {
-          "name": "emoji",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "meaning": {
-          "name": "meaning",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "edited_by": {
-          "name": "edited_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "codeword_versions_codeword_idx": {
-          "name": "codeword_versions_codeword_idx",
-          "columns": ["codeword_id"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "codeword_versions_codeword_id_codewords_id_fk": {
-          "name": "codeword_versions_codeword_id_codewords_id_fk",
-          "tableFrom": "codeword_versions",
-          "tableTo": "codewords",
-          "columnsFrom": ["codeword_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "codeword_versions_edited_by_users_id_fk": {
-          "name": "codeword_versions_edited_by_users_id_fk",
-          "tableFrom": "codeword_versions",
-          "tableTo": "users",
-          "columnsFrom": ["edited_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "codewords": {
-      "name": "codewords",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "group_id": {
-          "name": "group_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "emoji": {
-          "name": "emoji",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "meaning": {
-          "name": "meaning",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "current_version_id": {
-          "name": "current_version_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_by": {
-          "name": "deleted_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "codewords_group_idx": {
-          "name": "codewords_group_idx",
-          "columns": ["group_id"],
-          "isUnique": false
-        },
-        "codewords_group_emoji_active_idx": {
-          "name": "codewords_group_emoji_active_idx",
-          "columns": ["group_id", "emoji"],
-          "isUnique": true,
-          "where": "\"codewords\".\"deleted_at\" is null"
-        }
-      },
-      "foreignKeys": {
-        "codewords_group_id_groups_id_fk": {
-          "name": "codewords_group_id_groups_id_fk",
-          "tableFrom": "codewords",
-          "tableTo": "groups",
-          "columnsFrom": ["group_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "codewords_created_by_users_id_fk": {
-          "name": "codewords_created_by_users_id_fk",
-          "tableFrom": "codewords",
-          "tableTo": "users",
-          "columnsFrom": ["created_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "codewords_updated_by_users_id_fk": {
-          "name": "codewords_updated_by_users_id_fk",
-          "tableFrom": "codewords",
-          "tableTo": "users",
-          "columnsFrom": ["updated_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "codewords_deleted_by_users_id_fk": {
-          "name": "codewords_deleted_by_users_id_fk",
-          "tableFrom": "codewords",
-          "tableTo": "users",
-          "columnsFrom": ["deleted_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "group_codes": {
       "name": "group_codes",
       "columns": {
@@ -632,6 +405,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "withdrawn_at": {
+          "name": "withdrawn_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -686,135 +466,6 @@
         "messages_kind_shape": {
           "name": "messages_kind_shape",
           "value": "(\"messages\".\"kind\" = 'text' and \"messages\".\"text\" is not null and \"messages\".\"photo_id\" is null) or (\"messages\".\"kind\" = 'photo' and \"messages\".\"text\" is null and \"messages\".\"photo_id\" is not null)"
-        }
-      }
-    },
-    "notifications": {
-      "name": "notifications",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "recipient_id": {
-          "name": "recipient_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "group_id": {
-          "name": "group_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_type": {
-          "name": "target_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "read_at": {
-          "name": "read_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "notifications_recipient_updated_idx": {
-          "name": "notifications_recipient_updated_idx",
-          "columns": ["recipient_id", "updated_at"],
-          "isUnique": false
-        },
-        "notifications_unread_reactions_idx": {
-          "name": "notifications_unread_reactions_idx",
-          "columns": ["recipient_id", "target_type", "target_id"],
-          "isUnique": true,
-          "where": "\"notifications\".\"kind\" = 'reactions' and \"notifications\".\"read_at\" is null"
-        }
-      },
-      "foreignKeys": {
-        "notifications_recipient_id_users_id_fk": {
-          "name": "notifications_recipient_id_users_id_fk",
-          "tableFrom": "notifications",
-          "tableTo": "users",
-          "columnsFrom": ["recipient_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "notifications_group_id_groups_id_fk": {
-          "name": "notifications_group_id_groups_id_fk",
-          "tableFrom": "notifications",
-          "tableTo": "groups",
-          "columnsFrom": ["group_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "notifications_actor_id_users_id_fk": {
-          "name": "notifications_actor_id_users_id_fk",
-          "tableFrom": "notifications",
-          "tableTo": "users",
-          "columnsFrom": ["actor_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "notifications_kind": {
-          "name": "notifications_kind",
-          "value": "\"notifications\".\"kind\" in ('reactions', 'reply', 'mention')"
-        },
-        "notifications_target_type": {
-          "name": "notifications_target_type",
-          "value": "\"notifications\".\"target_type\" in ('photo', 'message', 'comment')"
         }
       }
     },
@@ -875,6 +526,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "withdrawn_at": {
+          "name": "withdrawn_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
@@ -1035,153 +693,8 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "reaction_closures": {
-      "name": "reaction_closures",
-      "columns": {
-        "target_type": {
-          "name": "target_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "group_id": {
-          "name": "group_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "closed_by": {
-          "name": "closed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "reaction_closures_group_id_groups_id_fk": {
-          "name": "reaction_closures_group_id_groups_id_fk",
-          "tableFrom": "reaction_closures",
-          "tableTo": "groups",
-          "columnsFrom": ["group_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "reaction_closures_closed_by_users_id_fk": {
-          "name": "reaction_closures_closed_by_users_id_fk",
-          "tableFrom": "reaction_closures",
-          "tableTo": "users",
-          "columnsFrom": ["closed_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "reaction_closures_target_type_target_id_pk": {
-          "columns": ["target_type", "target_id"],
-          "name": "reaction_closures_target_type_target_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "reaction_removals": {
-      "name": "reaction_removals",
-      "columns": {
-        "target_type": {
-          "name": "target_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "emoji": {
-          "name": "emoji",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "group_id": {
-          "name": "group_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "removed_by": {
-          "name": "removed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "reaction_removals_group_id_groups_id_fk": {
-          "name": "reaction_removals_group_id_groups_id_fk",
-          "tableFrom": "reaction_removals",
-          "tableTo": "groups",
-          "columnsFrom": ["group_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "reaction_removals_removed_by_users_id_fk": {
-          "name": "reaction_removals_removed_by_users_id_fk",
-          "tableFrom": "reaction_removals",
-          "tableTo": "users",
-          "columnsFrom": ["removed_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "reaction_removals_target_type_target_id_emoji_pk": {
-          "columns": ["target_type", "target_id", "emoji"],
-          "name": "reaction_removals_target_type_target_id_emoji_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "reactions": {
-      "name": "reactions",
+    "profile_entries": {
+      "name": "profile_entries",
       "columns": {
         "id": {
           "name": "id",
@@ -1197,36 +710,71 @@
           "notNull": true,
           "autoincrement": false
         },
-        "target_type": {
-          "name": "target_type",
+        "author_id": {
+          "name": "author_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "target_id": {
-          "name": "target_id",
+        "recipient_id": {
+          "name": "recipient_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "user_id": {
-          "name": "user_id",
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "emoji": {
-          "name": "emoji",
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "source_message_id": {
+          "name": "source_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "source_comment_id": {
+          "name": "source_comment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "source_photo_id": {
+          "name": "source_photo_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "tag": {
+          "name": "tag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "codeword_version_id": {
-          "name": "codeword_version_id",
+        "client_id": {
+          "name": "client_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -1239,22 +787,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "withdrawn_at": {
-          "name": "withdrawn_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "removed_by": {
-          "name": "removed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "removed_at": {
-          "name": "removed_at",
+        "decided_at": {
+          "name": "decided_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -1262,67 +796,92 @@
         }
       },
       "indexes": {
-        "reactions_target_idx": {
-          "name": "reactions_target_idx",
-          "columns": ["target_type", "target_id"],
+        "profile_entries_recipient_status_idx": {
+          "name": "profile_entries_recipient_status_idx",
+          "columns": ["recipient_id", "status"],
           "isUnique": false
         },
-        "reactions_codeword_version_idx": {
-          "name": "reactions_codeword_version_idx",
-          "columns": ["codeword_version_id"],
+        "profile_entries_author_created_idx": {
+          "name": "profile_entries_author_created_idx",
+          "columns": ["author_id", "created_at"],
           "isUnique": false
         },
-        "reactions_active_idx": {
-          "name": "reactions_active_idx",
-          "columns": ["target_type", "target_id", "user_id", "emoji"],
-          "isUnique": true,
-          "where": "\"reactions\".\"withdrawn_at\" is null and \"reactions\".\"removed_at\" is null"
+        "profile_entries_author_client_idx": {
+          "name": "profile_entries_author_client_idx",
+          "columns": ["author_id", "client_id"],
+          "isUnique": true
         }
       },
       "foreignKeys": {
-        "reactions_group_id_groups_id_fk": {
-          "name": "reactions_group_id_groups_id_fk",
-          "tableFrom": "reactions",
+        "profile_entries_group_id_groups_id_fk": {
+          "name": "profile_entries_group_id_groups_id_fk",
+          "tableFrom": "profile_entries",
           "tableTo": "groups",
           "columnsFrom": ["group_id"],
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "reactions_user_id_users_id_fk": {
-          "name": "reactions_user_id_users_id_fk",
-          "tableFrom": "reactions",
+        "profile_entries_author_id_users_id_fk": {
+          "name": "profile_entries_author_id_users_id_fk",
+          "tableFrom": "profile_entries",
           "tableTo": "users",
-          "columnsFrom": ["user_id"],
+          "columnsFrom": ["author_id"],
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "reactions_codeword_version_id_codeword_versions_id_fk": {
-          "name": "reactions_codeword_version_id_codeword_versions_id_fk",
-          "tableFrom": "reactions",
-          "tableTo": "codeword_versions",
-          "columnsFrom": ["codeword_version_id"],
+        "profile_entries_recipient_id_users_id_fk": {
+          "name": "profile_entries_recipient_id_users_id_fk",
+          "tableFrom": "profile_entries",
+          "tableTo": "users",
+          "columnsFrom": ["recipient_id"],
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "reactions_removed_by_users_id_fk": {
-          "name": "reactions_removed_by_users_id_fk",
-          "tableFrom": "reactions",
-          "tableTo": "users",
-          "columnsFrom": ["removed_by"],
+        "profile_entries_source_message_id_messages_id_fk": {
+          "name": "profile_entries_source_message_id_messages_id_fk",
+          "tableFrom": "profile_entries",
+          "tableTo": "messages",
+          "columnsFrom": ["source_message_id"],
           "columnsTo": ["id"],
-          "onDelete": "no action",
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "profile_entries_source_comment_id_photo_comments_id_fk": {
+          "name": "profile_entries_source_comment_id_photo_comments_id_fk",
+          "tableFrom": "profile_entries",
+          "tableTo": "photo_comments",
+          "columnsFrom": ["source_comment_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "profile_entries_source_photo_id_photos_id_fk": {
+          "name": "profile_entries_source_photo_id_photos_id_fk",
+          "tableFrom": "profile_entries",
+          "tableTo": "photos",
+          "columnsFrom": ["source_photo_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
-        "reactions_target_type": {
-          "name": "reactions_target_type",
-          "value": "\"reactions\".\"target_type\" in ('photo', 'message', 'comment')"
+        "profile_entries_not_self": {
+          "name": "profile_entries_not_self",
+          "value": "\"profile_entries\".\"author_id\" <> \"profile_entries\".\"recipient_id\""
+        },
+        "profile_entries_status": {
+          "name": "profile_entries_status",
+          "value": "\"profile_entries\".\"status\" in ('pending', 'accepted', 'hidden', 'declined', 'removed')"
+        },
+        "profile_entries_kind_shape": {
+          "name": "profile_entries_kind_shape",
+          "value": "(\"profile_entries\".\"kind\" = 'story' and \"profile_entries\".\"text\" is not null and \"profile_entries\".\"source_message_id\" is null and \"profile_entries\".\"source_comment_id\" is null and \"profile_entries\".\"source_photo_id\" is null)\n        or (\"profile_entries\".\"kind\" = 'quote' and \"profile_entries\".\"text\" is null and \"profile_entries\".\"source_photo_id\" is null and ((\"profile_entries\".\"source_message_id\" is null) <> (\"profile_entries\".\"source_comment_id\" is null)))\n        or (\"profile_entries\".\"kind\" = 'photo' and \"profile_entries\".\"text\" is null and \"profile_entries\".\"source_message_id\" is null and \"profile_entries\".\"source_comment_id\" is null and \"profile_entries\".\"source_photo_id\" is not null)"
         }
       }
     },
