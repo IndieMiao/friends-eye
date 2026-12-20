@@ -18,6 +18,7 @@ import { registerAccountRoutes } from "./routes/account.js";
 import { registerChatRoutes } from "./routes/chat.js";
 import type { RouteContext } from "./routes/context.js";
 import { registerFriendRoutes } from "./routes/friends.js";
+import { registerGestureRoutes } from "./routes/gestures.js";
 import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerInviteRoutes } from "./routes/invites.js";
@@ -88,5 +89,6 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   registerNotificationRoutes(app, ctx);
   registerPrivacyRoutes(app, ctx);
   registerFriendRoutes(app, ctx);
+  registerGestureRoutes(app, ctx);
   return app;
 }

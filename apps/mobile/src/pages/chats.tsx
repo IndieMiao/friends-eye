@@ -41,7 +41,10 @@ function useGroupParam(): Group | undefined {
   return findGroup(useParam("groupId"));
 }
 
-/** I4 群设置：暗号、成员、邀请、投稿开关、举报、退群。群名、人数和暗号数读后端，其余各项由对应功能卡接上。 */
+/**
+ * I4 群设置：暗号、成员、拉好友进群、邀请朋友、投稿开关、举报、退群。群名、人数和暗号数读后端，其余各项由对应功能卡接上。
+ * “拉好友进群”给已注册的人，“邀请朋友”给没注册的人，两行挨着放（FEY-C-30 L1）。
+ */
 export function GroupSettingsPage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
@@ -58,6 +61,7 @@ export function GroupSettingsPage() {
           to={pathTo("groupCodes", { groupId })}
         />
         <Row title="成员" trailing={group.data.members.length} to={pathTo("groupMembers", { groupId })} />
+        <Row title="拉好友进群" to={pathTo("groupPull", { groupId })} />
         <Row title="邀请朋友" to={pathTo("groupInvite", { groupId })} />
       </List>
       <List>

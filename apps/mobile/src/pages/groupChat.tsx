@@ -1,6 +1,9 @@
 import {
   COMMENT_MAX_LENGTH,
+  type GroupDetail,
+  type GroupWelcomeResponse,
   MESSAGE_MAX_LENGTH,
+  type MeResponse,
   type PhotoComment,
   type PhotoDiscussionResponse,
   type TimelineItem,
@@ -20,8 +23,9 @@ import {
 import { fetchGroup, fetchMe } from "../api/account.js";
 import { fetchDiscussion, fetchMyGroups, fetchTimeline } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
+import { fetchWelcome } from "../api/friends.js";
 import { fetchSentEntries } from "../api/profile.js";
-import { useLoad } from "../api/useLoad.js";
+import { type Loaded, useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
@@ -37,14 +41,16 @@ import {
   retrySend,
   useOutbox,
 } from "../state/outbox.js";
-import { Avatar, Button, Empty, SendState, TextAction } from "../ui/atoms.js";
+import { Avatar, Button, Empty, Note, SendState, TextAction } from "../ui/atoms.js";
 import { Composer } from "../ui/Composer.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
 import { excerpt, postTime } from "./chatText.js";
+import { InvitePrompt } from "./contactInvite.js";
 import { contributeSearch } from "./contributeSource.js";
+import { IncomingPulls } from "./friends.js";
 import { MessageActionsProvider, type ReplyRequest } from "./messageRow.js";
 import { UnavailablePage } from "./parts.js";
 import { sentStatusText } from "./profileParts.js";
@@ -55,7 +61,7 @@ export const CHAT_POLL_MS = 15_000;
 /** 一次补拉最多接着翻几页。 */
 const CATCH_UP_PAGES = 5;
 
-/** B1 群聊列表：我所在的群；有没发出去的消息或评论时显示 [草稿]。 */
+/** B1 群聊列表：我所在的群；有没发出去的消息或评论时显示 [草稿]。别人拉我进群的卡片在最上面（FEY-C-30 L4）。 */
 export function ChatsPage() {
   const [groups, reload] = useLoad(fetchMyGroups, "groups");
   const actions = <NavAction icon="plus" label="新建群" to={pathTo("groupNew")} />;
@@ -100,6 +106,7 @@ export function ChatsPage() {
   }
   return (
     <Page title="群聊" actions={actions}>
+      <IncomingPulls />
       {body}
     </Page>
   );
@@ -287,8 +294,14 @@ function useLongPressHint(groupId: string, items: readonly TimelineItem[] | null
   return hint.state === "show" ? hint.itemId : null;
 }
 
+/** 群聊展示模式的参数：start 是翻到最早时放在最上面的一行（“某人 拉你进了群”）。 */
+interface GroupViewProps {
+  groupId: string;
+  start?: ReactNode;
+}
+
 /** B2 群聊时间线：文字和照片混排，照片卡只显示评论数；C3 发送中和失败重试在原位。 */
-function GroupTimeline({ groupId }: { groupId: string }) {
+function GroupTimeline({ groupId, start }: GroupViewProps) {
   const [me] = useLoad(fetchMe, "me");
   const { timeline, loadOlder, reload } = useTimeline(groupId);
   const outbox = useOutbox();
@@ -341,6 +354,7 @@ function GroupTimeline({ groupId }: { groupId: string }) {
   );
   return (
     <>
+      {timeline.hasMore ? null : start}
       {timeline.hasMore ? (
         <div className="actions">
           <Button variant="secondary" disabled={timeline.loadingOlder} onClick={() => void loadOlder()}>
@@ -405,7 +419,7 @@ function LongPressHint() {
  */
 export const GROUP_VIEWS = {
   timeline: { label: "聊天", Component: GroupTimeline },
-} as const satisfies Record<string, { label: string; Component: ComponentType<{ groupId: string }> }>;
+} as const satisfies Record<string, { label: string; Component: ComponentType<GroupViewProps> }>;
 
 type GroupViewId = keyof typeof GROUP_VIEWS;
 const DEFAULT_GROUP_VIEW: GroupViewId = "timeline";
@@ -420,13 +434,31 @@ function replyQuote(request: ReplyRequest): string {
 }
 
 /**
+ * 时间线最上面的一行：被拉进群的人从“某人 拉你进了群”开始，入群前的内容看不到（FEY-C-30 L5）；
+ * 凭邀请链接进的群写“你加入了群”（P1）；建群的人不写。
+ */
+function joinedNote(welcome: Loaded<GroupWelcomeResponse>, me: Loaded<MeResponse>, group: GroupDetail): ReactNode {
+  if (welcome.state !== "ok") return null;
+  const { via, inviterNickname } = welcome.data;
+  if (via === "invite") return <Note>你加入了群</Note>;
+  if (via !== "pull" || !inviterNickname) return null;
+  const meId = me.state === "ok" ? me.data.id : null;
+  const joinedAt = group.members.find((member) => member.id === meId)?.joinedAt;
+  const time = joinedAt ? postTime(joinedAt) : "";
+  return <Note>{time ? `${inviterNickname} 拉你进了群 · ${time}` : `${inviterNickname} 拉你进了群`}</Note>;
+}
+
+/**
  * B2 群聊页：D 组回应、E3 暗号含义、C3 发送中和 S 组各状态都在这一页上。没发出去的消息离开后保留草稿。
  * 长按面板里点“回复”：文字消息在输入条上方带“回复 某人：原话”，发出去提到原作者；
  * 照片带“回复 某人：[照片] 配文”，发出去是这张照片的一条评论（FEY-C-29 v1.2 第 2.3 节）。
+ * 新账号第一次进群后在时间线最下面提示一次“邀请几位朋友”（FEY-C-30 P1 / Q1）。
  */
 export function GroupPage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reloadGroup] = useLoad(() => fetchGroup(groupId), groupId);
+  const [welcome] = useLoad(() => fetchWelcome(groupId), `welcome/${groupId}`);
+  const [me] = useLoad(fetchMe, "me");
   const [draft, setDraft] = useDraft<string>(draftKeys.message(groupId), "", isBlank);
   const [replying, setReplying] = useState<ReplyRequest | null>(null);
   const [photoReplies, setPhotoReplies] = useState<readonly string[]>([]);
@@ -480,7 +512,8 @@ export function GroupPage() {
       <MessageActionsProvider value={actions}>
         <PhotoRepliesContext value={photoReplies}>
           <div className="timeline" data-view={DEFAULT_GROUP_VIEW}>
-            <view.Component groupId={groupId} />
+            <view.Component groupId={groupId} start={joinedNote(welcome, me, group.data)} />
+            <InvitePrompt groupId={groupId} />
           </div>
         </PhotoRepliesContext>
       </MessageActionsProvider>

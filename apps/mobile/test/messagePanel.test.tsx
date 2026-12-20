@@ -1,7 +1,6 @@
-import type { Codeword, ReactionCount, ReactionSummary, TimelineItem } from "@friends-eye/shared";
+import type { Codeword, GestureSettings, ReactionCount, ReactionSummary, TimelineItem } from "@friends-eye/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GestureSettings } from "../src/api/gestures.js";
 import { App } from "../src/app/App.js";
 import { EMOJI_CATEGORIES, searchEmojis } from "../src/pages/emojiCatalog.js";
 import { LONG_PRESS_HINT_MS } from "../src/pages/groupChat.js";

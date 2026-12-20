@@ -1,6 +1,6 @@
-import type { Codeword } from "@friends-eye/shared";
+import type { Codeword, GestureSettings, LongPressHintEvent } from "@friends-eye/shared";
 import { useEffect, useSyncExternalStore } from "react";
-import { fetchGestures, type GestureSettings, noteLongPressHint, saveQuickReaction } from "../api/gestures.js";
+import { fetchGestures, noteLongPressHint, saveQuickReaction } from "../api/gestures.js";
 import { fetchCodewords } from "../api/reactions.js";
 
 /**
@@ -106,7 +106,7 @@ export async function setQuickReaction(groupId: string, emoji: string): Promise<
 }
 
 /** 新人提示显示了一次、或用长按回应过一次：记到服务器，以返回的为准；没记上下次进群再说。 */
-export async function noteHint(groupId: string, event: "shown" | "used"): Promise<void> {
+export async function noteHint(groupId: string, event: LongPressHintEvent): Promise<void> {
   const settings = get(groupId).settings;
   if (settings) {
     const hint = settings.longPressHint;

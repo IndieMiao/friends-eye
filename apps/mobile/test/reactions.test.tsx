@@ -280,6 +280,8 @@ describe("D1–D3 回应条", () => {
         const key = `${init?.method ?? "GET"} ${url}`;
         if (key === "GET /api/groups/g1") return respond(GROUP.body);
         if (key === "GET /api/me") return respond(AZHE);
+        if (key === "GET /api/groups/g1/welcome")
+          return respond({ via: "created", inviterNickname: null, impression: null });
         if (key === "GET /api/groups/g1/messages")
           return respond({ items: [text("m1", AQI, "我十点半才下班", summary(count("😂", 2)))], hasMore: false });
         if (!key.startsWith("POST")) throw new TypeError("network down");
