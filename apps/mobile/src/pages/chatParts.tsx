@@ -5,17 +5,9 @@ import { pathTo } from "../app/routes.js";
 import { Link } from "../router/Router.js";
 import type { MessageEntry, PhotoEntry } from "../state/outbox.js";
 import { discardSend, retrySend } from "../state/outbox.js";
-import { Avatar, Chip, PhotoImage, SendState } from "../ui/atoms.js";
+import { Avatar, PhotoImage, SendState } from "../ui/atoms.js";
 import { commentLabel, postTime } from "./chatText.js";
-
-/** 常驻的 🙂＋ 回应入口（交互稿 v2 B2、D1）；点表情由表情回应卡接上，这里先只占位置。 */
-export function ReactionSlot() {
-  return (
-    <div className="reactions">
-      <Chip>🙂＋</Chip>
-    </div>
-  );
-}
+import { ReactionBar } from "./reactions.js";
 
 interface PhotoPostProps {
   photo: PhotoInfo;
@@ -25,7 +17,7 @@ interface PhotoPostProps {
   linked?: boolean;
 }
 
-/** 时间线、照片流、讨论页里的一张照片：作者、时间、照片、配文、🙂＋ 和评论数。 */
+/** 时间线、照片流、讨论页里的一张照片：作者、时间、照片、配文、回应条和评论数。 */
 export function PhotoPost({ photo, group, linked = true }: PhotoPostProps) {
   const discussion = pathTo("photo", { groupId: photo.groupId, photoId: photo.id });
   const size = linked ? photo.thumb : photo.full;
@@ -57,7 +49,7 @@ export function PhotoPost({ photo, group, linked = true }: PhotoPostProps) {
         body
       )}
       <div className="card__foot">
-        <ReactionSlot />
+        <ReactionBar groupId={photo.groupId} target={{ type: "photo", id: photo.id }} summary={photo.reactions} />
         {linked ? (
           <Link to={discussion} className="card__comments tap-target">
             💬 {commentLabel(photo.commentCount)}
@@ -127,10 +119,14 @@ function Bubble({
   );
 }
 
-/** 一条文字消息；自己发的靠右、不显示名字。 */
+/** 一条文字消息；自己发的靠右、不显示名字。有回应时气泡下方是回应条。 */
 export function TextBubble({ item, mine }: { item: TextTimelineItem; mine: boolean }) {
   return (
-    <Bubble mine={mine} author={item.author.nickname} foot={<ReactionSlot />}>
+    <Bubble
+      mine={mine}
+      author={item.author.nickname}
+      foot={<ReactionBar groupId={item.groupId} target={{ type: "message", id: item.id }} summary={item.reactions} />}
+    >
       {item.text}
     </Bubble>
   );

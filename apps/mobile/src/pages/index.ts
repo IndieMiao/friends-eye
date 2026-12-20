@@ -4,14 +4,10 @@ import { CameraPage, ComposePage } from "./camera.js";
 import {
   ContributePage,
   ContributeToPage,
-  GroupCodeEditPage,
-  GroupCodeNewPage,
-  GroupCodesPage,
   GroupMembersPage,
   GroupSettingsPage,
   MemberProfilePage,
   PhotoWithdrawPage,
-  ReactionsPage,
 } from "./chats.js";
 import { ChatsPage, GroupPage, PhotoPage } from "./groupChat.js";
 import { GroupInvitePage, GroupInvitesPage, GroupNewPage } from "./groupInvite.js";
@@ -31,6 +27,7 @@ import {
   SettingsPage,
 } from "./me.js";
 import { PhotosPage } from "./photos.js";
+import { GroupCodeEditPage, GroupCodeNewPage, GroupCodesPage, ReactionsPage } from "./reactions.js";
 import { ReportPage } from "./report.js";
 
 /** 路由编号到页面组件。少登记一个路由编译就会报错。 */

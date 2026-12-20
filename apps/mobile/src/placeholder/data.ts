@@ -34,14 +34,6 @@ export interface TextMessage {
   text: string;
 }
 
-export interface SecretCode {
-  id: string;
-  emoji: string;
-  meaning: string;
-  setterId: string;
-  uses: number;
-}
-
 export interface InboxItem {
   id: string;
   fromId: string;
@@ -79,11 +71,6 @@ export const PHOTOS: readonly Photo[] = [
 export const TEXT_MESSAGES: readonly TextMessage[] = [
   { id: "t1", groupId: "g1", authorId: "m4", text: "我十点半才下班 😭" },
   { id: "t2", groupId: "g1", authorId: "m1", text: "那就十点半，等你" },
-];
-
-export const SECRET_CODES: readonly SecretCode[] = [
-  { id: "c1", emoji: "🥢", meaning: "算我一个", setterId: "m2", uses: 23 },
-  { id: "c2", emoji: "🌙", meaning: "今晚通宵", setterId: "m3", uses: 4 },
 ];
 
 export const INBOX: readonly InboxItem[] = [

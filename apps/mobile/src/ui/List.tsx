@@ -17,11 +17,14 @@ interface RowProps {
   trailing?: ReactNode | undefined;
   /** 有 to 时整行可点，右侧带箭头。 */
   to?: string | undefined;
+  /** 有 onClick 时整行是按钮（就地操作，不跳页）；再传 selected 是切换按钮。 */
+  onClick?: (() => void) | undefined;
+  selected?: boolean | undefined;
   tone?: "default" | "danger";
 }
 
 /** 列表行：左侧头像或图标，中间标题和说明，右侧数值或箭头。 */
-export function Row({ title, detail, leading, trailing, to, tone = "default" }: RowProps) {
+export function Row({ title, detail, leading, trailing, to, onClick, selected, tone = "default" }: RowProps) {
   const body = (
     <>
       {leading ? <span className="row__leading">{leading}</span> : null}
@@ -43,6 +46,18 @@ export function Row({ title, detail, leading, trailing, to, tone = "default" }: 
         <Link to={to} className="row" data-ui="row" data-tone={tone}>
           {body}
         </Link>
+      ) : onClick ? (
+        <button
+          type="button"
+          className="row"
+          data-ui="row"
+          data-tone={tone}
+          data-selected={selected}
+          aria-pressed={selected}
+          onClick={onClick}
+        >
+          {body}
+        </button>
       ) : (
         <div className="row" data-ui="row" data-tone={tone}>
           {body}

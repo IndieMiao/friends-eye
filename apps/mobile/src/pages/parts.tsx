@@ -64,24 +64,6 @@ export function UnavailablePage({
   );
 }
 
-/** 回应条占位：数字是假数据，点开进回应名单。 */
-export function ReactionBar({ groupId, messageId, empty }: { groupId: string; messageId: string; empty?: boolean }) {
-  const to = pathTo("reactions", { groupId, messageId });
-  return (
-    <div className="reactions">
-      {empty ? (
-        <Chip>🙂＋</Chip>
-      ) : (
-        <>
-          <Chip to={to}>🥢 3</Chip>
-          <Chip to={to}>🔥 2</Chip>
-          <Chip>🙂＋</Chip>
-        </>
-      )}
-    </div>
-  );
-}
-
 interface PhotoCardProps {
   photo: Photo;
   /** 照片流里显示群名标签；群聊里不重复显示。 */
@@ -115,7 +97,6 @@ export function PhotoCard({ photo, showGroup = false, linked = true }: PhotoCard
         body
       )}
       <div className="card__foot">
-        <ReactionBar groupId={photo.groupId} messageId={photo.id} empty={photo.commentCount === 0} />
         {linked ? (
           <Link to={discussion} className="card__comments tap-target">
             💬 {photo.commentCount}
