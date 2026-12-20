@@ -261,9 +261,12 @@ function useLongPressHint(groupId: string, items: readonly TimelineItem[] | null
     state: "pending",
   });
   const ready = hint.state === "pending" && items !== null && meId !== null && group.settings !== null;
+  // 每次进群只决定、只记一次（开发模式下副作用会跑两遍）。
+  const decided = useRef(false);
 
   useEffect(() => {
-    if (!ready || !items) return;
+    if (!ready || !items || decided.current) return;
+    decided.current = true;
     const target = items.findLast((item) => item.kind !== "withdrawn" && item.author.id !== meId);
     if (!target || !wantsLongPressHint(group)) {
       setHint({ state: "done" });
