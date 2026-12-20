@@ -348,6 +348,7 @@ a.row__action {
 .row:has(.row__action + .row__action) .row__detail {
   white-space: normal;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 /* 并排的几个行尾按钮：只有最后一个往外伸，点按区不重叠 */
