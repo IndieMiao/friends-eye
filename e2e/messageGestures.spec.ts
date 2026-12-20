@@ -70,14 +70,13 @@ async function mockApi(page: Page): Promise<Call[]> {
       if (path.startsWith("/api/groups/g1/reactions/") && request.method() === "POST") {
         const [, , , , , type, id] = path.split("/");
         const mine = !path.endsWith("/withdraw");
-        const supers = path.endsWith("/super") ? [{ id: "s1", user: ME, sentAt: T0 }] : [];
         return json({
           target: { type, id },
           reactions: {
             closed: false,
-            counts: mine ? [{ emoji: body?.emoji, count: 1, mine: true, codeword: null, supers }] : [],
+            counts: mine ? [{ emoji: body?.emoji, count: 1, mine: true, codeword: null, supers: [] }] : [],
           },
-          ...(supers.length ? { quota: { ...QUOTA, used: 1, remaining: 4 } } : {}),
+          ...(path.endsWith("/super") ? { quota: { ...QUOTA, used: 1, remaining: 4 } } : {}),
         });
       }
       if (path.startsWith("/api/groups/g1/reactions/"))

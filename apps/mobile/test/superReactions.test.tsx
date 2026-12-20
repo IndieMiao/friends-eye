@@ -216,7 +216,7 @@ describe("表情面板的次数行", () => {
         status: 201,
         body: {
           target: { type: "message", id: "m1" },
-          reactions: summary(count("😂", 2), count("👍", 1, true, [{ id: "s9", user: AZHE, sentAt: T0 }])),
+          reactions: summary(count("😂", 2), count("👍", 1, true)),
           quota: quota(3),
         },
       },
