@@ -34,6 +34,8 @@ import { UnavailablePage } from "./parts.js";
 
 /** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
 export const CHAT_POLL_MS = 15_000;
+/** 一次补拉最多接着翻几页。 */
+const CATCH_UP_PAGES = 5;
 
 /** B1 群聊列表：我所在的群；有没发出去的消息或评论时显示 [草稿]。 */
 export function ChatsPage() {
@@ -139,12 +141,20 @@ function useTimeline(groupId: string) {
     const catchUp = async () => {
       const current = latest.current;
       if (busy || current.state !== "ok" || document.visibilityState === "hidden") return;
-      const last = current.items.at(-1);
       busy = true;
-      const result = await fetchTimeline(groupId, last ? { after: last.id } : {});
+      let last = current.items.at(-1);
+      // 离开期间新消息超过一页时接着拉，最多 CATCH_UP_PAGES 页，剩下的等下一轮。
+      for (let page = 0; page < CATCH_UP_PAGES; page += 1) {
+        const after = last?.id;
+        const result = await fetchTimeline(groupId, after ? { after } : {});
+        if (!live || !result.ok) break;
+        const fresh = result.data.items;
+        setTimeline((now) => (now.state === "ok" ? { ...now, items: mergeItems(now.items, fresh) } : now));
+        last = fresh.at(-1) ?? last;
+        // 不带 after 时 hasMore 指的是更早的，不用接着拉。
+        if (!after || !result.data.hasMore || fresh.length === 0) break;
+      }
       busy = false;
-      if (!live || !result.ok) return;
-      setTimeline((now) => (now.state === "ok" ? { ...now, items: mergeItems(now.items, result.data.items) } : now));
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") void catchUp();
@@ -186,6 +196,26 @@ const isBlank = (text: string) => text.trim() === "";
 function scrollToEnd() {
   window.scrollTo(0, document.documentElement.scrollHeight);
 }
+
+/** 把某一条滚到底部输入条上方能看见的位置（顶部导航栏下面），已经看得见就不动。 */
+function reveal(element: Element | null) {
+  if (!element) return;
+  const rect = element.getBoundingClientRect();
+  const footer = document.querySelector(".page-footer")?.getBoundingClientRect().top ?? window.innerHeight;
+  const header = document.querySelector(".navbar")?.getBoundingClientRect().bottom ?? 0;
+  const gap = REVEAL_GAP;
+  const below = rect.bottom + gap - footer;
+  if (below > 0) {
+    // 太高放不下时让顶部对齐导航栏下沿，至少看得到开头和作者。
+    window.scrollBy(0, Math.min(below, rect.top - header - gap));
+    return;
+  }
+  const above = header + gap - rect.top;
+  if (above > 0) window.scrollBy(0, -above);
+}
+
+/** reveal 时和导航栏、输入条之间留的空（像素），等于 --space-4。 */
+const REVEAL_GAP = 16;
 
 /** B2 群聊时间线：文字和照片混排，照片卡只显示评论数；C3 发送中和失败重试在原位。 */
 function GroupTimeline({ groupId }: { groupId: string }) {
@@ -371,6 +401,16 @@ export function PhotoPage() {
   const outbox = useOutbox();
   const [draft, setDraft] = useDraft(draftKeys.comment(groupId, photoId), EMPTY_COMMENT, isEmptyComment);
   const input = useRef<HTMLInputElement>(null);
+  // 刚发出的那条：发出、发送中、失败、发出去以后都滚到输入条上方看得见的位置（回复插在中间时滚到那条回复）。
+  const [revealId, setRevealId] = useState<string | null>(null);
+  const revealEntry = revealId ? outbox.find((entry) => entry.clientId === revealId) : undefined;
+  const revealSent = revealEntry?.kind === "comment" ? revealEntry.sent?.id : undefined;
+  const revealKey = revealEntry ? `${revealEntry.clientId}:${revealEntry.status}:${revealSent ?? ""}` : "";
+  useEffect(() => {
+    if (!revealKey) return;
+    const selector = revealSent ? `[data-comment-id="${revealSent}"]` : `[data-client-id="${revealId}"]`;
+    reveal(document.querySelector(selector));
+  }, [revealKey, revealId, revealSent]);
 
   if (discussion.state === "error")
     return <UnavailablePage title="照片" failure={discussion.failure} retry={reload} missing="没有这张照片" />;
@@ -385,7 +425,7 @@ export function PhotoPage() {
     input.current?.focus();
   };
   const send = (text: string) => {
-    queueComment(groupId, photoId, text, draft.replyTo);
+    setRevealId(queueComment(groupId, photoId, text, draft.replyTo));
     setDraft(EMPTY_COMMENT);
   };
 
@@ -476,7 +516,12 @@ function CommentItem({
 }) {
   const name = mine ? `${comment.author.nickname}（我）` : comment.author.nickname;
   return (
-    <div className="comment" data-reply={reply || undefined} data-targeted={targeted || undefined}>
+    <div
+      className="comment"
+      data-comment-id={comment.id}
+      data-reply={reply || undefined}
+      data-targeted={targeted || undefined}
+    >
       <Avatar name={comment.author.nickname} size="s" />
       <div className="message__stack">
         <CommentHead name={name} replyTo={comment.replyTo?.author.nickname} time={postTime(comment.createdAt)} />
@@ -492,7 +537,7 @@ function CommentItem({
 
 function PendingCommentItem({ entry, reply, nickname }: { entry: CommentEntry; reply: boolean; nickname: string }) {
   return (
-    <div className="comment" data-reply={reply || undefined} data-state={entry.status}>
+    <div className="comment" data-client-id={entry.clientId} data-reply={reply || undefined} data-state={entry.status}>
       <Avatar name={nickname} size="s" />
       <div className="message__stack">
         <CommentHead name={`${nickname}（我）`} replyTo={entry.replyTo?.nickname} />

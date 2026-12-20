@@ -762,11 +762,12 @@ textarea.field__input {
   opacity: var(--opacity-disabled);
 }
 
+/* 按钮之间留 20：“重试”“删除”外观只有 26 宽，点按区扩到 44 后不重叠 */
 .send-state {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-5);
   font-size: var(--font-size-footnote);
   color: var(--color-text-secondary);
 }

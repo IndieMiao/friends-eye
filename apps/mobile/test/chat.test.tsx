@@ -237,7 +237,10 @@ describe("B2 群聊时间线", () => {
       "GET /api/me": ME,
       "GET /api/groups/g1/messages": TIMELINE_G1,
       "GET /api/groups/g1/messages?after=i3": {
-        body: { items: [textItem("i4", AZHE, "我也去", "2026-12-20T13:20:00.000Z")], hasMore: false },
+        body: { items: [textItem("i4", AZHE, "我也去", "2026-12-20T13:20:00.000Z")], hasMore: true },
+      },
+      "GET /api/groups/g1/messages?after=i4": {
+        body: { items: [textItem("i5", AQI, "我晚点到", "2026-12-20T13:21:00.000Z")], hasMore: false },
       },
     });
     openAt("/groups/g1");
@@ -246,7 +249,12 @@ describe("B2 群聊时间线", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(await screen.findByText("我也去")).toBeTruthy();
-    expect(server.calls.at(-1)?.url).toBe("/api/groups/g1/messages?after=i3");
+    // 新消息超过一页时接着拉完。
+    expect(await screen.findByText("我晚点到")).toBeTruthy();
+    expect(server.calls.slice(-2).map((call) => call.url)).toEqual([
+      "/api/groups/g1/messages?after=i3",
+      "/api/groups/g1/messages?after=i4",
+    ]);
   });
 
   it("发消息点了就提交；失败在那条旁边原位提示，重试带同一个 clientId", async () => {
@@ -471,6 +479,31 @@ describe("B3 照片讨论、B4 定向回复", () => {
       "还按营业时间分好了组。",
       "真的，上次还给我发了表格",
     ]);
+  });
+
+  it("发评论后把新评论滚到底部输入条上方，失败提示看得见", async () => {
+    const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.matches(".page-footer")) return box(792, 844);
+      if (this.matches(".navbar")) return box(0, 45);
+      if (this.matches("[data-client-id]")) return box(900, 960);
+      return box(0, 0);
+    });
+    window.scrollBy = vi.fn();
+    fakeServer({
+      "GET /api/groups/g1/photos/p1": { body: DISCUSSION },
+      "GET /api/me": ME,
+      "POST /api/groups/g1/photos/p1/comments": "network",
+    });
+    openAt("/groups/g1/photos/p1");
+    await screen.findByText("还按营业时间分好了组。");
+    type("写评论", "再来一条");
+    fireEvent.click(button("发送"));
+    await screen.findByRole("alert");
+    // 新评论底边 960 + 留空 16 - 输入条顶 792 = 往下滚 184；发送中、失败各滚一次。
+    expect(window.scrollBy).toHaveBeenCalledWith(0, 184);
+    expect(vi.mocked(window.scrollBy).mock.calls.length).toBeGreaterThanOrEqual(2);
+    vi.mocked(Element.prototype.getBoundingClientRect).mockRestore();
   });
 
   it("没发出去的评论连同回复对象离开后保留，回来恢复引用条；取消引用变成普通评论", async () => {

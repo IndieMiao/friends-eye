@@ -145,10 +145,11 @@ function revoke(url: string) {
   if (url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
 }
 
-function add(entry: OutboxEntry) {
+function add(entry: OutboxEntry): string {
   entries = [...entries, entry];
   emit();
   void deliver(entry);
+  return entry.clientId;
 }
 
 const fresh = (groupId: string) => ({
@@ -159,17 +160,18 @@ const fresh = (groupId: string) => ({
   retryable: true,
 });
 
-export function queueMessage(groupId: string, text: string): void {
-  add({ ...fresh(groupId), kind: "message", text, sent: null });
+/** 返回这次发送的 clientId，页面用它找到原位那一条。 */
+export function queueMessage(groupId: string, text: string): string {
+  return add({ ...fresh(groupId), kind: "message", text, sent: null });
 }
 
-export function queueComment(groupId: string, photoId: string, text: string, replyTo: ReplyTarget | null): void {
-  add({ ...fresh(groupId), kind: "comment", photoId, text, replyTo, sent: null });
+export function queueComment(groupId: string, photoId: string, text: string, replyTo: ReplyTarget | null): string {
+  return add({ ...fresh(groupId), kind: "comment", photoId, text, replyTo, sent: null });
 }
 
-export function queuePhoto(groupId: string, file: Blob, caption: string): void {
+export function queuePhoto(groupId: string, file: Blob, caption: string): string {
   const previewUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : "";
-  add({ ...fresh(groupId), kind: "photo", file, caption, previewUrl, progress: 0, sent: null });
+  return add({ ...fresh(groupId), kind: "photo", file, caption, previewUrl, progress: 0, sent: null });
 }
 
 /** 原位重试：同一个 clientId，内容和照片都不用重新选。 */
