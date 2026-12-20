@@ -376,6 +376,8 @@ function ContributeForm({
     setDraft({ ...draft, tag: draft.tag === tag ? "" : tag });
   };
   const toggleNewTag = () => {
+    // 标签还在读时不知道草稿里的是不是新标签，先不动，免得把写到一半的新标签清掉。
+    if (existingTags === null) return;
     setAdding(!writingTag);
     setDraft({ ...draft, tag: "" });
   };

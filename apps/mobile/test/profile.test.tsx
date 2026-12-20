@@ -239,14 +239,17 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
     openAt("/groups/g1/contribute/u1");
     await waitFor(() => expect(heading().textContent).toBe("写给 小满"));
     type("写一句", "每次聚餐都是她找的店");
-    fireEvent.click(await screen.findByRole("button", { name: "＋ 新标签" }));
+    // 对方的标签读回来以后才能选标签。
+    await screen.findByRole("button", { name: "🍜 人形美食地图" });
+    fireEvent.click(button("＋ 新标签"));
     expect(field("新标签").placeholder).toBe("");
     type("新标签", "🧭 活地图");
     cleanup();
     openAt("/groups/g1/contribute/u1");
     await waitFor(() => expect(heading().textContent).toBe("写给 小满"));
     expect(field("写一句").value).toBe("每次聚餐都是她找的店");
-    expect(field("新标签").value).toBe("🧭 活地图");
+    // 新标签输入框等对方标签读回、判定出是新标签后才展开。
+    expect(((await screen.findByLabelText("新标签")) as HTMLInputElement).value).toBe("🧭 活地图");
     expect(button("＋ 新标签").getAttribute("aria-pressed")).toBe("true");
     // 改选已有标签，新标签输入框收起。
     fireEvent.click(await screen.findByRole("button", { name: "🍜 人形美食地图" }));
