@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { CAPTION_MS } from "../src/pages/reactions.js";
 import { CODEWORD_HINT_VIEWS, noteCodewordSeen } from "../src/state/codewordHints.js";
+import { resetGroupReactions } from "../src/state/groupReactions.js";
 import { applyIntent, foldCounts } from "../src/state/reactions.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -111,10 +112,13 @@ beforeEach(() => {
   window.scrollTo = vi.fn();
   window.scrollBy = vi.fn();
   window.localStorage.clear();
+  resetGroupReactions();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // 关面板时会退掉它在历史记录里垫的那一条（下一轮事件循环）；等它退完再开始下一个用例。
+  await new Promise((resolve) => setTimeout(resolve, 20));
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -280,6 +284,7 @@ describe("D1–D3 回应条", () => {
           return respond({ via: "created", inviterNickname: null, impression: null });
         if (key === "GET /api/groups/g1/messages")
           return respond({ items: [text("m1", AQI, "我十点半才下班", summary(count("😂", 2)))], hasMore: false });
+        if (!key.startsWith("POST")) throw new TypeError("network down");
         calls.push(key);
         if (key === `POST ${MSG}`) {
           await new Promise<void>((resolve) => {
@@ -304,7 +309,7 @@ describe("D1–D3 回应条", () => {
     expect(chip(bar("我十点半才下班"), /😂/).getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("点暗号表情时弹出它的含义字幕，过一会儿消失", async () => {
+  it("点上暗号表情时弹出它的含义字幕，过一会儿消失；撤回时不弹", async () => {
     fakeServer({
       "GET /api/groups/g1": GROUP,
       "GET /api/me": ME,
@@ -313,19 +318,26 @@ describe("D1–D3 回应条", () => {
       ),
       [`POST ${MSG}`]: (body) =>
         state("message", "m1", body?.emoji === "🥢" ? summary(count("🥢", 4, true, CHOP_MEANING)) : NONE),
+      [`POST ${MSG}/withdraw`]: state("message", "m1", summary(count("🥢", 3, false, CHOP_MEANING))),
     });
     openAt("/groups/g1");
     await screen.findByText("今晚吃面");
-    const timers = vi.spyOn(window, "setTimeout");
     fireEvent.click(chip(bar("今晚吃面"), /😂/));
     expect(screen.queryByRole("status")).toBeNull();
+    // 只在点的这一下记下定时器，到时间就收起：直接执行那个定时器，不真的等。
+    const timers = vi.spyOn(window, "setTimeout");
     fireEvent.click(chip(bar("今晚吃面"), /🥢/));
-    expect(screen.getByRole("status").textContent).toBe("🥢 算我一个 · 约饭时点它报名");
-    // 到时间就收起：直接执行那个定时器，不真的等。
     const hide = timers.mock.calls.find(([, delay]) => delay === CAPTION_MS)?.[0];
+    timers.mockRestore();
+    expect(screen.getByRole("status").textContent).toBe("🥢 算我一个 · 约饭时点它报名");
     expect(hide).toBeTypeOf("function");
+    await waitFor(() => expect(chip(bar("今晚吃面"), /🥢/).getAttribute("aria-pressed")).toBe("true"));
     act(() => (hide as () => void)());
     expect(screen.queryByRole("status")).toBeNull();
+    // 撤回暗号表情时不弹
+    fireEvent.click(chip(bar("今晚吃面"), /🥢/));
+    expect(screen.queryByRole("status")).toBeNull();
+    await waitFor(() => expect(chip(bar("今晚吃面"), /🥢/).getAttribute("aria-pressed")).toBe("false"));
   });
 
   it("超过两行折叠成“+N”，自己点过的前移；展开后末尾“收起”", async () => {
@@ -356,10 +368,62 @@ describe("D1–D3 回应条", () => {
     fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "收起" }));
     expect(labels()).toHaveLength(8);
   });
+
+  it("展开以后表情种类变了：收起、重新折叠，“收起”不留着（V-43）", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      const parent = this.parentElement;
+      if (!parent?.classList.contains("reactions")) return 0;
+      const chips = [...parent.children].filter((child) => child.classList.contains("chip"));
+      return Math.floor(chips.indexOf(this) / 4) * 44;
+    });
+    const emojis = ["🎂", "🎉", "❤️", "🥳", "🍰", "👏", "🌹", "✨", "😭", "🫶", "🙏", "🎈"];
+    fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": timeline(
+        text("m1", XIAOLU, "今天谁生日", summary(...emojis.map((emoji) => count(emoji, 1)))),
+      ),
+      [`POST ${MSG}`]: state("message", "m1", summary(...emojis.map((emoji) => count(emoji, 1)), count("🍜", 1, true))),
+    });
+    openAt("/groups/g1");
+    await screen.findByText("今天谁生日");
+    const labels = () =>
+      within(bar("今天谁生日"))
+        .getAllByRole("button")
+        .map((button) => button.textContent);
+    await waitFor(() => expect(labels()).toContain("+6"));
+    fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "展开另外 6 个表情" }));
+    expect(labels().at(-1)).toBe("收起");
+    // 多了一种表情（从全部表情面板点 🍜）
+    fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "添加回应" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索表情" }), { target: { value: "吃面" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "🍜" }));
+    // 重新折叠：自己刚点的 🍜 前移到看得见的地方，其余收进“+N”，没有“收起”
+    await waitFor(() => expect(labels()).toContain("🍜 1"));
+    expect(labels().some((label) => /^\+\d+$/.test(label ?? ""))).toBe(true);
+    expect(labels()).not.toContain("收起");
+  });
+
+  it("服务器回来成功但结果没按点的意思变：以服务器为准，不再重发（V-43）", async () => {
+    const server = fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": timeline(text("m1", AQI, "我十点半才下班", summary(count("😂", 2)))),
+      // 比如作者刚关了又开回应：返回成功，但我的 😂 没点上
+      [`POST ${MSG}`]: state("message", "m1", summary(count("😂", 2))),
+    });
+    openAt("/groups/g1");
+    await screen.findByText("我十点半才下班");
+    fireEvent.click(chip(bar("我十点半才下班"), /😂/));
+    await waitFor(() => expect(chip(bar("我十点半才下班"), /😂/).getAttribute("aria-pressed")).toBe("false"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.calls.filter((call) => call.key === `POST ${MSG}`)).toHaveLength(1);
+    expect(within(bar("我十点半才下班")).queryByRole("alert")).toBeNull();
+  });
 });
 
-describe("D1 表情面板", () => {
-  it("🙂＋ 打开面板：第一行“查看回应”，先列本群暗号和含义，再列常用表情；点了就回应并关上", async () => {
+describe("D1 表情面板（FEY-C-33 起是全部表情面板）", () => {
+  it("🙂＋ 打开全部表情面板：第一行“查看回应”，本群暗号带含义，再是常用和系统表情；点了就回应并关上", async () => {
     const server = fakeServer({
       "GET /api/groups/g1": GROUP,
       "GET /api/me": ME,
@@ -371,16 +435,15 @@ describe("D1 表情面板", () => {
     openAt("/groups/g1");
     await screen.findByText("今晚吃面");
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));
-    const sheet = screen.getByRole("dialog", { name: "回应" });
+    const sheet = screen.getByRole("dialog", { name: "全部表情" });
     expect(
       within(sheet)
         .getByRole("link", { name: /查看回应/ })
         .getAttribute("href"),
     ).toBe("/groups/g1/reactions/message/m1");
     await within(sheet).findByText("算我一个");
-    expect(within(sheet).getByText("约饭时点它报名")).toBeTruthy();
     expect(within(sheet).getByText("今晚通宵")).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "👍" })).toBeTruthy();
+    expect(within(sheet).getAllByRole("button", { name: "👍" }).length).toBeGreaterThan(0);
     fireEvent.click(within(sheet).getByRole("button", { name: /算我一个/ }));
     expect(screen.queryByRole("dialog")).toBeNull();
     // 暗号点了也弹含义字幕
@@ -400,6 +463,7 @@ describe("D1 表情面板", () => {
     openAt("/groups/g1");
     await screen.findByText("今晚吃面");
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "关闭" }));
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));
@@ -408,10 +472,10 @@ describe("D1 表情面板", () => {
     expect(server.calls.some((call) => call.key.startsWith("POST"))).toBe(false);
 
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));
-    const sheet = screen.getByRole("dialog", { name: "回应" });
+    const sheet = screen.getByRole("dialog", { name: "全部表情" });
     await waitFor(() => expect(server.calls.some((call) => call.key === "GET /api/groups/g1/codewords")).toBe(true));
     expect(within(sheet).queryByText("本群暗号")).toBeNull();
-    fireEvent.click(within(sheet).getByRole("button", { name: "👍" }));
+    fireEvent.click(within(sheet).getAllByRole("button", { name: "👍" })[0] as HTMLElement);
     await waitFor(() => expect(chip(bar("今晚吃面"), /👍/).textContent).toBe("👍 1"));
   });
 

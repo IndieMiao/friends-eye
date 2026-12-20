@@ -10,7 +10,7 @@ import {
   type ReactionTarget,
   type ReactionTargetType,
 } from "@friends-eye/shared";
-import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
 import type { ApiFailure, ApiResult } from "../api/client.js";
 import {
@@ -28,7 +28,7 @@ import { Page } from "../app/Page.js";
 import { parentPath, pathTo } from "../app/routes.js";
 import { useLeaveGuard, useRouter } from "../router/Router.js";
 import { useCodewordHint } from "../state/codewordHints.js";
-import { foldCounts, useReactions } from "../state/reactions.js";
+import { foldCounts, type ReactionPop, type ReactionScope, useReactionScope } from "../state/reactions.js";
 import {
   adjustQuota,
   currentQuota,
@@ -42,7 +42,6 @@ import {
   setQuota,
   syncSuperSeen,
   takeReplay,
-  useSuperQuota,
 } from "../state/superReactions.js";
 import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
@@ -55,7 +54,6 @@ import {
   OTHERS_STRENGTH,
   outOfQuotaFx,
   playBurst,
-  TAGLINE_MS,
   taglineFx,
   tapFx,
   vanishFx,
@@ -69,14 +67,14 @@ import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
+import { ReactionSheet } from "./reactionSheet.js";
+
+export { CAPTION_MS } from "../state/reactions.js";
 
 const NO_GROUP = "没有这个群";
 
-/** 表情面板“常用”一栏，本群暗号另列在前面、这里不重复。完整的表情面板（搜索、分类）由长按菜单卡做（FEY-C-29）。 */
+/** 新建、修改暗号时表情输入框下面的常用表情。 */
 export const COMMON_EMOJIS = ["🔥", "😂", "👍", "❤️", "😭", "👀", "🎉", "🙏", "😮", "👏", "🤔", "🥲"] as const;
-
-/** 点暗号表情后含义字幕停留多久（毫秒）：和回应条右侧弹出的字幕一起收起。 */
-export const CAPTION_MS = TAGLINE_MS;
 
 /** 别人发的超级回应：所在内容露出至少 60%，再等 0.2 秒才播（设计说明 FEY-C-16 v2 第 4 节）。 */
 export const SEEN_RATIO = 0.6;
@@ -84,20 +82,6 @@ export const SEEN_DELAY_MS = 200;
 /** 从表情面板发出时，等面板收起再播。 */
 const PANEL_CLOSE_MS = 180;
 
-function meaningOf(codeword: Codeword): CodewordMeaning {
-  return {
-    codewordId: codeword.id,
-    versionId: codeword.versionId,
-    meaning: codeword.meaning,
-    description: codeword.description,
-  };
-}
-
-/**
- * 回应条超过两行时折叠成两行，末尾“+N”展开，展开后末尾“收起”（交互稿 v2 D5）。
- * 按实际排版量：先全部摆出来，数前两行有几个表情，从这个数开始一个一个往回收，直到连“+N”和 🙂＋ 只剩两行。
- * 屏幕宽度或表情种类变了重新量。
- */
 function useFold(counts: readonly ReactionCount[]) {
   const ref = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState<number | null>(null);
@@ -124,8 +108,10 @@ function useFold(counts: readonly ReactionCount[]) {
   useLayoutEffect(() => {
     if (measured.current !== key) {
       measured.current = key;
-      if (limit !== null) {
+      // 表情种类或宽度变了：收起重新量，自己点过的照样前移到看得见的位置。
+      if (limit !== null || expanded) {
         setLimit(null);
+        setExpanded(false);
         return;
       }
     }
@@ -158,11 +144,14 @@ function useFold(counts: readonly ReactionCount[]) {
 
 function ReactionChip({
   count,
+  pop,
   onPick,
   press,
   chipRef,
 }: {
   count: ReactionCount;
+  /** 双击快速回应时在这个表情上弹一下；n 每次加一，重新播放。 */
+  pop: ReactionPop | null;
   onPick: (emoji: string, codeword: CodewordMeaning | null) => void;
   press: PressProps;
   chipRef: (element: HTMLButtonElement | null) => void;
@@ -176,6 +165,11 @@ function ReactionChip({
         <span className="chip__emoji">{count.emoji}</span> <span className="chip__count">{count.count}</span>
         {hint && count.codeword ? ` · ${count.codeword.meaning}` : null}
       </span>
+      {pop?.emoji === count.emoji ? (
+        <span key={pop.n} className="chip__burst" aria-hidden="true">
+          {count.emoji}
+        </span>
+      ) : null}
     </Chip>
   );
 }
@@ -189,27 +183,17 @@ function unseenSupers(counts: readonly ReactionCount[]) {
   );
 }
 
-interface ReactionBarProps {
-  groupId: string;
-  target: ReactionTarget;
-  /** 页面从服务器读到的这条内容的回应条。 */
-  summary: ReactionSummary;
-}
-
 /**
  * 一条内容下的回应条（文字消息、照片、评论和回复）。没有回应时什么都不显示；
- * 有回应时末尾一个 🙂＋ 打开表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回；
- * 点暗号表情时弹出它的含义字幕。长按表情蓄力，蓄满松手发超级回应（FEY-Q-16，FEY-C-26）。
+ * 有回应时末尾一个 🙂＋ 打开全部表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回；
+ * 点上暗号表情时弹出含义字幕。长按表情蓄力，蓄满松手发超级回应（FEY-Q-16，FEY-C-26）。
  * 点了就提交，动画先播不等服务器；失败时动画播完再恢复原状并原位提示，不扣次数。
  * 别人发的超级回应在这条内容第一次露出时播一次；名单里点“重播”回来后再播一次。
+ * 长按面板、全部表情面板和双击也通过这里登记的 scope.fx 点表情，动画一样（FEY-C-33）。
  */
-export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
-  const stable = useMemo(() => ({ type: target.type, id: target.id }), [target.type, target.id]);
-  const { reactions, failure, toggle, retry, sendSuper, noteAnimation } = useReactions(groupId, stable, summary);
+export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: () => void }) {
+  const { groupId, target, reactions, failure, retry, sendSuper, noteAnimation, pop } = scope;
   const fold = useFold(reactions.counts);
-  const [panel, setPanel] = useState(false);
-  // 每点一次换一个对象：连点同一个暗号也重新弹字幕。
-  const [caption, setCaption] = useState<{ emoji: string; codeword: CodewordMeaning } | null>(null);
   const chips = useRef(new Map<string, HTMLButtonElement>());
   const pendingFx = useRef<{ emoji: string; kind: "new" | "follow" | "withdraw" } | null>(null);
   const charge = useRef<Charge | null>(null);
@@ -219,13 +203,9 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
   const latestUnseen = useRef(unseen);
   latestUnseen.current = unseen;
 
-  useEffect(() => {
-    if (!caption) return;
-    const timer = window.setTimeout(() => setCaption(null), CAPTION_MS);
-    return () => window.clearTimeout(timer);
-  }, [caption]);
-
-  // 暗号含义字幕：等这次点击的结果画出来以后（首个回应的按钮这时才有），从回应条右侧弹出。
+  // 暗号含义字幕（scope 决定弹不弹、何时收起）：等这次点击的结果画出来以后（首个回应的按钮这时才有），
+  // 从回应条右侧弹出（FEY-C-38）；读屏文字由 ReactionCaption 给。
+  const caption = scope.caption;
   useLayoutEffect(() => {
     const bar = fold.ref.current;
     if (!caption || !bar) return;
@@ -254,9 +234,9 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
 
   // 名单里点了“重播”：回到这里以后取走。
   useEffect(() => {
-    const request = takeReplay(groupId, stable);
+    const request = takeReplay(groupId, target);
     if (request) setReplay(request);
-  }, [groupId, stable]);
+  }, [groupId, target]);
 
   // 别人发的超级回应首次露出、名单里点的重播：露出 60% 再等 0.2 秒播一次。
   useEffect(() => {
@@ -321,13 +301,11 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
   // 本机播过、服务器还没记上的补记到账号上。
   useEffect(() => syncSuperSeen(groupId, reactions.counts), [groupId, reactions.counts]);
 
-  if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
-
   const meaningFor = (emoji: string, codeword: CodewordMeaning | null) =>
     codeword ?? reactions.counts.find((count) => count.emoji === emoji)?.codeword ?? null;
 
+  /** 点一个表情：先排好这次的动画，再按点的意思提交（字幕由 scope 决定：点上暗号时弹，撤回不弹）。 */
   const pick = (emoji: string, codeword: CodewordMeaning | null) => {
-    const meaning = meaningFor(emoji, codeword);
     const current = reactions.counts.find((count) => count.emoji === emoji);
     if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
     else if (current.count > 1) pendingFx.current = { emoji, kind: "withdraw" };
@@ -336,8 +314,14 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
       const chip = chips.current.get(emoji);
       if (chip) vanishFx(chip);
     }
-    toggle(emoji, meaning);
-    setCaption(meaning ? { emoji, codeword: meaning } : null);
+    scope.pick(emoji, meaningFor(emoji, codeword));
+  };
+
+  /** 双击快速回应：没点过时和点上一样弹跳；已经点过只在那个表情上弹一下（scope.pop）。 */
+  const quick = (emoji: string, codeword: CodewordMeaning | null) => {
+    const current = reactions.counts.find((count) => count.emoji === emoji);
+    if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
+    scope.quick(emoji, meaningFor(emoji, codeword));
   };
 
   /** 发超级回应：次数先在本地减一，动画先播，再提交；失败时动画播完恢复次数（服务器说用完就记成 0）。 */
@@ -368,8 +352,11 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
     });
   };
 
-  /** 回应条上的表情（inPanel 为 false）和表情面板里的表情都能长按蓄力。 */
-  const superPress = (emoji: string, codeword: CodewordMeaning | null, inPanel: boolean): PressProps =>
+  /**
+   * 回应条上的表情（panelSend 不传）和面板里的表情都能长按蓄力。
+   * 面板里发出时先关面板（panelSend），再在回应条那里播。
+   */
+  const superPress = (emoji: string, codeword: CodewordMeaning | null, panelSend?: () => void): PressProps =>
     pressProps({
       onDown: () => {
         ensureQuota();
@@ -378,8 +365,8 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
       },
       onChargeStart: (element) => {
         const quota = currentQuota();
-        const parts = inPanel || !fold.ref.current ? null : hostOf(fold.ref.current);
-        const panelRow = inPanel
+        const parts = panelSend || !fold.ref.current ? null : hostOf(fold.ref.current);
+        const panelRow = panelSend
           ? (document.querySelector('[data-ui="super-quota"]')?.closest<HTMLElement>(".row") ?? null)
           : null;
         if (quota && quota.remaining <= 0) {
@@ -395,14 +382,20 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
         charge.current = null;
       },
       onSend: (element) => {
-        if (inPanel) {
-          setPanel(false);
+        if (panelSend) {
+          panelSend();
           fire(emoji, codeword, null);
         } else {
           fire(emoji, codeword, element.getBoundingClientRect());
         }
       },
     });
+
+  scope.fx.current = { pick, quick, press: superPress };
+
+  if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
+  // 第一个回应就没点上时只留失败提示，不显示 🙂＋（FEY-C-29 v1.2 C16）。
+  const empty = reactions.counts.length === 0;
 
   const retryFailure = () => {
     if (failure?.super)
@@ -416,8 +409,9 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
         <ReactionChip
           key={count.emoji}
           count={count}
+          pop={pop}
           onPick={pick}
-          press={superPress(count.emoji, count.codeword, false)}
+          press={superPress(count.emoji, count.codeword)}
           chipRef={(element) => {
             if (element) chips.current.set(count.emoji, element);
             else chips.current.delete(count.emoji);
@@ -429,122 +423,46 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
           +{fold.hidden}
         </Chip>
       ) : null}
-      <Chip label="添加回应" onClick={() => setPanel(true)}>
-        🙂＋
-      </Chip>
+      {empty ? null : (
+        <Chip label="添加回应" onClick={onAdd}>
+          🙂＋
+        </Chip>
+      )}
       {fold.expanded ? <Chip onClick={fold.collapse}>收起</Chip> : null}
       {failure ? <RetryState text={failure.text} onRetry={failure.retryable ? retryFailure : undefined} /> : null}
-      {caption ? (
-        <Caption>
-          {caption.emoji} {caption.codeword.meaning}
-          {caption.codeword.description ? ` · ${caption.codeword.description}` : null}
-        </Caption>
-      ) : null}
-      {panel ? (
-        <EmojiPanel
-          groupId={groupId}
-          target={stable}
-          counts={reactions.counts}
-          onClose={() => setPanel(false)}
-          onPick={(emoji, codeword) => {
-            setPanel(false);
-            pick(emoji, codeword);
-          }}
-          pressFor={(emoji, codeword) => superPress(emoji, codeword, true)}
-        />
-      ) : null}
     </div>
   );
 }
 
-/** 表情面板第二行：今天还剩几次超级回应（以服务器为准，打开面板时重新读）。右边固定留 72×28 的空位，现在是空的。 */
-function SuperQuotaRow() {
-  const quota = useSuperQuota(true);
-  let title: ReactNode = "✦ 超级回应";
-  if (quota && quota.remaining > 0) {
-    title = (
-      <>
-        ✦ 超级回应{" "}
-        <span className="quota-dots" data-ui="super-quota" aria-hidden="true">
-          {Array.from({ length: quota.limit }, (_, index) => (
-            <i
-              // biome-ignore lint/suspicious/noArrayIndexKey: 次数点只按位置区分。
-              key={index}
-              data-used={index >= quota.remaining || undefined}
-              data-next-dot={index === quota.remaining - 1 || undefined}
-            />
-          ))}
-        </span>{" "}
-        剩 {quota.remaining} 次
-      </>
-    );
-  } else if (quota) {
-    // 一行放不下（右边留着空位），按设计说明第 7 节换成两行。
-    return (
-      <Row
-        title={<span data-ui="super-quota">✦ 超级回应 今天用完了</span>}
-        detail="明天 0 点恢复"
-        trailing={<span className="quota-slot" aria-hidden="true" />}
-      />
-    );
-  }
-  return <Row title={title} trailing={<span className="quota-slot" aria-hidden="true" />} />;
+/** 点上暗号表情时弹出的含义字幕。 */
+export function ReactionCaption({ scope }: { scope: ReactionScope }) {
+  const { caption } = scope;
+  if (!caption) return null;
+  return (
+    <Caption>
+      {caption.emoji} {caption.codeword.meaning}
+      {caption.codeword.description ? ` · ${caption.codeword.description}` : null}
+    </Caption>
+  );
 }
 
-/** 表情面板：第一行“查看回应”进名单，先列本群暗号和含义，再列常用表情（交互稿 v2 D1）。 */
-function EmojiPanel({
-  groupId,
-  target,
-  counts,
-  onClose,
-  onPick,
-  pressFor,
-}: {
+interface ReactionBarProps {
   groupId: string;
   target: ReactionTarget;
-  counts: readonly ReactionCount[];
-  onClose: () => void;
-  onPick: (emoji: string, codeword: CodewordMeaning | null) => void;
-  /** 面板里的暗号和常用表情也能长按发超级回应。 */
-  pressFor: (emoji: string, codeword: CodewordMeaning | null) => PressProps;
-}) {
-  const [list] = useLoad(() => fetchCodewords(groupId), `codewords:${groupId}`);
-  // 读不到暗号（网络等）时普通表情照常可用。
-  const codewords = list.state === "ok" ? list.data.codewords : [];
-  const mine = new Set(counts.filter((count) => count.mine).map((count) => count.emoji));
-  const taken = new Set(codewords.map((codeword) => codeword.emoji));
+  /** 页面从服务器读到的这条内容的回应条。 */
+  summary: ReactionSummary;
+}
+
+/** 不带长按、双击的内容（评论和回复）下的回应条：🙂＋ 打开全部表情面板。 */
+export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
+  const scope = useReactionScope(groupId, target, summary);
+  const [panel, setPanel] = useState(false);
   return (
-    <Sheet label="回应" onClose={onClose}>
-      <List>
-        <Row title="查看回应" to={pathTo("reactions", { groupId, targetType: target.type, targetId: target.id })} />
-        <SuperQuotaRow />
-      </List>
-      {codewords.length ? (
-        <Section title="本群暗号">
-          <List>
-            {codewords.map((codeword) => (
-              <Row
-                key={codeword.id}
-                leading={<span className="emoji">{codeword.emoji}</span>}
-                title={codeword.meaning}
-                detail={codeword.description ?? undefined}
-                selected={mine.has(codeword.emoji)}
-                onClick={() => onPick(codeword.emoji, meaningOf(codeword))}
-                press={pressFor(codeword.emoji, meaningOf(codeword))}
-              />
-            ))}
-          </List>
-        </Section>
-      ) : null}
-      <Section title="常用">
-        <EmojiGrid
-          emojis={COMMON_EMOJIS.filter((emoji) => !taken.has(emoji))}
-          selected={mine}
-          onPick={(emoji) => onPick(emoji, null)}
-          pressFor={(emoji) => pressFor(emoji, null)}
-        />
-      </Section>
-    </Sheet>
+    <>
+      <ReactionStrip scope={scope} onAdd={() => setPanel(true)} />
+      <ReactionCaption scope={scope} />
+      {panel ? <ReactionSheet scope={scope} start="emoji" onClose={() => setPanel(false)} /> : null}
+    </>
   );
 }
 

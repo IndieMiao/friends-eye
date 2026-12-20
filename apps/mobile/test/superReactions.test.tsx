@@ -199,7 +199,7 @@ describe("表情面板的次数行", () => {
     });
     await screen.findByText("我十点半才下班");
     fireEvent.click(within(bar()).getByRole("button", { name: "添加回应" }));
-    const sheet = await screen.findByRole("dialog", { name: "回应" });
+    const sheet = await screen.findByRole("dialog", { name: "全部表情" });
     await within(sheet).findByText(/剩 4 次/);
     expect(sheet.querySelectorAll(".quota-dots i")).toHaveLength(5);
     expect(sheet.querySelectorAll(".quota-dots i[data-used]")).toHaveLength(1);
@@ -207,9 +207,47 @@ describe("表情面板的次数行", () => {
     expect(sheet.textContent).not.toMatch(/购买|付费|会员|获取更多/);
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(within(bar()).getByRole("button", { name: "添加回应" }));
-    const again = await screen.findByRole("dialog", { name: "回应" });
+    const again = await screen.findByRole("dialog", { name: "全部表情" });
     await within(again).findByText("✦ 超级回应 今天用完了");
     expect(within(again).getByText("明天 0 点恢复")).toBeTruthy();
+  });
+
+  it("面板里的表情蓄满松手：关上面板发超级回应；松手补发的 click 落到后面的回应条上也不算点", async () => {
+    const server = openChat({
+      [QUOTA_PATH]: { body: quota(4) },
+      "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
+      [`POST ${MSG}/super`]: {
+        status: 201,
+        body: {
+          target: { type: "message", id: "m1" },
+          reactions: summary(count("😂", 2), count("👍", 1, true)),
+          quota: quota(3),
+        },
+      },
+    });
+    await screen.findByText("我十点半才下班");
+    fireEvent.click(within(bar()).getByRole("button", { name: "添加回应" }));
+    const sheet = await screen.findByRole("dialog", { name: "全部表情" });
+    const key = sheet.querySelector('[data-section="recent"] .emoji-key') as HTMLElement;
+    const emoji = key.textContent;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.pointerDown(key, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    act(() => {
+      vi.advanceTimersByTime(TAP_MAX_MS + CHARGE_MS + 50);
+    });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // 手指松开处补发的 click：面板已经关了，落在时间线上
+    fireEvent.click(laugh());
+    await waitFor(() => expect(server.calls.some((call) => call.key === `POST ${MSG}/super`)).toBe(true));
+    expect(server.calls.find((call) => call.key === `POST ${MSG}/super`)?.body).toEqual({ emoji });
+    expect(server.calls.filter((call) => call.key.startsWith("POST")).map((call) => call.key)).toEqual([
+      `POST ${MSG}/super`,
+    ]);
+    // 之后用户新按下的一下照常算点
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(laugh());
+    await waitFor(() => expect(server.calls.some((call) => call.key === `POST ${MSG}`)).toBe(true));
   });
 });
 

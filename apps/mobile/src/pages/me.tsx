@@ -358,7 +358,7 @@ export function PostsPage() {
   return (
     <Page title="我发过的">
       {posts.photos.map((photo) => (
-        <PhotoPost key={photo.id} photo={photo} group={photo.group} />
+        <PhotoPost key={photo.id} photo={photo} group={photo.group} mine />
       ))}
       {posts.photos.length === 0 && !posts.next ? <Empty>没有照片</Empty> : null}
       {posts.next ? (

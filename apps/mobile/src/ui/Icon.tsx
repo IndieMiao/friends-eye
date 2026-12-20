@@ -1,7 +1,24 @@
 import type { ReactNode } from "react";
 
 export type IconName =
-  "photos" | "chats" | "camera" | "me" | "back" | "chevron" | "down" | "plus" | "more" | "settings" | "close";
+  | "photos"
+  | "chats"
+  | "camera"
+  | "me"
+  | "back"
+  | "chevron"
+  | "down"
+  | "plus"
+  | "more"
+  | "settings"
+  | "close"
+  | "search"
+  | "reply"
+  | "home"
+  | "copy"
+  | "download"
+  | "withdraw"
+  | "flag";
 
 const PATHS: Record<IconName, ReactNode> = {
   photos: (
@@ -46,6 +63,28 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="m15.5 15.5 4 4" />
+    </>
+  ),
+  reply: <path d="M9.5 6 4.5 11l5 5M5 11h9a5.5 5.5 0 0 1 5.5 5.5V18" />,
+  home: (
+    <>
+      <path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z" />
+      <path d="M9.5 20.5v-6h5v6" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+      <path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
+    </>
+  ),
+  download: <path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" />,
+  withdraw: <path d="M8 4.5 4 8.5l4 4M4.5 8.5h9a6 6 0 0 1 0 12H9" />,
+  flag: <path d="M5.5 20.5v-16M5.5 4.5h11l-2 4 2 4h-11" />,
 };
 
 /** 线条图标，颜色跟随文字颜色。只做装饰，含义由外层按钮或文字说明。 */

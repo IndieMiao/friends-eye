@@ -12,6 +12,7 @@ import { App } from "../src/app/App.js";
 import { postTime, shortDate } from "../src/pages/chatText.js";
 import { releasePhoto } from "../src/state/compose.js";
 import { draftKeys, writeDraft } from "../src/state/drafts.js";
+import { resetGroupReactions } from "../src/state/groupReactions.js";
 import { resetOutbox } from "../src/state/outbox.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -172,6 +173,7 @@ beforeEach(() => {
   window.scrollBy = vi.fn();
   window.localStorage.clear();
   resetOutbox();
+  resetGroupReactions();
   releasePhoto();
   FakeXhr.sent = [];
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
@@ -179,8 +181,10 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // 关面板时会退掉它在历史记录里垫的那一条（下一轮事件循环）；等它退完再开始下一个用例。
+  await new Promise((resolve) => setTimeout(resolve, 20));
   vi.unstubAllGlobals();
 });
 

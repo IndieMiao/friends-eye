@@ -1,7 +1,9 @@
 import type { PhotoFeedItem } from "@friends-eye/shared";
 import { useEffect, useState } from "react";
+import { fetchMe } from "../api/account.js";
 import { fetchPhotoFeed } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
+import { useLoad } from "../api/useLoad.js";
 import { Page } from "../app/Page.js";
 import { Button, Empty } from "../ui/atoms.js";
 import { PhotoPost } from "./chatParts.js";
@@ -15,6 +17,8 @@ type FeedState =
 export function PhotosPage() {
   const [feed, setFeed] = useState<FeedState>({ state: "loading" });
   const [round, setRound] = useState(0);
+  const [me] = useLoad(fetchMe, "me");
+  const meId = me.state === "ok" ? me.data.id : null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: round 用来手动重读。
   useEffect(() => {
@@ -78,7 +82,7 @@ export function PhotosPage() {
     body = (
       <>
         {feed.photos.map((photo) => (
-          <PhotoPost key={photo.id} photo={photo} group={photo.group} />
+          <PhotoPost key={photo.id} photo={photo} group={photo.group} mine={photo.author.id === meId} />
         ))}
         {feed.hasMore ? (
           <div className="actions">

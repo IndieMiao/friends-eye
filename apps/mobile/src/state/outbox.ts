@@ -27,6 +27,8 @@ interface EntryBase {
 export interface MessageEntry extends EntryBase {
   kind: "message";
   text: string;
+  /** 提到的人（定向回复一条消息时是原作者），他们各收到一条提及通知。 */
+  mentions?: string[];
   sent: TimelineItem | null;
 }
 
@@ -119,7 +121,15 @@ async function deliver(entry: OutboxEntry) {
   update(clientId, { status: "sending", error: null, ...(entry.kind === "photo" ? { progress: 0 } : {}) });
   switch (entry.kind) {
     case "message":
-      settle(clientId, await sendMessage(groupId, { text: entry.text, clientId }), (sent) => ({ sent }));
+      settle(
+        clientId,
+        await sendMessage(groupId, {
+          text: entry.text,
+          clientId,
+          ...(entry.mentions?.length ? { mentions: entry.mentions } : {}),
+        }),
+        (sent) => ({ sent }),
+      );
       return;
     case "comment": {
       const body = entry.replyTo
@@ -161,8 +171,8 @@ const fresh = (groupId: string) => ({
 });
 
 /** 返回这次发送的 clientId，页面用它找到原位那一条。 */
-export function queueMessage(groupId: string, text: string): string {
-  return add({ ...fresh(groupId), kind: "message", text, sent: null });
+export function queueMessage(groupId: string, text: string, mentions: string[] = []): string {
+  return add({ ...fresh(groupId), kind: "message", text, ...(mentions.length ? { mentions } : {}), sent: null });
 }
 
 export function queueComment(groupId: string, photoId: string, text: string, replyTo: ReplyTarget | null): string {

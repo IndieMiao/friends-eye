@@ -93,6 +93,12 @@ export const ROUTES = [
     parent: "/groups/:groupId/photos/:photoId",
   },
   {
+    id: "messageWithdraw",
+    path: "/groups/:groupId/messages/:messageId/withdraw",
+    screens: ["I3"],
+    parent: "/groups/:groupId",
+  },
+  {
     id: "reactions",
     path: "/groups/:groupId/reactions/:targetType/:targetId",
     screens: ["D4"],

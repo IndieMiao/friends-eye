@@ -4,10 +4,12 @@ import {
   type PhotoFeedItem,
   PROFILE_STORY_MAX_LENGTH,
   PROFILE_TAG_MAX_LENGTH,
+  type ProfileEntrySource,
 } from "@friends-eye/shared";
 import { useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
-import { fetchDiscussion, newClientId } from "../api/chat.js";
+import { fetchDiscussion, fetchTimeline, newClientId } from "../api/chat.js";
+import type { ApiResult } from "../api/client.js";
 import { entryFailureText, fetchEntryRecipients, fetchMemberProfile, sendEntry } from "../api/profile.js";
 import { fetchCodewords } from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
@@ -22,6 +24,12 @@ import { List, RadioRow, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { PhotoPost } from "./chatParts.js";
+import {
+  type ContributeSource,
+  contributeSearch,
+  contributeSourceKey,
+  parseContributeSource,
+} from "./contributeSource.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
 import { ProfileHead, VisitorView } from "./profileParts.js";
 
@@ -155,24 +163,26 @@ export function PhotoWithdrawPage() {
   );
 }
 
-/** 送到主页的原内容，写在地址的查询串里：?photo=照片 是照片本身，再带 &comment=评论 是那条评论或回复。 */
-export interface ContributeSource {
-  photoId: string;
-  commentId: string | null;
-}
-
-export function contributeSearch(source: ContributeSource | null): string {
-  if (!source) return "";
-  const params = new URLSearchParams({ photo: source.photoId });
-  if (source.commentId) params.set("comment", source.commentId);
-  return `?${params.toString()}`;
+/** I3 撤回自己的文字消息（长按面板“撤回”进来；撤回本身由 FEY-C-24 接上）。 */
+export function MessageWithdrawPage() {
+  const groupId = useParam("groupId") ?? "";
+  const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
+  if (group.state === "error")
+    return <UnavailablePage title="撤回消息" failure={group.failure} retry={reload} missing={NO_GROUP} />;
+  if (group.state === "loading") return <Page title="撤回消息">{null}</Page>;
+  return (
+    <Page title="撤回消息" subtitle={group.data.name}>
+      <p className="lead">撤回后，这条消息和由它送到主页的条目一起下架。</p>
+      <div className="actions">
+        <Button disabled>撤回</Button>
+      </div>
+    </Page>
+  );
 }
 
 function useContributeSource(): ContributeSource | null {
   const { location } = useRouter();
-  const params = new URLSearchParams(location.search);
-  const photoId = params.get("photo");
-  return photoId ? { photoId, commentId: params.get("comment") } : null;
+  return parseContributeSource(location.search);
 }
 
 /** F2 选朋友：只列同群的人，自己不在里面；没开放投稿的置灰写明，不能选。选好后进 F3（替换这一步，送出后返回原处）。 */
@@ -254,40 +264,74 @@ interface ContributeTarget {
   me: AuthorRef;
 }
 
-/** 原内容要从照片讨论里找：必须是自己在这个群发的、没撤回的。 */
+/** 原内容要从照片讨论或群时间线里找：必须是自己在这个群发的、没撤回的。 */
 function SourcedForm({ target, source }: { target: ContributeTarget; source: ContributeSource }) {
-  const [discussion, reload] = useLoad(
-    () => fetchDiscussion(target.groupId, source.photoId),
-    `${target.groupId}/${source.photoId}`,
+  const [original, reload] = useLoad(
+    () => findSource(target.groupId, source, target.me.id),
+    `${target.groupId}/${contributeSourceKey(source)}`,
   );
   const title = `写给 ${target.recipient.nickname}`;
-  if (discussion.state === "error")
-    return <UnavailablePage title={title} failure={discussion.failure} retry={reload} missing="没有这条内容" />;
-  if (discussion.state === "loading") return <Page title={title}>{null}</Page>;
-  const original = findOriginal(discussion.data, source, target.me.id);
-  if (!original)
+  if (original.state === "error")
+    return <UnavailablePage title={title} failure={original.failure} retry={reload} missing="没有这条内容" />;
+  if (original.state === "loading") return <Page title={title}>{null}</Page>;
+  if (!original.data)
     return (
       <MissingPage title={title} subtitle={target.groupName}>
         没有这条内容
       </MissingPage>
     );
-  return <ContributeForm target={target} source={source} original={original} />;
+  return <ContributeForm target={target} source={source} original={original.data} />;
+}
+
+/** 往前最多翻几页时间线找要送的那条消息。 */
+const MESSAGE_SEARCH_PAGES = 10;
+
+async function findSource(
+  groupId: string,
+  source: ContributeSource,
+  meId: string,
+): Promise<ApiResult<Original | null>> {
+  if (source.kind !== "message") {
+    const discussion = await fetchDiscussion(groupId, source.photoId);
+    return discussion.ok ? { ok: true, data: findOriginal(discussion.data, source, meId) } : discussion;
+  }
+  // 没有单独读一条消息的接口：从最新的往前翻时间线找。
+  let before: string | undefined;
+  for (let page = 0; page < MESSAGE_SEARCH_PAGES; page += 1) {
+    const timeline = await fetchTimeline(groupId, before ? { before } : {});
+    if (!timeline.ok) return timeline;
+    const item = timeline.data.items.find((candidate) => candidate.id === source.messageId);
+    if (item) {
+      const mine = item.kind === "text" && item.author.id === meId;
+      return {
+        ok: true,
+        data: mine ? { text: item.text, photo: null, kind: "message", label: "消息", leftOut: [] } : null,
+      };
+    }
+    before = timeline.data.items[0]?.id;
+    if (!timeline.data.hasMore || !before) break;
+  }
+  return { ok: true, data: null };
 }
 
 interface Original {
-  /** 只带入的那条：评论或回复的文字、照片和配文。 */
+  /** 只带入的那条：消息、评论或回复的文字，照片和配文。 */
   text: string | null;
   photo: PhotoFeedItem | null;
-  kind: "comment" | "photo";
+  kind: "message" | "comment" | "photo";
   /** 锁定说明里写的出处：“你在 深夜食堂 的评论 · 不可改”。 */
-  label: "评论" | "回复" | "照片";
+  label: "消息" | "评论" | "回复" | "照片";
   /** 所在讨论里别人的内容：照片原图、回复，都不会带上（只在有时才列出，交互稿 v2 F3 注 2）。 */
   leftOut: string[];
 }
 
-function findOriginal(data: PhotoDiscussionResponse, source: ContributeSource, meId: string): Original | null {
+function findOriginal(
+  data: PhotoDiscussionResponse,
+  source: Exclude<ContributeSource, { kind: "message" }>,
+  meId: string,
+): Original | null {
   const { photo } = data;
-  if (!source.commentId) {
+  if (source.kind === "photo") {
     if (photo.author.id !== meId) return null;
     const others = new Set(
       data.threads.flatMap((thread) => [thread, ...thread.replies]).filter((comment) => comment.author.id !== meId),
@@ -316,6 +360,17 @@ function findOriginal(data: PhotoDiscussionResponse, source: ContributeSource, m
     };
   }
   return null;
+}
+
+function sourceRef(source: ContributeSource): ProfileEntrySource {
+  switch (source.kind) {
+    case "message":
+      return { kind: "message", id: source.messageId };
+    case "comment":
+      return { kind: "comment", id: source.commentId };
+    case "photo":
+      return { kind: "photo", id: source.photoId };
+  }
 }
 
 interface EntryDraft {
@@ -357,9 +412,7 @@ function ContributeForm({
   original?: Original;
 }) {
   const { back } = useRouter();
-  const sourceKey = source
-    ? `${source.commentId ? `comment.${source.commentId}` : `photo.${source.photoId}`}`
-    : "story";
+  const sourceKey = source ? contributeSourceKey(source) : "story";
   const [draft, setDraft] = useDraft<EntryDraft>(
     draftKeys.entry(target.groupId, target.recipient.id, sourceKey),
     EMPTY_ENTRY,
@@ -394,13 +447,7 @@ function ContributeForm({
     setError(null);
     const tag = draft.tag.trim() || undefined;
     const body = source
-      ? {
-          source: source.commentId
-            ? { kind: "comment" as const, id: source.commentId }
-            : { kind: "photo" as const, id: source.photoId },
-          clientId,
-          ...(tag ? { tag } : {}),
-        }
+      ? { source: sourceRef(source), clientId, ...(tag ? { tag } : {}) }
       : { text: draft.text.trim(), clientId, ...(tag ? { tag } : {}) };
     const result = await sendEntry(target.groupId, target.recipient.id, body);
     setSending(false);
@@ -409,9 +456,11 @@ function ContributeForm({
       return;
     }
     writeDraft(draftKeys.entry(target.groupId, target.recipient.id, sourceKey), null);
-    const fallback = source
-      ? pathTo("photo", { groupId: target.groupId, photoId: source.photoId })
-      : pathTo("memberProfile", { groupId: target.groupId, memberId: target.recipient.id });
+    const fallback = !source
+      ? pathTo("memberProfile", { groupId: target.groupId, memberId: target.recipient.id })
+      : source.kind === "message"
+        ? pathTo("group", { groupId: target.groupId })
+        : pathTo("photo", { groupId: target.groupId, photoId: source.photoId });
     back(fallback);
   };
 
@@ -421,7 +470,7 @@ function ContributeForm({
         <Section title="你的原话">
           {original.photo ? (
             <>
-              <PhotoPost photo={original.photo} linked={false} />
+              <PhotoPost photo={original.photo} linked={false} mine gestures={false} />
               <p className="muted">{lockNote(target.groupName, original.label)}</p>
             </>
           ) : (

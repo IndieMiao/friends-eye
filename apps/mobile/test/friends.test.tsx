@@ -318,6 +318,7 @@ describe("通讯录邀请 · 没有联系人选择器（Q1–Q4）", () => {
     localStorage.setItem("fey.invitePrompt.g1", "true");
     const second = openAt("/groups/g1");
     await screen.findByRole("dialog", { name: "邀请几位朋友" });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "关闭" }));
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(localStorage.getItem("fey.invitePrompt.g1")).toBeNull();

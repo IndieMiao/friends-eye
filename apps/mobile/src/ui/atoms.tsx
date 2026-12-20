@@ -1,5 +1,6 @@
 import { type ButtonHTMLAttributes, type ReactNode, type Ref, useId } from "react";
 import { Link } from "../router/Router.js";
+import { Icon } from "./Icon.js";
 import type { PressProps } from "./press.js";
 
 export function Avatar({ name, size = "m" }: { name: string; size?: "s" | "m" | "l" }) {
@@ -252,6 +253,35 @@ export function Field({
   );
 }
 
+/** 搜索框：放大镜加输入框，没有可见的标签（读屏念 placeholder）；边输边搜。 */
+export function SearchField({
+  value,
+  placeholder,
+  onChange,
+  onFocus,
+}: {
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onFocus?: (() => void) | undefined;
+}) {
+  return (
+    <label className="search-field">
+      <Icon name="search" />
+      <input
+        type="search"
+        className="field__input search-field__input"
+        value={value}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        enterKeyHint="search"
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onFocus={onFocus}
+      />
+    </label>
+  );
+}
+
 /** 真实照片。宽高用来占位，图片没下来之前页面不跳。 */
 export function PhotoImage({
   src,
@@ -345,6 +375,15 @@ export function RetryState({ text, onRetry }: { text: string; onRetry?: (() => v
 export function Caption({ children }: { children: ReactNode }) {
   return (
     <p className="visually-hidden" role="status">
+      {children}
+    </p>
+  );
+}
+
+/** 底部轻提示（“已复制”“没保存成功”等）：浮在底部入口栏或输入条上方居中，不挡点击，过一会儿由页面收起。 */
+export function Toast({ children }: { children: ReactNode }) {
+  return (
+    <p className="toast" role="status">
       {children}
     </p>
   );

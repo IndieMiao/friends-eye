@@ -1,14 +1,17 @@
 import type {
+  Codeword,
   CodewordMeaning,
   ReactionCount,
   ReactionSummary,
   ReactionTarget,
   SuperReactionResponse,
 } from "@friends-eye/shared";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { isRetryable } from "../api/chat.js";
 import type { ApiResult } from "../api/client.js";
 import { react, sendSuperReaction, withdrawReaction } from "../api/reactions.js";
+import { TAGLINE_MS } from "../ui/fx.js";
+import type { PressProps } from "../ui/press.js";
 
 /**
  * 一条内容的回应条：点了就提交，界面先按点的意思变（数字、高亮），以服务器返回为准；
@@ -130,6 +133,11 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
         if (result.ok) {
           latest.current = result.data.reactions;
           setServer(result.data.reactions);
+          // 提交期间没再点：以服务器这次返回的为准，不管它有没有按点的意思变，都不再重发。
+          if (intents.current.get(emoji) === want) {
+            intents.current.delete(emoji);
+            break;
+          }
           continue;
         }
         // 提交期间又点回去了：服务器没变，就是最后的意思，不算失败。
@@ -168,9 +176,22 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
     set(emoji, !mine, codeword);
   };
 
+  /** 只加不撤（双击快速回应）：已经点过就什么都不提交。 */
+  const add = (emoji: string, codeword: CodewordMeaning | null = null) => {
+    const mine = shown.counts.find((count) => count.emoji === emoji)?.mine ?? false;
+    if (!mine) set(emoji, true, codeword);
+  };
+
   const retry = () => {
     if (failure && !failure.super) set(failure.emoji, failure.want);
   };
+
+  /** 打开面板时重新读到了这条的回应：没有正在提交的点击时以它为准。 */
+  const refresh = useCallback((next: ReactionSummary) => {
+    if (inflight.current.size > 0) return;
+    latest.current = next;
+    setServer(next);
+  }, []);
 
   /** 记下这个表情正在播的动画。 */
   const noteAnimation = useCallback((emoji: string, done: Promise<unknown>) => {
@@ -210,5 +231,82 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
     [groupId, target],
   );
 
-  return { reactions: shown, failure, toggle, retry, sendSuper, noteAnimation };
+  return { reactions: shown, failure, toggle, add, retry, refresh, sendSuper, noteAnimation };
 }
+
+/** 点暗号表情后含义字幕停留多久（毫秒）：和回应条右侧弹出的字幕一起收起（FEY-C-38）。 */
+export const CAPTION_MS = TAGLINE_MS;
+
+/**
+ * 回应条登记的“带动画”的点法：长按面板、全部表情面板和双击都走它，和点回应条上的表情一样弹跳、蓄力。
+ * 回应条还没挂上时为 null，直接用 scope 的 pick、quick。
+ */
+export interface ReactionFx {
+  pick: (emoji: string, codeword: CodewordMeaning | null) => void;
+  quick: (emoji: string, codeword: CodewordMeaning | null) => void;
+  /** 面板里的表情长按蓄力发超级回应；panelSend 在发出前关面板。 */
+  press: (emoji: string, codeword: CodewordMeaning | null, panelSend?: () => void) => PressProps;
+}
+
+/** 双击快速回应时在回应条那个表情上弹一下；n 每次加一，重新播放。 */
+export interface ReactionPop {
+  emoji: string;
+  n: number;
+}
+
+/** 本群暗号当前这一版的含义，点表情时一起记下。 */
+export function meaningOf(codeword: Codeword): CodewordMeaning {
+  return {
+    codewordId: codeword.id,
+    versionId: codeword.versionId,
+    meaning: codeword.meaning,
+    description: codeword.description,
+  };
+}
+
+/**
+ * 一条内容的回应：回应条状态，加上点上暗号时弹出的含义字幕、双击时表情弹一下。
+ * 回应条、长按面板、全部表情面板和双击都通过它点表情，同一条内容只有一份状态。
+ */
+export function useReactionScope(groupId: string, target: ReactionTarget, summary: ReactionSummary) {
+  const stable = useMemo(() => ({ type: target.type, id: target.id }), [target.type, target.id]);
+  const state = useReactions(groupId, stable, summary);
+  const [caption, setCaption] = useState<{ emoji: string; codeword: CodewordMeaning } | null>(null);
+  const [pop, setPop] = useState<ReactionPop | null>(null);
+  const fx = useRef<ReactionFx | null>(null);
+
+  useEffect(() => {
+    if (!caption) return;
+    const timer = window.setTimeout(() => setCaption(null), CAPTION_MS);
+    return () => window.clearTimeout(timer);
+  }, [caption]);
+
+  // 没点上时不留含义字幕，免得和“没点上”的提示说法相反。
+  useEffect(() => {
+    if (state.failure) setCaption(null);
+  }, [state.failure]);
+
+  const current = (emoji: string) => state.reactions.counts.find((count) => count.emoji === emoji);
+
+  /** 点一个表情：没点过就点上，点过就撤回。点上暗号时弹含义字幕，撤回时不弹。 */
+  const pick = (emoji: string, codeword: CodewordMeaning | null) => {
+    const count = current(emoji);
+    const meaning = codeword ?? count?.codeword ?? null;
+    state.toggle(emoji, meaning);
+    setCaption(meaning && !count?.mine ? { emoji, codeword: meaning } : null);
+  };
+
+  /** 双击快速回应：只加不撤；已经点过只弹一下。 */
+  const quick = (emoji: string, codeword: CodewordMeaning | null) => {
+    const count = current(emoji);
+    const meaning = codeword ?? count?.codeword ?? null;
+    state.add(emoji, meaning);
+    setPop((previous) => ({ emoji, n: (previous?.n ?? 0) + 1 }));
+    if (!count?.mine) setCaption(meaning ? { emoji, codeword: meaning } : null);
+  };
+
+  // 没点上的那一刻起就不显示字幕（上面的副作用随后把它清掉）。
+  return { groupId, target: stable, ...state, pick, quick, caption: state.failure ? null : caption, pop, fx };
+}
+
+export type ReactionScope = ReturnType<typeof useReactionScope>;
