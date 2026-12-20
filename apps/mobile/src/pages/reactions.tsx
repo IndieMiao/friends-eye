@@ -55,12 +55,15 @@ import {
   OTHERS_STRENGTH,
   outOfQuotaFx,
   playBurst,
+  TAGLINE_MS,
+  taglineFx,
   tapFx,
   vanishFx,
   withdrawFx,
 } from "../ui/fx.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
+import { preloadNoto } from "../ui/noto.js";
 import { type PressProps, pressProps } from "../ui/press.js";
 import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
@@ -72,8 +75,8 @@ const NO_GROUP = "没有这个群";
 /** 表情面板“常用”一栏，本群暗号另列在前面、这里不重复。完整的表情面板（搜索、分类）由长按菜单卡做（FEY-C-29）。 */
 export const COMMON_EMOJIS = ["🔥", "😂", "👍", "❤️", "😭", "👀", "🎉", "🙏", "😮", "👏", "🤔", "🥲"] as const;
 
-/** 点暗号表情后含义字幕停留多久（毫秒）。 */
-export const CAPTION_MS = 3000;
+/** 点暗号表情后含义字幕停留多久（毫秒）：和回应条右侧弹出的字幕一起收起。 */
+export const CAPTION_MS = TAGLINE_MS;
 
 /** 别人发的超级回应：所在内容露出至少 60%，再等 0.2 秒才播（设计说明 FEY-C-16 v2 第 4 节）。 */
 export const SEEN_RATIO = 0.6;
@@ -205,6 +208,7 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
   const { reactions, failure, toggle, retry, sendSuper, noteAnimation } = useReactions(groupId, stable, summary);
   const fold = useFold(reactions.counts);
   const [panel, setPanel] = useState(false);
+  // 每点一次换一个对象：连点同一个暗号也重新弹字幕。
   const [caption, setCaption] = useState<{ emoji: string; codeword: CodewordMeaning } | null>(null);
   const chips = useRef(new Map<string, HTMLButtonElement>());
   const pendingFx = useRef<{ emoji: string; kind: "new" | "follow" | "withdraw" } | null>(null);
@@ -220,6 +224,14 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
     const timer = window.setTimeout(() => setCaption(null), CAPTION_MS);
     return () => window.clearTimeout(timer);
   }, [caption]);
+
+  // 暗号含义字幕：等这次点击的结果画出来以后（首个回应的按钮这时才有），从回应条右侧弹出。
+  useLayoutEffect(() => {
+    const bar = fold.ref.current;
+    if (!caption || !bar) return;
+    const anchor = chips.current.get(caption.emoji) ?? [...bar.querySelectorAll<HTMLElement>(".chip")].at(-1) ?? null;
+    if (anchor) taglineFx(hostOf(bar), anchor, `${caption.emoji} ${caption.codeword.meaning}`);
+  }, [caption, fold.ref]);
 
   // 点上、跟上、撤回的动画：等这次点击的结果画出来以后再播（首个回应的按钮这时才有）。
   useLayoutEffect(() => {
@@ -359,7 +371,11 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
   /** 回应条上的表情（inPanel 为 false）和表情面板里的表情都能长按蓄力。 */
   const superPress = (emoji: string, codeword: CodewordMeaning | null, inPanel: boolean): PressProps =>
     pressProps({
-      onDown: ensureQuota,
+      onDown: () => {
+        ensureQuota();
+        // 按下就开始加载 Noto 动态表情：点按的小表情、蓄满后的大表情用得上。
+        void preloadNoto(emoji);
+      },
       onChargeStart: (element) => {
         const quota = currentQuota();
         const parts = inPanel || !fold.ref.current ? null : hostOf(fold.ref.current);
