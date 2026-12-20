@@ -76,14 +76,14 @@ export function GroupSettingsPage() {
           <EntriesSwitchRow
             key={`${groupId}:${setting.entriesOpen}`}
             groupId={groupId}
-            title="允许本群朋友给我投稿"
+            title="让本群朋友把话送到我主页"
             open={setting.entriesOpen}
           />
         </List>
       ) : privacy.state === "error" ? (
         <List>
           <Row
-            title="允许本群朋友给我投稿"
+            title="让本群朋友把话送到我主页"
             detail={<ErrorText>{privacy.failure.error.error === "network" ? "网络连不上" : "没有读到"}</ErrorText>}
             trailing={<RowAction onClick={reloadPrivacy}>重试</RowAction>}
           />
@@ -343,7 +343,7 @@ export function ContributePage() {
               name="recipient"
               leading={<Avatar name={user.nickname} />}
               title={user.nickname}
-              detail={open ? undefined : "没开放投稿"}
+              detail={open ? undefined : "没开放"}
               checked={picked === user.id}
               disabled={!open}
               onChange={() => setPicked(user.id)}

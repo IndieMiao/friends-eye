@@ -115,11 +115,11 @@ describe("子页返回", () => {
 
 describe("设置里的两份名单", () => {
   // 名单读后端，列表内容、恢复和取消屏蔽见 privacy.test.tsx。
-  it("不收投稿的人和已屏蔽的人各进各的页面", () => {
+  it("不让 TA 送到我主页的人和已屏蔽的人各进各的页面", () => {
     openAt("/me/settings");
-    fireEvent.click(screen.getByRole("link", { name: /不收投稿的人/ }));
+    fireEvent.click(screen.getByRole("link", { name: /不让 TA 送到我主页/ }));
     expect(window.location.pathname).toBe("/me/settings/refused");
-    expect(heading().textContent).toBe("不收投稿的人");
+    expect(heading().textContent).toBe("不让 TA 送到我主页");
     cleanup();
     openAt("/me/settings");
     fireEvent.click(screen.getByRole("link", { name: /已屏蔽的人/ }));

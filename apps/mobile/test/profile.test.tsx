@@ -143,7 +143,7 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
     return { body: { entries: [{ ...QUOTE, recipient: XIAOMAN, status }] } };
   }
 
-  it("只有自己的评论有“写进朋友主页”；选人时没开放投稿的置灰；原话锁定只带入自己的话；失败原位重试；送出后回到讨论看到状态", async () => {
+  it("只有自己的评论有“写进朋友主页”；选人时没开放的置灰；原话锁定只带入自己的话；失败原位重试；送出后回到讨论看到状态", async () => {
     const server = fakeServer({
       "GET /api/me": { body: AZHE },
       "GET /api/groups/g1/photos/p1": { body: DISCUSSION },
@@ -179,7 +179,7 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
     await waitFor(() => expect(heading().textContent).toBe("写进谁的主页"));
     expect(window.location.search).toBe("?photo=p1&comment=c1");
     const radios = (await screen.findAllByRole("radio")) as HTMLInputElement[];
-    expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["小小满", "小小鹿", "老老K没开放投稿"]);
+    expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["小小满", "小小鹿", "老老K没开放"]);
     expect(radios.map((radio) => radio.disabled)).toEqual([false, false, true]);
     expect(button("下一步").disabled).toBe(true);
     fireEvent.click(radios[0] as HTMLInputElement);

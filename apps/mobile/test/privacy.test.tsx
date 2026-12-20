@@ -169,20 +169,31 @@ describe("举报对象写在地址里", () => {
   });
 });
 
-describe("I1 设置：投稿权限", () => {
-  it("各群一个开关，点了就保存；失败回到原来的状态，原因写在那一行，再点就是重试", async () => {
+describe("I1 设置和各群的“送到我主页”开关", () => {
+  it("设置里不逐个列群，只有跨群的“不让 TA 送到我主页”；界面上没有“投稿”两个字", async () => {
+    fakeServer({ "GET /api/privacy": { body: PRIVACY } });
+    const { container } = openAt("/me/settings");
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: /不让 TA 送到我主页/ }).textContent).toBe("不让 TA 送到我主页1"),
+    );
+    expect(screen.getByRole("link", { name: /已屏蔽的人/ }).textContent).toBe("已屏蔽的人0");
+    expect(screen.queryAllByRole("switch")).toEqual([]);
+    expect(container.textContent).not.toContain("投稿");
+    // 没有接口支撑的“新成员能看到入群前的条目”不放假开关。
+    expect(screen.queryByText("新成员能看到入群前的条目")).toBeNull();
+  });
+
+  it("群设置里的开关点了就保存；失败回到原来的状态，原因写在那一行，再点就是重试", async () => {
     const server = fakeServer({
+      "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
       "GET /api/privacy": { body: PRIVACY },
       "PUT /api/privacy/groups/g1": ["network", { body: { group: FOOD, entriesOpen: false } }],
     });
-    openAt("/me/settings");
-    const food = await screen.findByRole("switch", { name: /深夜食堂/ });
+    const { container } = openAt("/groups/g1/settings");
+    const food = await screen.findByRole("switch", { name: /让本群朋友把话送到我主页/ });
     expect(food.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("switch", { name: /周三羽毛球/ }).getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByRole("link", { name: /不收投稿的人/ }).textContent).toBe("不收投稿的人1");
-    expect(screen.getByRole("link", { name: /已屏蔽的人/ }).textContent).toBe("已屏蔽的人0");
-    // 没有接口支撑的“新成员能看到入群前的条目”不放假开关。
-    expect(screen.queryByText("新成员能看到入群前的条目")).toBeNull();
+    expect(container.textContent).not.toContain("投稿");
 
     fireEvent.click(food);
     // 先按点的样子变
@@ -199,7 +210,19 @@ describe("I1 设置：投稿权限", () => {
     ]);
   });
 
-  it("不收投稿的人：恢复点了就生效，失败原位提示；恢复完是空状态", async () => {
+  it("群设置读不到隐私设置时，开关那一行原位提示，可以重试", async () => {
+    fakeServer({
+      "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
+      "GET /api/privacy": ["network", { body: PRIVACY }],
+    });
+    openAt("/groups/g1/settings");
+    expect(await screen.findByText("网络连不上")).toBeTruthy();
+    fireEvent.click(button("重试"));
+    expect(await screen.findByRole("switch", { name: /让本群朋友把话送到我主页/ })).toBeTruthy();
+  });
+
+  it("不让 TA 送到我主页：恢复点了就生效，失败原位提示；恢复完是空状态", async () => {
     const server = fakeServer({
       "GET /api/privacy": { body: PRIVACY },
       "DELETE /api/privacy/refusals/u5": ["network", NO_CONTENT],
@@ -209,7 +232,7 @@ describe("I1 设置：投稿权限", () => {
     fireEvent.click(button("恢复"));
     expect((await screen.findByRole("alert")).textContent).toBe("没恢复，网络连不上");
     fireEvent.click(button("恢复"));
-    await screen.findByText("没有不收投稿的人");
+    await screen.findByText("没有不让送到主页的人");
     expect(server.calls.filter((call) => call.key.startsWith("DELETE")).length).toBe(2);
   });
 
@@ -600,7 +623,7 @@ describe("I3 撤回自己的内容", () => {
 describe("G3、G4 本人确认和移除", () => {
   const INBOX: Reply = { body: { entries: [QUOTE] } };
 
-  it("预览右上 ⋯：以后都不收这个人的投稿（回到待收）、关闭本群投稿（点了就保存）、举报这条", async () => {
+  it("预览右上 ⋯：不让这个人送到我主页（回到待收）、不让本群朋友送到我主页（点了就保存）、举报这条", async () => {
     const server = fakeServer({
       "GET /api/me/profile/inbox": INBOX,
       "GET /api/privacy": { body: PRIVACY },
@@ -618,19 +641,19 @@ describe("G3、G4 本人确认和移除", () => {
       within(dialog())
         .getAllByRole("listitem")
         .map((item) => item.textContent),
-    ).toEqual(["以后都不收 阿哲 的投稿", "关闭 深夜食堂 的投稿", "举报这条"]);
+    ).toEqual(["不让 阿哲 送到我主页", "不让 深夜食堂 的朋友送到我主页", "举报这条"]);
 
-    fireEvent.click(within(dialog()).getByRole("button", { name: "关闭 深夜食堂 的投稿" }));
-    expect((await screen.findByRole("status")).textContent).toBe("已关闭 深夜食堂 的投稿");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "不让 深夜食堂 的朋友送到我主页" }));
+    expect((await screen.findByRole("status")).textContent).toBe("深夜食堂 的朋友不能再送到我主页");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.calls.find((call) => call.key === "PUT /api/privacy/groups/g1")?.body).toEqual({
       entriesOpen: false,
     });
 
     fireEvent.click(button("更多操作"));
-    fireEvent.click(within(dialog()).getByRole("button", { name: "以后都不收 阿哲 的投稿" }));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "不让 阿哲 送到我主页" }));
     expect((await within(dialog()).findByRole("alert")).textContent).toBe("没保存，网络连不上");
-    fireEvent.click(within(dialog()).getByRole("button", { name: "以后都不收 阿哲 的投稿" }));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "不让 阿哲 送到我主页" }));
     await waitFor(() => expect(window.location.pathname).toBe("/me/inbox"));
   });
 
@@ -749,7 +772,7 @@ describe("H3 同群访客视图", () => {
 });
 
 describe("I4 群设置", () => {
-  it("“允许本群朋友给我投稿”点了就保存；举报这个群；退群要确认，写明主页上几条一起下架，成功回到群聊列表", async () => {
+  it("“让本群朋友把话送到我主页”点了就保存；举报这个群；退群要确认，写明主页上几条一起下架，成功回到群聊列表", async () => {
     const server = fakeServer({
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
@@ -761,7 +784,7 @@ describe("I4 群设置", () => {
       "GET /api/pulls": { body: { pulls: [] } },
     });
     openAt("/groups/g1/settings");
-    const allow = await screen.findByRole("switch", { name: "允许本群朋友给我投稿" });
+    const allow = await screen.findByRole("switch", { name: "让本群朋友把话送到我主页" });
     expect(allow.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(allow);
     await waitFor(() => expect(server.calls.at(-1)?.key).toBe("PUT /api/privacy/groups/g1"));

@@ -42,16 +42,7 @@ import { PhotoPost } from "./chatParts.js";
 import { excerpt, shortDate } from "./chatText.js";
 import { MessageActionsProvider } from "./messageRow.js";
 import { UnavailablePage } from "./parts.js";
-import { EntriesSwitchRow } from "./privacyParts.js";
-import {
-  EntryCard,
-  ProfileHead,
-  ProfileSections,
-  ScopeLine,
-  sentStatusText,
-  UnavailableBody,
-  VisitorView,
-} from "./profileParts.js";
+import { EntryCard, ProfileHead, ProfileSections, ScopeLine, sentStatusText, VisitorView } from "./profileParts.js";
 import { REPORT_KIND_LABELS, REPORT_REASON_LABELS, reportPath } from "./reportTarget.js";
 
 const entryPath = (entry: ProfileEntry) => pathTo("entry", { entryId: entry.id });
@@ -230,7 +221,7 @@ export function InboxItemPage() {
 }
 
 /**
- * G3 更多操作：以后都不收这个人的投稿（跨群；这条一起不收，对方看不出来）、关闭（或打开）这个群的投稿、举报这条。
+ * G3 更多操作：不让这个人送到我主页（跨群；这条一起不收，对方看不出来）、不让（或让）这个群的朋友送到我主页、举报这条。
  * 前两项点了就保存，失败在列表下方原位提示，面板不关。
  */
 function InboxMoreSheet({
@@ -273,7 +264,7 @@ function InboxMoreSheet({
       setError(privacyFailureText(result, "保存"));
       return;
     }
-    onToast(result.data.entriesOpen ? `已打开 ${groupName} 的投稿` : `已关闭 ${groupName} 的投稿`);
+    onToast(result.data.entriesOpen ? `${groupName} 的朋友可以送到我主页了` : `${groupName} 的朋友不能再送到我主页`);
     onClose();
   };
 
@@ -284,10 +275,10 @@ function InboxMoreSheet({
       error={error}
       onClose={onClose}
       items={[
-        { key: "refuse", label: `以后都不收 ${author} 的投稿`, onClick: () => void refuse() },
+        { key: "refuse", label: `不让 ${author} 送到我主页`, onClick: () => void refuse() },
         {
           key: "group",
-          label: open ? `关闭 ${groupName} 的投稿` : `打开 ${groupName} 的投稿`,
+          label: open ? `不让 ${groupName} 的朋友送到我主页` : `让 ${groupName} 的朋友送到我主页`,
           onClick: () => void toggleGroup(),
         },
         {
@@ -647,34 +638,20 @@ function useHealth(): HealthState {
 }
 
 /**
- * I1 设置：投稿权限（各群开关点了就保存，失败回到原状态并原位提示；不收投稿的人）、可见范围预览、屏蔽、记录。
- * 以服务器为准，每次进来重读。
+ * I1 设置：不让谁送到我主页（跨群）、可见范围预览、屏蔽、记录。各群“让本群朋友把话送到我主页”的开关在各自的群设置里
+ * （所有者 FEY-C-24#63：权限按群设，不叫“投稿”）。以服务器为准，每次进来重读。
  */
 export function SettingsPage() {
   const health = useHealth();
-  const [privacy, reload] = useLoad(fetchPrivacy, "privacy");
+  const [privacy] = useLoad(fetchPrivacy, "privacy");
   const count = (list: (data: { refused: AuthorRef[]; blocked: AuthorRef[] }) => AuthorRef[]) =>
     privacy.state === "ok" ? String(list(privacy.data).length) : undefined;
   return (
     <Page title="设置">
-      <Section title="投稿权限">
-        {privacy.state === "error" ? (
-          <UnavailableBody failure={privacy.failure} retry={reload} />
-        ) : (
-          <List>
-            {privacy.state === "ok"
-              ? privacy.data.groups.map((setting) => (
-                  <EntriesSwitchRow
-                    key={`${setting.group.id}:${setting.entriesOpen}`}
-                    groupId={setting.group.id}
-                    title={setting.group.name}
-                    open={setting.entriesOpen}
-                  />
-                ))
-              : null}
-            <Row title="不收投稿的人" trailing={count((data) => data.refused)} to={pathTo("refused")} />
-          </List>
-        )}
+      <Section title="送到我主页">
+        <List>
+          <Row title="不让 TA 送到我主页" trailing={count((data) => data.refused)} to={pathTo("refused")} />
+        </List>
       </Section>
       <Section title="可见范围">
         <List>
@@ -774,8 +751,8 @@ function PeoplePage({
 export function RefusedPage() {
   return (
     <PeoplePage
-      title="不收投稿的人"
-      empty="没有不收投稿的人"
+      title="不让 TA 送到我主页"
+      empty="没有不让送到主页的人"
       pick={(data) => data.refused}
       action="恢复"
       undo={(userId) => setRefused(userId, false)}
