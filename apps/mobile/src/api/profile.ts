@@ -52,6 +52,20 @@ export const removeEntry = (entryId: string): Promise<ApiResult<unknown>> =>
 export const withdrawSentEntry = (entryId: string): Promise<ApiResult<unknown>> =>
   api(PROFILE_API_PATHS.withdrawSentEntry(entryId), { method: "DELETE" });
 
+/**
+ * 收下、不收再点一次时后端说“这条现在不能这样操作”：多半是上一次其实已经办成、只是回包没收到。
+ * 读一次服务器确认——收下的已经在主页上、不收的已经不在待收也不在主页上——就当这次办成了，不报错也不会多出一条。
+ */
+export async function alreadyDecided(entryId: string, action: "accept" | "decline"): Promise<boolean> {
+  const profile = await fetchMyProfile();
+  if (!profile.ok) return false;
+  const shown = profile.data.entries.some((entry) => entry.id === entryId);
+  if (action === "accept") return shown;
+  if (shown) return false;
+  const inbox = await fetchInbox();
+  return inbox.ok && !inbox.data.entries.some((entry) => entry.id === entryId);
+}
+
 /** 收下、不收、隐藏、移除、送出失败时按钮旁的原位提示。 */
 export function entryFailureText(failure: ApiFailure, action: string): string {
   switch (failure.error.error) {

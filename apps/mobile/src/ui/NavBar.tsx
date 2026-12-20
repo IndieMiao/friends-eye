@@ -2,18 +2,30 @@ import type { ReactNode } from "react";
 import { Link } from "../router/Router.js";
 import { Icon, type IconName } from "./Icon.js";
 
+/** 标题即下拉：点标题弹出系统选择器（可见范围预览“以 某群 成员看 ▾”）。 */
+export interface TitlePicker {
+  /** 下拉框的读屏名称，如“以哪个群的成员看”。 */
+  label: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+}
+
 interface NavBarProps {
   title: string;
   subtitle?: string | undefined;
   /** 传了就在左侧显示返回按钮。 */
   onBack?: (() => void) | undefined;
   actions?: ReactNode;
+  titlePicker?: TitlePicker | undefined;
+  /** preview：可见范围预览，导航栏换成预览色。 */
+  tone?: "preview" | undefined;
 }
 
 /** 顶部导航栏：左返回、中标题、右操作。顶部留出刘海安全区。 */
-export function NavBar({ title, subtitle, onBack, actions }: NavBarProps) {
+export function NavBar({ title, subtitle, onBack, actions, titlePicker, tone }: NavBarProps) {
   return (
-    <header className="navbar" data-shell="navbar">
+    <header className="navbar" data-shell="navbar" data-tone={tone}>
       <div className="navbar__side">
         {onBack ? (
           <button type="button" className="icon-button" aria-label="返回" onClick={onBack}>
@@ -22,8 +34,29 @@ export function NavBar({ title, subtitle, onBack, actions }: NavBarProps) {
         ) : null}
       </div>
       <div className="navbar__title">
-        <h1>{title}</h1>
+        {titlePicker ? (
+          <h1 className="navbar__picked">
+            <span>{title}</span>
+            <Icon name="down" />
+          </h1>
+        ) : (
+          <h1>{title}</h1>
+        )}
         {subtitle ? <p>{subtitle}</p> : null}
+        {titlePicker ? (
+          <select
+            className="navbar__select"
+            aria-label={titlePicker.label}
+            value={titlePicker.value}
+            onChange={(event) => titlePicker.onChange(event.currentTarget.value)}
+          >
+            {titlePicker.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : null}
       </div>
       <div className="navbar__side navbar__side--end">{actions}</div>
     </header>

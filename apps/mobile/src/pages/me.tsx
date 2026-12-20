@@ -7,6 +7,7 @@ import { fetchFriends } from "../api/friends.js";
 import { fetchHealth, type HealthState } from "../api/health.js";
 import {
   acceptEntry,
+  alreadyDecided,
   declineEntry,
   entryFailureText,
   fetchInbox,
@@ -23,7 +24,8 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { GROUPS } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
-import { Button, Chip, Empty, ErrorText } from "../ui/atoms.js";
+import { setInboxCount } from "../state/inboxCount.js";
+import { Badge, Button, Chip, Empty, ErrorText, FailableAction } from "../ui/atoms.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
@@ -62,6 +64,10 @@ export function MePage() {
   const [profile, reload] = useLoad(fetchMyProfile, "me");
   const [friends] = useLoad(fetchFriends, "friends");
   const [filter, setFilter] = useState<string | null>(null);
+  const pending = profile.state === "ok" ? profile.data.pendingCount : null;
+  useEffect(() => {
+    if (pending !== null) setInboxCount(pending);
+  }, [pending]);
   const settings = <NavAction icon="settings" label="设置" to={pathTo("settings")} />;
   if (profile.state === "loading")
     return (
@@ -94,7 +100,7 @@ export function MePage() {
     <Page title="关于我" actions={settings}>
       <ProfileHead name={user.nickname} />
       <div className="chips chips--center">
-        <Chip to={pathTo("inbox")}>待收 {pendingCount}</Chip>
+        <Chip to={pathTo("inbox")}>待收 {pendingCount ? <Badge count={pendingCount} /> : null}</Chip>
         <Chip to={pathTo("friends")}>{friends.state === "ok" ? `好友 ${friends.data.total}` : "好友"}</Chip>
         <Chip to={pathTo("hidden")}>已隐藏 {hiddenCount}</Chip>
         <Chip to={pathTo("preview")}>预览</Chip>
@@ -124,11 +130,15 @@ export function MePage() {
 /** G1 待收：朋友送来、还没决定的条目，只有本人看得到；点进去预览。 */
 export function InboxPage() {
   const [inbox, reload] = useLoad(fetchInbox, "inbox");
+  const loadedCount = inbox.state === "ok" ? inbox.data.entries.length : null;
+  useEffect(() => {
+    if (loadedCount !== null) setInboxCount(loadedCount);
+  }, [loadedCount]);
   const early = loadingOr("待收", inbox, reload, "没有读到");
   if (early || inbox.state !== "ok") return early;
   const { entries } = inbox.data;
   return (
-    <Page title="待收" subtitle={`${entries.length} 条`}>
+    <Page title="待收" subtitle={entries.length ? `${entries.length} 条` : undefined}>
       {entries.length ? (
         entries.map((entry) => (
           <EntryCard key={entry.id} entry={entry} withTime to={pathTo("inboxItem", { itemId: entry.id })} />
@@ -140,33 +150,38 @@ export function InboxPage() {
   );
 }
 
-type Busy = null | "accept" | "decline";
+type Decision = "accept" | "decline";
 
-/** G2 预览署名、文案、可见范围，收下或不收；点了就提交，失败在按钮旁原位提示，可重试。 */
+/**
+ * G2 预览署名、文案、可见范围，收下或不收；点了就提交。
+ * 失败提示紧挨在出错的那个按钮上方（交互稿 v2 S2），可重试；重试时上一次其实已经办成的，按办成处理，不会多出一条。
+ */
 export function InboxItemPage() {
   const itemId = useParam("itemId") ?? "";
   const [inbox, reload] = useLoad(fetchInbox, `inbox/${itemId}`);
   const { navigate, back } = useRouter();
-  const [busy, setBusy] = useState<Busy>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Decision | null>(null);
+  const [error, setError] = useState<{ action: Decision; text: string } | null>(null);
   const early = loadingOr("预览", inbox, reload, "没有这条内容");
   if (early || inbox.state !== "ok") return early;
   const entry = inbox.data.entries.find((candidate) => candidate.id === itemId);
   if (!entry) return <UnavailablePageMissing title="预览">没有这条内容</UnavailablePageMissing>;
 
-  const decide = async (action: Exclude<Busy, null>) => {
+  const decide = async (action: Decision) => {
     if (busy) return;
     setBusy(action);
     setError(null);
     const result = action === "accept" ? await acceptEntry(entry.id) : await declineEntry(entry.id);
+    const done = result.ok || (result.status === 400 && (await alreadyDecided(entry.id, action)));
     setBusy(null);
-    if (!result.ok) {
-      setError(entryFailureText(result, action === "accept" ? "收下" : "处理"));
+    if (!done) {
+      if (!result.ok) setError({ action, text: entryFailureText(result, action === "accept" ? "收下" : "处理") });
       return;
     }
     if (action === "accept") navigate(pathTo("me"), { replace: true });
     else back(pathTo("inbox"));
   };
+  const failure = (action: Decision) => (error?.action === action ? error.text : null);
 
   return (
     <Page
@@ -178,13 +193,16 @@ export function InboxItemPage() {
       </Section>
       <ScopeLine groupId={entry.group.id} />
       <div className="actions">
-        <Button disabled={busy !== null} onClick={() => void decide("accept")}>
-          {busy === "accept" ? "正在收下" : "收下"}
-        </Button>
-        <Button variant="secondary" disabled={busy !== null} onClick={() => void decide("decline")}>
-          不收
-        </Button>
-        {error ? <ErrorText>{error}</ErrorText> : null}
+        <FailableAction error={failure("accept")}>
+          <Button disabled={busy !== null} onClick={() => void decide("accept")}>
+            {busy === "accept" ? "正在收下" : "收下"}
+          </Button>
+        </FailableAction>
+        <FailableAction error={failure("decline")}>
+          <Button variant="secondary" disabled={busy !== null} onClick={() => void decide("decline")}>
+            不收
+          </Button>
+        </FailableAction>
       </div>
     </Page>
   );
@@ -354,7 +372,10 @@ export function PostsPage() {
   );
 }
 
-/** H2 可见范围预览：选“以哪个群的成员看”，内容就是那个群的访客视图；只在这里提示别的群被隐去几条。 */
+/**
+ * H2 可见范围预览：标题即下拉“以 某群 成员看 ▾”，内容就是那个群的访客视图；只在这里提示别的群被隐去几条。
+ * 整页换成预览底色，和本人视图区分开。切换群只是查看，不保存。
+ */
 export function PreviewPage() {
   const [me, reloadMe] = useLoad(fetchMyProfile, "preview/me");
   const [groups, reloadGroups] = useLoad(fetchMyGroups, "preview/groups");
@@ -375,19 +396,20 @@ export function PreviewPage() {
   }
   const hiddenText = [...elsewhere.values()].map((row) => `${row.name} 的 ${row.count} 条不显示`).join(" · ");
 
+  const picker =
+    groups.data.groups.length > 1
+      ? {
+          label: "以哪个群的成员看",
+          value: group.id,
+          options: groups.data.groups.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+          onChange: setPicked,
+        }
+      : undefined;
+
   return (
-    <Page title={`以 ${group.name} 成员看`} subtitle="预览">
-      {groups.data.groups.length > 1 ? (
-        <div className="chips">
-          {groups.data.groups.map((candidate) => (
-            <Chip key={candidate.id} selected={candidate.id === group.id} onClick={() => setPicked(candidate.id)}>
-              {candidate.name}
-            </Chip>
-          ))}
-        </div>
-      ) : null}
+    <Page title={`以 ${group.name} 成员看`} subtitle="预览" titlePicker={picker} tone="preview">
       <ProfileHead name={me.data.user.nickname} />
-      <VisitorView groupId={group.id} userId={me.data.user.id} />
+      <VisitorView groupId={group.id} userId={me.data.user.id} pronoun="我" />
       {hiddenText ? <p className="muted">{hiddenText}</p> : null}
     </Page>
   );
