@@ -7,7 +7,7 @@ import {
 } from "@friends-eye/shared";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { invites, reactions, reports } from "../src/db/schema.js";
+import { earlierEntryShares, invites, reactions, reports } from "../src/db/schema.js";
 import {
   buildTestApp,
   createInvite,
@@ -145,6 +145,7 @@ describe("拒收某人和关闭本群投稿：投稿人看到的完全一样", (
     expect((await put(PRIVACY_API_PATHS.groupEntries(food), xiaoman, { entriesOpen: false })).json()).toEqual({
       group: { id: food, name: "深夜食堂" },
       entriesOpen: false,
+      newMembersSeeEarlier: false,
     });
     const closed = await whatAzheSees();
     expect(closed.results[0]).toEqual({
@@ -187,12 +188,12 @@ describe("拒收某人和关闭本群投稿：投稿人看到的完全一样", (
     await put(PRIVACY_API_PATHS.groupEntries(food), xiaoman, { entriesOpen: false });
     await put(PRIVACY_API_PATHS.refusal(xiaolu.userId), xiaoman);
     expect((await get(PRIVACY_API_PATHS.privacy, xiaoman)).json()).toEqual({
-      groups: [{ group: { id: food, name: "深夜食堂" }, entriesOpen: false }],
+      groups: [{ group: { id: food, name: "深夜食堂" }, entriesOpen: false, newMembersSeeEarlier: false }],
       refused: [{ id: xiaolu.userId, nickname: "小鹿" }],
       blocked: [],
     });
     expect((await get(PRIVACY_API_PATHS.privacy, xiaolu)).json()).toEqual({
-      groups: [{ group: { id: food, name: "深夜食堂" }, entriesOpen: true }],
+      groups: [{ group: { id: food, name: "深夜食堂" }, entriesOpen: true, newMembersSeeEarlier: false }],
       refused: [],
       blocked: [],
     });
@@ -354,6 +355,201 @@ describe("退群：该群的访问权立即收回", () => {
     const other = await seedGroup(t, "404 宿舍", "老 K");
     expect((await post(PRIVACY_API_PATHS.leaveGroup(other.groupId), xiaoman)).statusCode).toBe(403);
     expect((await post(PRIVACY_API_PATHS.leaveGroup("no-such-group"), xiaoman)).statusCode).toBe(403);
+  });
+});
+
+describe("新成员能不能看到我入群前的主页条目：按群设置，默认不能（FEY-C-40）", () => {
+  const setting = (who: Member, groupId = food) => get(PRIVACY_API_PATHS.groupEntries(groupId), who);
+  const change = (who: Member, payload: Record<string, unknown>, groupId = food) =>
+    put(PRIVACY_API_PATHS.groupEntries(groupId), who, payload);
+
+  /** 老 K 入群前，小满主页上已经收下的三条：直接写的、从阿哲的消息送来的、从阿哲的照片送来的。 */
+  async function earlyEntries() {
+    const messageId = await textBy(azhe, "她每次都说随便吃");
+    const { photoId } = await photoBy(azhe, "门口的菜单");
+    const story = await delivered(xiaolu, xiaoman, { text: "大雨那天她带了三把伞" });
+    const quote = await delivered(azhe, xiaoman, { source: { kind: "message", id: messageId } });
+    const photo = await delivered(azhe, xiaoman, { source: { kind: "photo", id: photoId } });
+    // 小鹿主页上也有一条入群前的，小鹿没打开。
+    const forLu = await delivered(azhe, xiaolu, { text: "小鹿最会挑店" });
+    return { messageId, photoId, story, quote, photo, forLu };
+  }
+
+  it("默认关：新成员看不到入群前的条目和照片条目的照片，和以前一样", async () => {
+    const early = await earlyEntries();
+    const laok = await join(t, food, azhe.cookie, "老 K");
+    tick(t);
+    const later = await delivered(aqi, xiaoman, { text: "老 K 来了之后写的" });
+
+    expect((await setting(xiaoman)).json()).toEqual({
+      group: { id: food, name: "深夜食堂" },
+      entriesOpen: true,
+      newMembersSeeEarlier: false,
+    });
+    expect(ids(await memberProfile(xiaoman, laok))).toEqual([later]);
+    expect(ids(await memberProfile(xiaoman, xiaolu))).toEqual([later, early.photo, early.quote, early.story]);
+    expect((await photoFile(early.photoId, laok)).statusCode).toBe(403);
+    expect((await report(laok, { kind: "entry", id: early.story })).statusCode).toBe(403);
+  });
+
+  it("打开后这个群的新成员看得到我入群前的条目；群聊里入群前的消息、照片、评论、回应照旧看不到；关掉立即收回", async () => {
+    const early = await earlyEntries();
+    await commentBy(xiaolu, early.photoId, "我也想去");
+    // 老 K 入群前送来、入群后才收下的，也算入群前的条目。
+    const acceptedLater = await send(xiaolu, xiaoman, { text: "老 K 来之前写的，之后才收下" });
+    tick(t);
+    const laok = await join(t, food, azhe.cookie, "老 K");
+    tick(t);
+
+    const opened = await change(xiaoman, { newMembersSeeEarlier: true });
+    expect(opened.statusCode).toBe(200);
+    expect(opened.json()).toEqual({
+      group: { id: food, name: "深夜食堂" },
+      entriesOpen: true,
+      newMembersSeeEarlier: true,
+    });
+    expect(ids(await memberProfile(xiaoman, laok))).toEqual([early.photo, early.quote, early.story]);
+    expect((await acceptIt(acceptedLater.json().id, xiaoman)).statusCode).toBe(200);
+    tick(t);
+    const profile = (await memberProfile(xiaoman, laok)).json();
+    expect(profile.entries.map((e: { id: string }) => e.id)).toEqual([
+      acceptedLater.json().id,
+      early.photo,
+      early.quote,
+      early.story,
+    ]);
+    expect(profile.entries[2]).toMatchObject({ text: "她每次都说随便吃", source: { kind: "message" } });
+    // 照片条目的照片文件读得到，原图和缩略图都是。
+    expect((await photoFile(early.photoId, laok)).statusCode).toBe(200);
+    expect((await photoFile(early.photoId, laok, "thumb")).statusCode).toBe(200);
+    // 条目能举报，群聊里的原消息还是不能。
+    expect((await report(laok, { kind: "entry", id: early.quote })).statusCode).toBe(201);
+    expect((await report(laok, { kind: "message", id: early.messageId })).statusCode).toBe(403);
+
+    // 群聊里入群前的内容不受影响。
+    expect((await timeline(laok)).json().items).toEqual([]);
+    expect((await get(CHAT_API_PATHS.photoFeed, laok)).json().photos).toEqual([]);
+    expect((await discussion(early.photoId, laok)).statusCode).toBe(403);
+    expect((await roster("photo", early.photoId, laok)).statusCode).toBe(403);
+    expect((await react("photo", early.photoId, laok, "🔥")).statusCode).toBe(403);
+    expect((await react("message", early.messageId, laok, "🔥")).statusCode).toBe(403);
+    expect((await post(CHAT_API_PATHS.photoComments(food, early.photoId), laok, { text: "补一句" })).statusCode).toBe(
+      403,
+    );
+    // 别人的主页按别人的设置：小鹿没打开。
+    expect(ids(await memberProfile(xiaolu, laok))).toEqual([]);
+    // 隐藏的照旧谁都看不到。
+    expect((await post(PROFILE_API_PATHS.hideEntry(early.story), xiaoman)).statusCode).toBe(200);
+    expect(ids(await memberProfile(xiaoman, laok))).not.toContain(early.story);
+    // 和本人之间有屏蔽：主页和照片条目的照片一起读不到。
+    expect((await put(PRIVACY_API_PATHS.block(laok.userId), xiaoman)).statusCode).toBe(204);
+    expect((await memberProfile(xiaoman, laok)).statusCode).toBe(403);
+    expect((await photoFile(early.photoId, laok)).statusCode).toBe(403);
+    expect((await del(PRIVACY_API_PATHS.block(laok.userId), xiaoman)).statusCode).toBe(204);
+    expect((await photoFile(early.photoId, laok)).statusCode).toBe(200);
+
+    // 关掉：立即收回，照片文件也读不到了。
+    expect((await change(xiaoman, { newMembersSeeEarlier: false })).json().newMembersSeeEarlier).toBe(false);
+    expect(ids(await memberProfile(xiaoman, laok))).toEqual([]);
+    expect((await photoFile(early.photoId, laok)).statusCode).toBe(403);
+    expect((await report(laok, { kind: "tag", id: early.photo })).statusCode).toBe(403);
+  });
+
+  it("每个群单独设置；只改带上的那一项；退群后这个群的设置删掉，重新入群按默认", async () => {
+    const dorm = await seedGroup(t, "404 宿舍", "小七");
+    const invite = await createInvite(t, dorm.groupId, dorm.owner.cookie);
+    const joined = await t.app.inject({
+      method: "POST",
+      url: "/api/invites/accept",
+      headers: { cookie: xiaoman.cookie },
+      payload: { token: invite.token, code: invite.code },
+    });
+    expect(joined.statusCode).toBe(200);
+    tick(t);
+    const inDorm = await post(PROFILE_API_PATHS.memberProfileEntries(dorm.groupId, xiaoman.userId), dorm.owner, {
+      text: "宿舍里她最早起",
+    });
+    expect(inDorm.statusCode).toBe(201);
+    tick(t);
+    expect((await acceptIt(inDorm.json().id, xiaoman)).statusCode).toBe(200);
+    tick(t);
+    const early = await delivered(xiaolu, xiaoman, { text: "大雨那天她带了三把伞" });
+    const dormNewcomer = await join(t, dorm.groupId, dorm.owner.cookie, "阿七");
+    const foodNewcomer = await join(t, food, azhe.cookie, "老 K");
+    tick(t);
+
+    expect((await change(xiaoman, { newMembersSeeEarlier: true })).statusCode).toBe(200);
+    expect(ids(await memberProfile(xiaoman, foodNewcomer))).toEqual([early]);
+    expect(ids(await get(PROFILE_API_PATHS.memberProfile(dorm.groupId, xiaoman.userId), dormNewcomer))).toEqual([]);
+    // 只改投稿开关，另一项不动；两项可以一起改。
+    expect((await change(xiaoman, { entriesOpen: false })).json()).toMatchObject({
+      entriesOpen: false,
+      newMembersSeeEarlier: true,
+    });
+    expect((await change(xiaoman, { entriesOpen: true, newMembersSeeEarlier: true }, dorm.groupId)).json()).toEqual({
+      group: { id: dorm.groupId, name: "404 宿舍" },
+      entriesOpen: true,
+      newMembersSeeEarlier: true,
+    });
+    expect((await get(PRIVACY_API_PATHS.privacy, xiaoman)).json().groups).toEqual([
+      { group: { id: food, name: "深夜食堂" }, entriesOpen: false, newMembersSeeEarlier: true },
+      { group: { id: dorm.groupId, name: "404 宿舍" }, entriesOpen: true, newMembersSeeEarlier: true },
+    ]);
+    // 别人的设置是别人的。
+    expect((await setting(xiaolu)).json().newMembersSeeEarlier).toBe(false);
+
+    // 退出 404 宿舍：这个群的设置删掉，深夜食堂的不动。
+    expect((await post(PRIVACY_API_PATHS.leaveGroup(dorm.groupId), xiaoman)).statusCode).toBe(204);
+    expect(
+      t.database.db
+        .select({ groupId: earlierEntryShares.groupId })
+        .from(earlierEntryShares)
+        .all()
+        .map((row) => row.groupId),
+    ).toEqual([food]);
+    expect((await setting(xiaoman, dorm.groupId)).statusCode).toBe(403);
+    const again = await createInvite(t, dorm.groupId, dorm.owner.cookie);
+    const back = await t.app.inject({
+      method: "POST",
+      url: "/api/invites/accept",
+      headers: { cookie: xiaoman.cookie },
+      payload: { token: again.token, code: again.code },
+    });
+    expect(back.statusCode).toBe(200);
+    expect((await setting(xiaoman, dorm.groupId)).json()).toEqual({
+      group: { id: dorm.groupId, name: "404 宿舍" },
+      entriesOpen: true,
+      newMembersSeeEarlier: false,
+    });
+  });
+
+  it("不是群成员读写都是 403；不合法的请求是 400，已存的设置不变", async () => {
+    const other = await seedGroup(t, "404 宿舍", "小七");
+    for (const groupId of [other.groupId, "no-such-group"]) {
+      expect((await setting(xiaoman, groupId)).statusCode).toBe(403);
+      expect((await change(xiaoman, { newMembersSeeEarlier: true }, groupId)).statusCode).toBe(403);
+    }
+    expect((await change(other.owner, { newMembersSeeEarlier: false })).statusCode).toBe(403);
+    expect(t.database.db.select().from(earlierEntryShares).all()).toEqual([]);
+    const anonymous = await t.app.inject({ method: "GET", url: PRIVACY_API_PATHS.groupEntries(food) });
+    expect(anonymous.statusCode).toBe(401);
+
+    expect((await change(xiaoman, { newMembersSeeEarlier: true })).statusCode).toBe(200);
+    const invalid: Array<Record<string, unknown> | undefined> = [
+      undefined,
+      {},
+      { newMembersSeeEarlier: "false" },
+      { newMembersSeeEarlier: 0 },
+      { newMembersSeeEarlier: null },
+      { newMembersSeeEarlier: [false] },
+      { entriesOpen: "false" },
+      { unknown: false },
+    ];
+    for (const payload of invalid) {
+      const response = await put(PRIVACY_API_PATHS.groupEntries(food), xiaoman, payload);
+      expect(response.statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    expect((await setting(xiaoman)).json()).toMatchObject({ entriesOpen: true, newMembersSeeEarlier: true });
   });
 });
 
