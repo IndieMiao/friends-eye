@@ -24,6 +24,8 @@
   --color-image-a: #1d2128;
   --color-image-b: #252a33;
   --color-overlay: rgba(15, 17, 21, 0.86);
+  /* 底部面板弹出时压暗后面的页面 */
+  --color-scrim: rgba(0, 0, 0, 0.6);
 
   /* 字体与字号 */
   --font-family:
@@ -70,6 +72,7 @@
   --photo-aspect: 4 / 3;
   --viewfinder-aspect: 3 / 4;
   --photo-max-height: 480px;
+  --sheet-max-height: 80dvh;
   --border-width: 1px;
   --focus-ring-width: 2px;
   --blur-bar: 12px;

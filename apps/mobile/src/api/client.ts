@@ -18,7 +18,7 @@ function isApiError(value: unknown): value is ApiError {
  */
 export async function api<T>(
   path: string,
-  options: { method?: "GET" | "POST" | "DELETE"; body?: unknown } = {},
+  options: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown } = {},
   fetcher: typeof fetch = fetch,
 ): Promise<ApiResult<T>> {
   const method = options.method ?? (options.body === undefined ? "GET" : "POST");
@@ -39,9 +39,9 @@ export async function api<T>(
   } catch {
     body = undefined;
   }
-  if (response.ok && body !== undefined) return { ok: true, data: body as T };
-  // 204 没有返回体（不收、移除、撤回等）。
+  // 204 没有返回体（删除、不收、移除、撤回等）。
   if (response.status === 204) return { ok: true, data: undefined as T };
+  if (response.ok && body !== undefined) return { ok: true, data: body as T };
   if (!response.ok && isApiError(body)) return { ok: false, status: response.status, error: body };
   return { ok: false, status: response.status, error: { error: "network", message: NETWORK_MESSAGE } };
 }

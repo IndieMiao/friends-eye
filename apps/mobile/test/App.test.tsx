@@ -130,15 +130,8 @@ describe("设置里的两份名单", () => {
 });
 
 describe("地址里的内容不存在", () => {
-  // 群聊、群设置、照片讨论、邀请、成员、主页和投稿读的是后端，不存在时的空状态在 chat.test.tsx、invite.test.tsx、profile.test.tsx。
-  it.each([
-    ["/groups/zzz/codes", "本群暗号", "没有这个群"],
-    ["/groups/zzz/codes/new", "新建暗号", "没有这个群"],
-    ["/groups/zzz/codes/c1", "修改暗号", "没有这个群"],
-    ["/groups/g1/codes/zzz", "修改暗号", "没有这个暗号"],
-    ["/groups/g1/photos/zzz/withdraw", "撤回照片", "没有这张照片"],
-    ["/groups/zzz/messages/p1/reactions", "回应", "没有这个群"],
-  ])("%s 只显示空状态", (path, title, empty) => {
+  // 群聊、群设置、照片讨论、邀请、成员、主页、投稿、暗号和回应名单读的是后端，不存在时的空状态在 chat.test.tsx、invite.test.tsx、profile.test.tsx、reactions.test.tsx。
+  it.each([["/groups/g1/photos/zzz/withdraw", "撤回照片", "没有这张照片"]])("%s 只显示空状态", (path, title, empty) => {
     const { container } = openAt(path);
     expect(heading().textContent).toBe(title);
     expect(container.querySelector(".page")?.textContent).toBe(empty);
