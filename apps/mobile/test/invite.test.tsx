@@ -87,7 +87,8 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(screen.getByText("ABCD-EFGH-2345-6789")).toBeTruthy();
     expect(screen.getByText(/恢复码只显示这一次/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
-    expect(leaveIsGuarded()).toBe(true);
+    // 离页确认挂在 effect 里，标题出来时 effect 可能还没执行，等它挂上。
+    await waitFor(() => expect(leaveIsGuarded()).toBe(true));
     expect(button("继续").disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("我已保存恢复码"));
     expect(button("继续").disabled).toBe(false);

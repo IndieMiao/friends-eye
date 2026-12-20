@@ -168,6 +168,7 @@ const page = () => document.querySelector(".page") as HTMLElement;
 
 beforeEach(() => {
   window.scrollTo = vi.fn();
+  window.scrollBy = vi.fn();
   window.localStorage.clear();
   resetOutbox();
   releasePhoto();
