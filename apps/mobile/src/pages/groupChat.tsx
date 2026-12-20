@@ -57,6 +57,7 @@ import { Section } from "../ui/Section.js";
 import { isAtEnd, scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
 import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
 import { excerpt, postTime } from "./chatText.js";
+import { useCommentRow } from "./commentRow.js";
 import { InvitePrompt } from "./contactInvite.js";
 import { contributeSearch } from "./contributeSource.js";
 import { IncomingPulls } from "./friends.js";
@@ -64,10 +65,8 @@ import { MessageActionsProvider, type ReplyRequest } from "./messageRow.js";
 import { UnavailablePage } from "./parts.js";
 import { GroupPhotoWall, WallComposer } from "./photoWall.js";
 import { sentStatusText } from "./profileParts.js";
-import { ReactionBar } from "./reactions.js";
 import { reportPath } from "./reportTarget.js";
 import { mergeItems, useTimeline } from "./timelineData.js";
-import { WithdrawSheet } from "./withdraw.js";
 
 export { CHAT_POLL_MS } from "./timelineData.js";
 
@@ -357,7 +356,7 @@ const VIEW_OPTIONS = (Object.keys(GROUP_VIEWS) as GroupViewId[]).map((value) => 
 }));
 
 /** 底部输入条上方“回复 某人：原话”里原话的样子：照片写 [照片] 加配文。 */
-function replyQuote(request: ReplyRequest): string {
+function replyQuote(request: Exclude<ReplyRequest, { kind: "comment" }>): string {
   if (request.kind === "photo") {
     const { photo } = request;
     return `回复 ${photo.author.nickname}：[照片]${photo.caption ? ` ${excerpt(photo.caption)}` : ""}`;
@@ -392,18 +391,22 @@ export function GroupPage() {
   const [welcome] = useLoad(() => fetchWelcome(groupId), `welcome/${groupId}`);
   const [me] = useLoad(fetchMe, "me");
   const [draft, setDraft] = useDraft<string>(draftKeys.message(groupId), "", isBlank);
-  const [replying, setReplying] = useState<ReplyRequest | null>(null);
+  const [replying, setReplying] = useState<Exclude<ReplyRequest, { kind: "comment" }> | null>(null);
   const [photoReplies, setPhotoReplies] = useState<readonly string[]>([]);
   // 每群记住的模式（只存本机）；新群、没切换过的群是聊天模式。
   const [view, setView] = useState<GroupViewId>(() => readGroupView(groupId).view);
-  // 照片墙里正在给哪张照片写评论：底部弹出评论输入条（FEY-C-10 A5）。
-  const [commenting, setCommenting] = useState<PhotoInfo | null>(null);
+  // 照片墙里正在给哪张照片写评论：底部弹出评论输入条（FEY-C-10 A5）；长按缩略里的评论点“回复”时带上回复对象。
+  const [commenting, setCommenting] = useState<{ photo: PhotoInfo; replyTo: ReplyTarget | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const actions = useMemo(
     () => ({
       reply: (request: ReplyRequest) => {
+        if (request.kind === "comment") {
+          setCommenting({ photo: request.photo, replyTo: request.target });
+          return;
+        }
         if (view === "wall" && request.kind === "photo") {
-          setCommenting(request.photo);
+          setCommenting({ photo: request.photo, replyTo: null });
           return;
         }
         setReplying(request);
@@ -413,7 +416,7 @@ export function GroupPage() {
     [view],
   );
   // 弹出评论输入条后，把那张照片滚到输入条上方看得见的位置。
-  const commentingId = commenting?.id;
+  const commentingId = commenting?.photo.id;
   useEffect(() => {
     if (commentingId) reveal(document.querySelector(`[data-ui="wall-post"][data-photo-id="${commentingId}"]`));
   }, [commentingId]);
@@ -459,10 +462,11 @@ export function GroupPage() {
   } else if (commenting) {
     footer = (
       <WallComposer
-        key={commenting.id}
-        photo={commenting}
+        key={`${commenting.photo.id}:${commenting.replyTo?.commentId ?? ""}`}
+        photo={commenting.photo}
+        replyTo={commenting.replyTo}
         onSend={(text, replyTo) => {
-          queueComment(groupId, commenting.id, text, replyTo);
+          queueComment(groupId, commenting.photo.id, text, replyTo);
           setCommenting(null);
         }}
         onClose={() => setCommenting(null)}
@@ -549,8 +553,7 @@ export function PhotoPage() {
   const { back } = useRouter();
   const [draft, setDraft] = useDraft(draftKeys.comment(groupId, photoId), EMPTY_COMMENT_DRAFT, isEmptyCommentDraft);
   const input = useRef<HTMLInputElement>(null);
-  // 正在确认撤回的那条评论，和刚撤回、服务器那份还没重读的评论（换成占位，回复一起去掉）。
-  const [withdrawing, setWithdrawing] = useState<string | null>(null);
+  // 刚撤回、服务器那份还没重读的评论（换成占位，回复一起去掉）。
   const [withdrawnComments, setWithdrawnComments] = useState<readonly PhotoComment[]>([]);
   // 刚发出的那条：发出、发送中、失败、发出去以后都滚到输入条上方看得见的位置（回复插在中间时滚到那条回复）。
   const [revealId, setRevealId] = useState<string | null>(null);
@@ -635,13 +638,14 @@ export function PhotoPage() {
                 <CommentItem
                   key={line.comment.id}
                   groupId={groupId}
+                  photoId={photoId}
                   comment={line.comment}
                   reply={line.reply}
                   mine={line.comment.author.id === meId}
                   contributeTo={`${pathTo("contribute", { groupId })}${contributeSearch({ kind: "comment", photoId, commentId: line.comment.id })}`}
                   sentNotes={sentNotes(line.comment.id)}
                   targeted={draft.replyTo?.commentId === line.comment.id}
-                  onWithdraw={() => setWithdrawing(line.comment.id)}
+                  onWithdrawn={(comment) => setWithdrawnComments((list) => [...list, comment])}
                   onReply={() =>
                     replyTo({
                       commentId: line.comment.id,
@@ -659,19 +663,6 @@ export function PhotoPage() {
           <p className="muted">没有评论</p>
         )}
       </Section>
-      {withdrawing ? (
-        <WithdrawSheet
-          target={{ kind: "comment", groupId, photoId, id: withdrawing }}
-          onClose={() => setWithdrawing(null)}
-          onDone={(result) => {
-            setWithdrawing(null);
-            if (result.kind === "comment") {
-              const { comment } = result;
-              setWithdrawnComments((list) => [...list, comment]);
-            }
-          }}
-        />
-      ) : null}
     </Page>
   );
 }
@@ -738,18 +729,24 @@ function WithdrawnLine({ id, text }: { id: string; text: string }) {
   );
 }
 
+/**
+ * 讨论里的一条评论或回复：长按气泡出 v2 F1 菜单（useCommentRow），评论下面的回应条和菜单里的表情是同一份回应。
+ * 自己的评论旁另有“写进朋友主页”“撤回”文字按钮，和菜单里的同一项走同一个流程。
+ */
 function CommentItem({
   groupId,
+  photoId,
   comment,
   reply,
   mine,
   contributeTo,
   sentNotes,
   targeted,
-  onWithdraw,
+  onWithdrawn,
   onReply,
 }: {
   groupId: string;
+  photoId: string;
   comment: PhotoComment;
   reply: boolean;
   mine: boolean;
@@ -758,11 +755,12 @@ function CommentItem({
   /** 自己送出过的：送给谁、对方收没收。 */
   sentNotes: readonly string[];
   targeted: boolean;
-  /** 自己的评论可以撤回（交互稿 v2 I3），确认后才提交。 */
-  onWithdraw: () => void;
+  /** 自己的评论可以撤回（交互稿 v2 I3），确认后才提交；成功后给服务器的占位。 */
+  onWithdrawn: (comment: PhotoComment) => void;
   onReply: () => void;
 }) {
   const { navigate } = useRouter();
+  const row = useCommentRow({ groupId, photoId, comment, mine, react: true, onReply, onWithdrawn });
   const name = mine ? `${comment.author.nickname}（我）` : comment.author.nickname;
   if (comment.withdrawn) {
     return (
@@ -777,17 +775,20 @@ function CommentItem({
       data-comment-id={comment.id}
       data-reply={reply || undefined}
       data-targeted={targeted || undefined}
+      {...row.row}
     >
       <Avatar name={comment.author.nickname} size="s" />
       <div className="message__stack">
         <CommentHead name={name} replyTo={comment.replyTo?.author.nickname} time={postTime(comment.createdAt)} />
-        <p className="message__body">{comment.text}</p>
+        <button type="button" className="message__body" aria-haspopup="dialog" {...row.area}>
+          {comment.text}
+        </button>
         <div className="comment__foot">
-          <ReactionBar groupId={groupId} target={{ type: "comment", id: comment.id }} summary={comment.reactions} />
+          {row.strip}
           <TextAction onClick={onReply}>回复</TextAction>
           {mine ? <TextAction onClick={() => navigate(contributeTo)}>写进朋友主页</TextAction> : null}
           {mine ? (
-            <TextAction tone="danger" onClick={onWithdraw}>
+            <TextAction tone="danger" onClick={row.withdraw}>
               撤回
             </TextAction>
           ) : null}
@@ -800,6 +801,7 @@ function CommentItem({
             ))
           : null}
       </div>
+      {row.overlays}
     </div>
   );
 }

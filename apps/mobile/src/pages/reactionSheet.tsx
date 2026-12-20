@@ -53,6 +53,8 @@ interface ReactionSheetProps {
   actions?: readonly (readonly MessageAction[])[];
   /** 发送中、没发出去的消息还不能回应：只有操作项，没有表情行。 */
   canReact?: boolean;
+  /** 这条能双击快速回应：表情行下面写“双击消息可以快速回应”和“更改”。评论不响应双击，没有这一行。 */
+  doubleTap?: boolean;
   /** 被长按的那条：面板打开时把它推到面板上方，看得见。 */
   anchor?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
@@ -63,7 +65,15 @@ interface ReactionSheetProps {
  * 操作面板里点“全部表情”直接换成全部表情面板，点“更改”进选双击表情，选完回到操作面板。
  * 点面板外面、下滑、按返回都全部关上，什么都不提交。
  */
-export function ReactionSheet({ scope, start, actions = [], canReact = true, anchor, onClose }: ReactionSheetProps) {
+export function ReactionSheet({
+  scope,
+  start,
+  actions = [],
+  canReact = true,
+  doubleTap = true,
+  anchor,
+  onClose,
+}: ReactionSheetProps) {
   const { groupId, target } = scope;
   const group = useGroupReactions(groupId);
   const [view, setView] = useState<View>(start);
@@ -193,21 +203,23 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
                   pressFor={pressFor}
                   more={{ emoji: "🙂＋", caption: "全部表情", onClick: () => setView("emoji") }}
                 />
-                <p className="quick-hint">
-                  {group.quickFailure ? (
-                    <RetryState
-                      text={`没改成 ${group.quickFailure.previous}`}
-                      onRetry={() => {
-                        if (group.quickFailure) void setQuickReaction(groupId, group.quickFailure.emoji);
-                      }}
-                    />
-                  ) : (
-                    <>
-                      双击消息可以快速回应 <span className="quick-hint__emoji">{quick}</span>
-                      <TextAction onClick={() => setView("pick")}>更改</TextAction>
-                    </>
-                  )}
-                </p>
+                {doubleTap ? (
+                  <p className="quick-hint">
+                    {group.quickFailure ? (
+                      <RetryState
+                        text={`没改成 ${group.quickFailure.previous}`}
+                        onRetry={() => {
+                          if (group.quickFailure) void setQuickReaction(groupId, group.quickFailure.emoji);
+                        }}
+                      />
+                    ) : (
+                      <>
+                        双击消息可以快速回应 <span className="quick-hint__emoji">{quick}</span>
+                        <TextAction onClick={() => setView("pick")}>更改</TextAction>
+                      </>
+                    )}
+                  </p>
+                ) : null}
               </>
             ) : null}
             {actions

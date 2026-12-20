@@ -203,11 +203,15 @@ export function useBackClose(onClose: () => void): void {
 
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & { to: string };
 
-/** 应用内链接：普通点击走前端路由，带修饰键时交给浏览器（新标签页等）。 */
+/**
+ * 应用内链接：普通点击走前端路由，带修饰键时交给浏览器（新标签页等）。
+ * 链接里的内容弹出的底部面板挂在 body 上，React 仍把面板里的点击冒泡到链接：不在链接里面的点击不跳转。
+ */
 export function Link({ to, onClick, ...rest }: LinkProps) {
   const { navigate } = useRouter();
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
+    if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
