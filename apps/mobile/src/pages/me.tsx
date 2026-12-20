@@ -11,7 +11,7 @@ import {
   privacyFailureText,
   requestPhotoRemoval,
   setBlocked,
-  setGroupEntriesOpen,
+  setGroupSetting,
   setRefused,
 } from "../api/privacy.js";
 import {
@@ -33,7 +33,7 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { setInboxCount } from "../state/inboxCount.js";
-import { Avatar, Badge, Button, Chip, Empty, ErrorText, FailableAction, useToast } from "../ui/atoms.js";
+import { Avatar, Badge, Button, Chip, Empty, ErrorText, FailableAction, Segmented, useToast } from "../ui/atoms.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
@@ -42,7 +42,15 @@ import { PhotoPost } from "./chatParts.js";
 import { excerpt, shortDate } from "./chatText.js";
 import { MessageActionsProvider } from "./messageRow.js";
 import { UnavailablePage } from "./parts.js";
-import { EntryCard, ProfileHead, ProfileSections, ScopeLine, sentStatusText, VisitorView } from "./profileParts.js";
+import {
+  EntryCard,
+  ProfileHead,
+  ProfileSections,
+  ScopeLine,
+  sentStatusText,
+  UnavailableBody,
+  VisitorView,
+} from "./profileParts.js";
 import { REPORT_KIND_LABELS, REPORT_REASON_LABELS, reportPath } from "./reportTarget.js";
 
 const entryPath = (entry: ProfileEntry) => pathTo("entry", { entryId: entry.id });
@@ -258,7 +266,7 @@ function InboxMoreSheet({
     if (busy) return;
     setBusy(true);
     setError(null);
-    const result = await setGroupEntriesOpen(entry.group.id, !open);
+    const result = await setGroupSetting(entry.group.id, { entriesOpen: !open });
     setBusy(false);
     if (!result.ok) {
       setError(privacyFailureText(result, "保存"));
@@ -524,14 +532,23 @@ export function PostsPage() {
   );
 }
 
+type PreviewViewer = "member" | "newcomer";
+
+const PREVIEW_VIEWERS: { value: PreviewViewer; label: string }[] = [
+  { value: "member", label: "现在的成员" },
+  { value: "newcomer", label: "新成员" },
+];
+
 /**
  * H2 可见范围预览：标题即下拉“以 某群 成员看 ▾”，内容就是那个群的访客视图；只在这里提示别的群被隐去几条。
- * 整页换成预览底色，和本人视图区分开。切换群只是查看，不保存。
+ * 标题下面切换以现在的成员还是刚进群的新成员看：新成员看不看得到入群前的条目，按我在这个群的设置（FEY-C-41）。
+ * 整页换成预览底色，和本人视图区分开。切换群和视角只是查看，不保存。
  */
 export function PreviewPage() {
   const [me, reloadMe] = useLoad(fetchMyProfile, "preview/me");
   const [groups, reloadGroups] = useLoad(fetchMyGroups, "preview/groups");
   const [picked, setPicked] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<PreviewViewer>("member");
   const early =
     loadingOr("可见范围预览", me, reloadMe, "没有读到") ?? loadingOr("可见范围预览", groups, reloadGroups, "没有读到");
   if (early || me.state !== "ok" || groups.state !== "ok") return early;
@@ -557,14 +574,33 @@ export function PreviewPage() {
           onChange: setPicked,
         }
       : undefined;
+  const userId = me.data.user.id;
 
   return (
-    <Page title={`以 ${group.name} 成员看`} subtitle="预览" titlePicker={picker} tone="preview">
+    <Page
+      title={`以 ${group.name} ${viewer === "newcomer" ? "新成员" : "成员"}看`}
+      subtitle="预览"
+      titlePicker={picker}
+      toolbar={<Segmented label="以哪种成员看" options={PREVIEW_VIEWERS} value={viewer} onChange={setViewer} />}
+      tone="preview"
+    >
       <ProfileHead name={me.data.user.nickname} />
-      <VisitorView groupId={group.id} userId={me.data.user.id} pronoun="我" />
-      {hiddenText ? <p className="muted">{hiddenText}</p> : null}
+      {viewer === "newcomer" ? (
+        <NewcomerPreview key={group.id} groupId={group.id} userId={userId} note={hiddenText} />
+      ) : (
+        <VisitorView groupId={group.id} userId={userId} pronoun="我" note={hiddenText} />
+      )}
     </Page>
   );
+}
+
+/** 以刚进群的新成员看：我在这个群放开了入群前的条目就和现在的成员一样，没放开就一条也看不到。设置以服务器为准，每次切过来重读。 */
+function NewcomerPreview({ groupId, userId, note }: { groupId: string; userId: string; note: string }) {
+  const [privacy, reload] = useLoad(fetchPrivacy, `preview/privacy/${groupId}`);
+  if (privacy.state === "loading") return null;
+  if (privacy.state === "error") return <UnavailableBody failure={privacy.failure} retry={reload} />;
+  const shared = privacy.data.groups.find((setting) => setting.group.id === groupId)?.newMembersSeeEarlier ?? false;
+  return <VisitorView groupId={groupId} userId={userId} pronoun="我" earlierHidden={!shared} note={note} />;
 }
 
 /** 设置 › 我送出的：作者自己看投稿状态，可以随时撤回（已收下的也从主页下架）。以服务器为准。 */

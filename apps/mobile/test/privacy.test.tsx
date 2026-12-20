@@ -179,8 +179,8 @@ describe("I1 设置和各群的“送到我主页”开关", () => {
     expect(screen.getByRole("link", { name: /已屏蔽的人/ }).textContent).toBe("已屏蔽的人0");
     expect(screen.queryAllByRole("switch")).toEqual([]);
     expect(container.textContent).not.toContain("投稿");
-    // 没有接口支撑的“新成员能看到入群前的条目”不放假开关。
-    expect(screen.queryByText("新成员能看到入群前的条目")).toBeNull();
+    // “新成员能看到我入群前的主页条目”也按群设，在群设置里（FEY-C-41）。
+    expect(screen.queryByText(/新成员能看到/)).toBeNull();
   });
 
   it("群设置里的开关点了就保存；失败回到原来的状态，原因写在那一行，再点就是重试", async () => {
@@ -188,7 +188,10 @@ describe("I1 设置和各群的“送到我主页”开关", () => {
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
       "GET /api/privacy": { body: PRIVACY },
-      "PUT /api/privacy/groups/g1": ["network", { body: { group: FOOD, entriesOpen: false } }],
+      "PUT /api/privacy/groups/g1": [
+        "network",
+        { body: { group: FOOD, entriesOpen: false, newMembersSeeEarlier: false } },
+      ],
     });
     const { container } = openAt("/groups/g1/settings");
     const food = await screen.findByRole("switch", { name: /让本群朋友把话送到我主页/ });
@@ -210,16 +213,73 @@ describe("I1 设置和各群的“送到我主页”开关", () => {
     ]);
   });
 
-  it("群设置读不到隐私设置时，开关那一行原位提示，可以重试", async () => {
+  it("群设置里“新成员能看到我入群前的主页条目”默认关，紧挨着送到我主页；点了就保存，失败回到原来的状态，再点就是重试", async () => {
+    const server = fakeServer({
+      "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
+      "GET /api/privacy": { body: PRIVACY },
+      "PUT /api/privacy/groups/g1": [
+        "network",
+        { body: { group: FOOD, entriesOpen: true, newMembersSeeEarlier: true } },
+        { body: { group: FOOD, entriesOpen: true, newMembersSeeEarlier: false } },
+      ],
+    });
+    const { container } = openAt("/groups/g1/settings");
+    const earlier = await screen.findByRole("switch", { name: /新成员能看到我入群前的主页条目/ });
+    expect(earlier.getAttribute("aria-checked")).toBe("false");
+    // 和“让本群朋友把话送到我主页”在同一组，排在它下面。
+    expect(
+      within(earlier.closest("ul") as HTMLElement)
+        .getAllByRole("switch")
+        .map((row) => row.textContent),
+    ).toEqual(["让本群朋友把话送到我主页", "新成员能看到我入群前的主页条目"]);
+    expect(container.textContent).not.toContain("投稿");
+
+    fireEvent.click(earlier);
+    expect(earlier.getAttribute("aria-checked")).toBe("true");
+    expect((await within(earlier).findByRole("alert")).textContent).toBe("没保存，网络连不上");
+    expect(earlier.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(earlier);
+    await waitFor(() => expect(within(earlier).queryByRole("alert")).toBeNull());
+    expect(earlier.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(earlier);
+    await waitFor(() => expect(earlier.getAttribute("aria-checked")).toBe("false"));
+    // 只带这一项，送到我主页不动。
+    expect(server.calls.filter((call) => call.key.startsWith("PUT")).map((call) => call.body)).toEqual([
+      { newMembersSeeEarlier: true },
+      { newMembersSeeEarlier: true },
+      { newMembersSeeEarlier: false },
+    ]);
+    expect(screen.getByRole("switch", { name: "让本群朋友把话送到我主页" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("打开过的群，进群设置就是打开的（以服务器为准）", async () => {
+    fakeServer({
+      "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
+      "GET /api/privacy": {
+        body: { ...PRIVACY, groups: [{ group: FOOD, entriesOpen: true, newMembersSeeEarlier: true }] },
+      },
+    });
+    openAt("/groups/g1/settings");
+    const earlier = await screen.findByRole("switch", { name: "新成员能看到我入群前的主页条目" });
+    expect(earlier.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("群设置读不到隐私设置时，两个开关的行原位提示，可以重试", async () => {
     fakeServer({
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
       "GET /api/privacy": ["network", { body: PRIVACY }],
     });
     openAt("/groups/g1/settings");
-    expect(await screen.findByText("网络连不上")).toBeTruthy();
-    fireEvent.click(button("重试"));
+    await waitFor(() => expect(screen.getAllByText("网络连不上")).toHaveLength(2));
+    expect(screen.getByText("让本群朋友把话送到我主页")).toBeTruthy();
+    expect(screen.getByText("新成员能看到我入群前的主页条目")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "重试" })[1] as HTMLElement);
     expect(await screen.findByRole("switch", { name: /让本群朋友把话送到我主页/ })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: /新成员能看到我入群前的主页条目/ })).toBeTruthy();
   });
 
   it("不让 TA 送到我主页：恢复点了就生效，失败原位提示；恢复完是空状态", async () => {
@@ -629,7 +689,7 @@ describe("G3、G4 本人确认和移除", () => {
       "GET /api/privacy": { body: PRIVACY },
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/groups": { body: { groups: [FOOD, DORM] } },
-      "PUT /api/privacy/groups/g1": { body: { group: FOOD, entriesOpen: false } },
+      "PUT /api/privacy/groups/g1": { body: { group: FOOD, entriesOpen: false, newMembersSeeEarlier: false } },
       "PUT /api/privacy/refusals/u2": ["network", NO_CONTENT],
     });
     window.history.replaceState({ idx: 0 }, "", "/me/inbox");
@@ -771,13 +831,69 @@ describe("H3 同群访客视图", () => {
   });
 });
 
+describe("H2 以新成员看", () => {
+  const PREVIEW_ROUTES = {
+    "GET /api/me/profile": {
+      body: {
+        user: XIAOMAN,
+        pendingCount: 0,
+        entries: [{ ...QUOTE, hidden: false }, LENS, { ...QUOTE, id: "e3", group: DORM, hidden: false }],
+      },
+    },
+    "GET /api/groups": { body: { groups: [FOOD, DORM] } },
+    "GET /api/groups/g1/members/u1/profile": { body: { user: XIAOMAN, group: FOOD, entries: [QUOTE, LENS] } },
+  };
+  const viewer = (name: string) =>
+    within(screen.getByRole("group", { name: "以哪种成员看" })).getByRole("button", { name });
+
+  it("没打开时新成员一条也看不到，只数出入群前几条；打开后和现在的成员看到的一样", async () => {
+    const server = fakeServer({
+      ...PREVIEW_ROUTES,
+      "GET /api/privacy": [
+        { body: PRIVACY },
+        { body: { ...PRIVACY, groups: [{ group: FOOD, entriesOpen: true, newMembersSeeEarlier: true }] } },
+      ],
+    });
+    openAt("/me/preview");
+    await screen.findByText(`“${QUOTE.text}”`);
+    expect(heading().textContent).toBe("以 深夜食堂 成员看");
+    expect(viewer("现在的成员").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("404 宿舍 的 1 条不显示")).toBeTruthy();
+
+    fireEvent.click(viewer("新成员"));
+    await waitFor(() => expect(heading().textContent).toBe("以 深夜食堂 新成员看"));
+    expect(await screen.findByText("主页上没有内容")).toBeTruthy();
+    expect(screen.queryByText(`“${QUOTE.text}”`)).toBeNull();
+    expect(screen.getByText("入群前的 2 条不显示 · 404 宿舍 的 1 条不显示")).toBeTruthy();
+
+    // 去群设置打开以后回来：每次切过来重读设置，新成员也看得到了。
+    fireEvent.click(viewer("现在的成员"));
+    await screen.findByText(`“${QUOTE.text}”`);
+    fireEvent.click(viewer("新成员"));
+    expect(await screen.findByText(`“${QUOTE.text}”`)).toBeTruthy();
+    expect(screen.queryByText("主页上没有内容")).toBeNull();
+    expect(screen.getByText("404 宿舍 的 1 条不显示")).toBeTruthy();
+    expect(server.calls.filter((call) => call.key === "GET /api/privacy")).toHaveLength(2);
+  });
+
+  it("读不到设置时新成员视角原位提示，可以重试", async () => {
+    fakeServer({ ...PREVIEW_ROUTES, "GET /api/privacy": ["network", { body: PRIVACY }] });
+    openAt("/me/preview");
+    await screen.findByText(`“${QUOTE.text}”`);
+    fireEvent.click(viewer("新成员"));
+    expect(await screen.findByText("网络连不上")).toBeTruthy();
+    fireEvent.click(button("重试"));
+    expect(await screen.findByText("入群前的 2 条不显示 · 404 宿舍 的 1 条不显示")).toBeTruthy();
+  });
+});
+
 describe("I4 群设置", () => {
   it("“让本群朋友把话送到我主页”点了就保存；举报这个群；退群要确认，写明主页上几条一起下架，成功回到群聊列表", async () => {
     const server = fakeServer({
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
       "GET /api/privacy": { body: PRIVACY },
-      "PUT /api/privacy/groups/g1": { body: { group: FOOD, entriesOpen: false } },
+      "PUT /api/privacy/groups/g1": { body: { group: FOOD, entriesOpen: false, newMembersSeeEarlier: false } },
       "GET /api/me/profile": { body: { user: XIAOMAN, pendingCount: 0, entries: [{ ...QUOTE, hidden: false }, LENS] } },
       "POST /api/groups/g1/leave": ["network", NO_CONTENT],
       "GET /api/groups": { body: { groups: [DORM] } },

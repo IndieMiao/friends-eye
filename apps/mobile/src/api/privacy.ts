@@ -7,6 +7,7 @@ import {
   type PhotoRemovalResponse,
   PRIVACY_API_PATHS,
   type PrivacySettingsResponse,
+  type SetGroupEntriesRequest,
   type TimelineItem,
 } from "@friends-eye/shared";
 import { type ApiFailure, type ApiResult, api } from "./client.js";
@@ -17,8 +18,12 @@ import { type ApiFailure, type ApiResult, api } from "./client.js";
 
 export const fetchPrivacy = (): Promise<ApiResult<PrivacySettingsResponse>> => api(PRIVACY_API_PATHS.privacy);
 
-export const setGroupEntriesOpen = (groupId: string, entriesOpen: boolean): Promise<ApiResult<GroupEntrySetting>> =>
-  api(PRIVACY_API_PATHS.groupEntries(groupId), { method: "PUT", body: { entriesOpen } });
+/** 改我在某个群的设置，只带要改的那一项；返回改完的设置。 */
+export const setGroupSetting = (
+  groupId: string,
+  change: SetGroupEntriesRequest,
+): Promise<ApiResult<GroupEntrySetting>> =>
+  api(PRIVACY_API_PATHS.groupEntries(groupId), { method: "PUT", body: change });
 
 /** 以后都不收这个人的投稿（refuse=true）或恢复。 */
 export const setRefused = (userId: string, refuse: boolean): Promise<ApiResult<unknown>> =>

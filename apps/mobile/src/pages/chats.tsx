@@ -38,15 +38,21 @@ import {
   parseContributeSource,
 } from "./contributeSource.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
-import { EntriesSwitchRow } from "./privacyParts.js";
+import { type GroupSwitchField, GroupSwitchRow } from "./privacyParts.js";
 import { ProfileHead, VisitorView } from "./profileParts.js";
 import { reportPath } from "./reportTarget.js";
 
 const NO_GROUP = "没有这个群";
 const NO_MEMBER = "没有这个成员";
 
+/** 群设置里按群设的开关，点了就保存（所有者 FEY-C-24#63：按群设，不在“设置”页逐个列群）。 */
+const GROUP_SWITCHES: readonly { field: GroupSwitchField; title: string }[] = [
+  { field: "entriesOpen", title: "让本群朋友把话送到我主页" },
+  { field: "newMembersSeeEarlier", title: "新成员能看到我入群前的主页条目" },
+];
+
 /**
- * I4 群设置：暗号、成员、拉好友进群、邀请朋友、本群投稿开关（点了就保存）、举报这个群、退群（确认后提交）。
+ * I4 群设置：暗号、成员、拉好友进群、邀请朋友、本群的两个开关（点了就保存）、举报这个群、退群（确认后提交）。
  * “拉好友进群”给已注册的人，“邀请朋友”给没注册的人，两行挨着放（FEY-C-30 L1）。
  */
 export function GroupSettingsPage() {
@@ -73,20 +79,26 @@ export function GroupSettingsPage() {
       </List>
       {setting ? (
         <List>
-          <EntriesSwitchRow
-            key={`${groupId}:${setting.entriesOpen}`}
-            groupId={groupId}
-            title="让本群朋友把话送到我主页"
-            open={setting.entriesOpen}
-          />
+          {GROUP_SWITCHES.map(({ field, title }) => (
+            <GroupSwitchRow
+              key={`${groupId}:${field}:${setting[field]}`}
+              groupId={groupId}
+              field={field}
+              title={title}
+              value={setting[field]}
+            />
+          ))}
         </List>
       ) : privacy.state === "error" ? (
         <List>
-          <Row
-            title="让本群朋友把话送到我主页"
-            detail={<ErrorText>{privacy.failure.error.error === "network" ? "网络连不上" : "没有读到"}</ErrorText>}
-            trailing={<RowAction onClick={reloadPrivacy}>重试</RowAction>}
-          />
+          {GROUP_SWITCHES.map(({ field, title }) => (
+            <Row
+              key={field}
+              title={title}
+              detail={<ErrorText>{privacy.failure.error.error === "network" ? "网络连不上" : "没有读到"}</ErrorText>}
+              trailing={<RowAction onClick={reloadPrivacy}>重试</RowAction>}
+            />
+          ))}
         </List>
       ) : null}
       <List>
