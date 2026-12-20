@@ -70,6 +70,10 @@ export const invites = sqliteTable(
     revokedAt: timestamp("revoked_at"),
     /** 邀请人写的一句印象；被邀请人接受之后才看得到。 */
     impression: text("impression"),
+    /** link 单独生成的；contacts 从通讯录挑人时一次生成的（FEY-C-31）。邀请上显示的名字只存在邀请人手机上，这里不存。 */
+    source: text("source", { enum: ["link", "contacts"] })
+      .notNull()
+      .default("link"),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [
@@ -89,6 +93,8 @@ export const memberships = sqliteTable(
       .references(() => users.id),
     /** 凭哪张邀请进的群；建群人为空。 */
     inviteId: text("invite_id").references(() => invites.id),
+    /** 被哪次拉人进群拉进来的（FEY-C-31）；其它方式入群为空。 */
+    pullId: text("pull_id").references((): AnySQLiteColumn => groupPulls.id),
     joinedAt: timestamp("joined_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index("memberships_user_idx").on(t.userId)],
@@ -108,6 +114,41 @@ export const sessions = sqliteTable(
     revokedAt: timestamp("revoked_at"),
   },
   (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+/**
+ * 拉人进群（FEY-C-31）：群成员从好友里挑人，对方同意才入群。
+ * - 状态：pending 等回复 → accepted 同意 / declined 拒绝；拉人的人退群时没回复的记 revoked。
+ * - delivered=false：发起时这个人 30 天内拒绝过这个群的邀请，或两人之间有屏蔽，这次不送到他那里。
+ *   拉人的人那边和送到了一样，有效期内显示“已邀请”，看不出被拒绝。
+ * - 被拉的人只看得到送到了、还在有效期、两人之间没有屏蔽、拉人的人还在群里的那些。
+ */
+export const groupPulls = sqliteTable(
+  "group_pulls",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    inviterId: text("inviter_id")
+      .notNull()
+      .references(() => users.id),
+    inviteeId: text("invitee_id")
+      .notNull()
+      .references(() => users.id),
+    status: text("status", { enum: ["pending", "accepted", "declined", "revoked"] }).notNull(),
+    delivered: integer("delivered", { mode: "boolean" }).notNull(),
+    createdAt: timestamp("created_at").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    /** 被拉的人同意或拒绝、拉人的人退群撤销的时间。 */
+    respondedAt: timestamp("responded_at"),
+  },
+  (t) => [
+    index("group_pulls_group_invitee_idx").on(t.groupId, t.inviteeId),
+    index("group_pulls_invitee_status_idx").on(t.inviteeId, t.status),
+    check("group_pulls_not_self", sql`${t.inviterId} <> ${t.inviteeId}`),
+    check("group_pulls_status", sql`${t.status} in ('pending', 'accepted', 'declined', 'revoked')`),
+  ],
 );
 
 /** 旧设备生成、新设备输入的一次性设备转移码。 */

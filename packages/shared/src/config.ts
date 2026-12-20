@@ -23,6 +23,24 @@ export const ACCOUNT_DEFAULTS = {
   transferCodeTtlMinutes: 10,
 } as const;
 
+/** 通讯录邀请、好友列表与拉人进群的可调默认值（FEY-C-30 设计说明“我定的默认值”）。后端可用环境变量覆盖。 */
+export const FRIEND_DEFAULTS = {
+  /** 通讯录邀请一次最多生成几份。 */
+  contactInviteBatchLimit: 10,
+  /** 通讯录邀请每份可用次数，沿用单份邀请的 1 次。 */
+  contactInviteMaxUses: 1,
+  /** 通讯录邀请每份有效天数，沿用单份邀请的 3 天。 */
+  contactInviteTtlDays: 3,
+  /** 拉人进群的邀请有效天数。 */
+  pullInviteTtlDays: 7,
+  /** 被拒绝后，同一个群多少天内不再把邀请送给这个人。 */
+  pullDeclineCooldownDays: 30,
+  /** 谁能拉人进群：群成员都可以。 */
+  pullInviters: "member",
+  /** 好友列表大组默认显示前几人（界面用）。 */
+  friendGroupPreviewSize: 3,
+} as const;
+
 /** 昵称、群名、印象的长度上限（按字符计）。 */
 export const NICKNAME_MAX_LENGTH = 20;
 export const GROUP_NAME_MAX_LENGTH = 20;

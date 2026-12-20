@@ -1,4 +1,5 @@
 import {
+  type CreateContactInvitesResponse,
   type CreateInviteRequest,
   type CreateInviteResponse,
   IMPRESSION_MAX_LENGTH,
@@ -51,6 +52,7 @@ function toSummary(invite: InviteRow, now: Date): InviteSummary {
     createdAt: invite.createdAt.toISOString(),
     revokedAt: invite.revokedAt ? invite.revokedAt.toISOString() : null,
     impression: invite.impression,
+    source: invite.source,
   };
 }
 
@@ -60,7 +62,38 @@ function pickLimit(value: number | undefined, fallback: number, limit: number, l
   return value;
 }
 
-/** 群成员生成邀请：链接令牌和内测码只在这里返回一次，库里只存哈希。 */
+interface NewInvite {
+  maxUses: number;
+  ttlDays: number;
+  impression: string | null;
+  source: InviteRow["source"];
+}
+
+/** 写入一张邀请：链接令牌和内测码只在这里返回一次，库里只存哈希。 */
+function insertInvite(q: Q, groupId: string, inviterId: string, invite: NewInvite, now: Date): CreateInviteResponse {
+  const token = newInviteToken();
+  const code = newInviteCode();
+  const row: InviteRow = {
+    id: randomId(),
+    groupId,
+    inviterId,
+    tokenHash: hashToken(token),
+    codeHash: hashInviteCode(token, code),
+    maxUses: invite.maxUses,
+    usedCount: 0,
+    failedAttempts: 0,
+    lockedAt: null,
+    expiresAt: new Date(now.getTime() + invite.ttlDays * DAY_MS),
+    revokedAt: null,
+    impression: invite.impression,
+    source: invite.source,
+    createdAt: now,
+  };
+  q.insert(invites).values(row).run();
+  return { invite: toSummary(row, now), token, linkPath: `${INVITE_LINK_PREFIX}${token}`, code };
+}
+
+/** 群成员生成一份邀请。 */
 export function createInvite(
   db: Db,
   groupId: string,
@@ -76,25 +109,36 @@ export function createInvite(
     request.impression === undefined || request.impression.trim() === ""
       ? null
       : cleanText(request.impression, "印象", IMPRESSION_MAX_LENGTH);
-  const token = newInviteToken();
-  const code = newInviteCode();
-  const row: InviteRow = {
-    id: randomId(),
-    groupId,
-    inviterId,
-    tokenHash: hashToken(token),
-    codeHash: hashInviteCode(token, code),
-    maxUses,
-    usedCount: 0,
-    failedAttempts: 0,
-    lockedAt: null,
-    expiresAt: new Date(now.getTime() + ttlDays * DAY_MS),
-    revokedAt: null,
-    impression,
-    createdAt: now,
+  return insertInvite(db, groupId, inviterId, { maxUses, ttlDays, impression, source: "link" }, now);
+}
+
+/**
+ * 通讯录邀请（FEY-C-31）：从通讯录挑了几个人，就一次生成几份，每人一份。
+ * 只收份数，不收名字和号码；不带首条印象。几份在同一个事务里写，一起成功或一起失败。
+ */
+export function createContactInvites(
+  db: Db,
+  groupId: string,
+  inviterId: string,
+  count: number,
+  settings: AccountSettings,
+  now: Date,
+): CreateContactInvitesResponse {
+  const limit = settings.contactInviteBatchLimit;
+  if (!Number.isInteger(count) || count < 1 || count > limit) throw invalidInput(`一次最多邀请 ${limit} 人`);
+  const invite: NewInvite = {
+    maxUses: settings.contactInviteMaxUses,
+    ttlDays: settings.contactInviteTtlDays,
+    impression: null,
+    source: "contacts",
   };
-  db.insert(invites).values(row).run();
-  return { invite: toSummary(row, now), token, linkPath: `${INVITE_LINK_PREFIX}${token}`, code };
+  return db.transaction(
+    (tx) => {
+      requireMember(tx, groupId, inviterId);
+      return { invites: Array.from({ length: count }, () => insertInvite(tx, groupId, inviterId, invite, now)) };
+    },
+    { behavior: "immediate" },
+  );
 }
 
 /** “我发出的”：只列当前用户在这个群发出的邀请。 */
