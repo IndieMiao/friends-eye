@@ -1,6 +1,7 @@
 /** 群聊时间线、照片、照片评论接口的路径、请求和返回体，前后端共用。 */
 
-import type { GroupSummary } from "./account.js";
+import type { AuthorRef, GroupSummary } from "./account.js";
+import type { ReactionSummary } from "./reactions.js";
 
 export const CHAT_API_PATHS = {
   /** GET 读群时间线（文字和照片混排），POST 发文字消息。 */
@@ -32,11 +33,6 @@ export const PHOTO_UPLOAD_FIELDS = {
 export type PhotoVariant = "full" | "thumb";
 export const PHOTO_VARIANTS: readonly PhotoVariant[] = ["full", "thumb"];
 
-export interface AuthorRef {
-  id: string;
-  nickname: string;
-}
-
 export interface PhotoSize {
   width: number;
   height: number;
@@ -52,6 +48,8 @@ export interface PhotoInfo {
   thumb: PhotoSize;
   /** 评论和回复的总数；时间线上的照片卡只显示这个数。 */
   commentCount: number;
+  /** 挂在照片上的回应；给评论、回复点的表情不算在这里。 */
+  reactions: ReactionSummary;
 }
 
 export interface TextTimelineItem {
@@ -62,6 +60,7 @@ export interface TextTimelineItem {
   author: AuthorRef;
   text: string;
   createdAt: string;
+  reactions: ReactionSummary;
 }
 
 export interface PhotoTimelineItem {
@@ -99,6 +98,8 @@ export interface TimelineResponse {
 export interface SendMessageRequest {
   text: string;
   clientId?: string;
+  /** 提到的群成员编号，他们各收到一条提及通知；不在群里的会被忽略。 */
+  mentions?: string[];
 }
 
 export interface PhotoFeedItem extends PhotoInfo {
@@ -127,6 +128,8 @@ export interface PhotoComment {
   parentId: string | null;
   /** 回复时写明在回谁：被回复的评论和它的作者。 */
   replyTo: { commentId: string; author: AuthorRef } | null;
+  /** 挂在这条评论或回复上的回应，各自单独计数。 */
+  reactions: ReactionSummary;
 }
 
 /**
@@ -148,4 +151,6 @@ export interface CreateCommentRequest {
   /** 要回复的评论编号；不带就是直接评论照片。 */
   replyTo?: string;
   clientId?: string;
+  /** 提到的群成员编号，同 SendMessageRequest.mentions。 */
+  mentions?: string[];
 }

@@ -8,6 +8,7 @@ import {
   DEFAULT_PHOTO_DIR,
   DEFAULT_PHOTO_SETTINGS,
   DEFAULT_PORT,
+  DEFAULT_REACTION_SETTINGS,
   readConfig,
 } from "../src/config.js";
 import { openDatabase } from "../src/db/index.js";
@@ -49,6 +50,7 @@ describe("readConfig", () => {
       photoDir: DEFAULT_PHOTO_DIR,
       account: DEFAULT_ACCOUNT_SETTINGS,
       photos: DEFAULT_PHOTO_SETTINGS,
+      reactions: DEFAULT_REACTION_SETTINGS,
     });
   });
 
@@ -60,6 +62,7 @@ describe("readConfig", () => {
       photoDir: DEFAULT_PHOTO_DIR,
       account: DEFAULT_ACCOUNT_SETTINGS,
       photos: DEFAULT_PHOTO_SETTINGS,
+      reactions: DEFAULT_REACTION_SETTINGS,
     });
   });
 
@@ -68,6 +71,22 @@ describe("readConfig", () => {
     expect(config.photoDir).toBe("/srv/fey/photos");
     expect(config.photos).toEqual({ ...DEFAULT_PHOTO_SETTINGS, maxBytes: 1048576 });
     expect(() => readConfig({ FEY_PHOTO_MAX_BYTES: "0" })).toThrow(/FEY_PHOTO_MAX_BYTES/);
+  });
+
+  it("表情回应和暗号的默认值可用环境变量覆盖", () => {
+    expect(DEFAULT_REACTION_SETTINGS).toEqual({
+      codewordLimit: 6,
+      codewordEditors: "member",
+      reactionsPerUserPerTarget: 20,
+    });
+    const { reactions } = readConfig({
+      FEY_CODEWORD_LIMIT: "3",
+      FEY_CODEWORD_EDITORS: "creator",
+      FEY_REACTIONS_PER_USER_PER_TARGET: "5",
+    });
+    expect(reactions).toEqual({ codewordLimit: 3, codewordEditors: "creator", reactionsPerUserPerTarget: 5 });
+    expect(() => readConfig({ FEY_CODEWORD_LIMIT: "0" })).toThrow(/FEY_CODEWORD_LIMIT/);
+    expect(() => readConfig({ FEY_CODEWORD_EDITORS: "owner" })).toThrow(/FEY_CODEWORD_EDITORS/);
   });
 
   it("拒绝非法端口", () => {

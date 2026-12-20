@@ -203,3 +203,164 @@ export const photoComments = sqliteTable(
     check("photo_comments_reply_shape", sql`(${t.parentId} is null) = (${t.rootId} is null)`),
   ],
 );
+
+/**
+ * 本群暗号：一个系统 Emoji 加群内短释义。这里记当前的样子；每次新建、修改都另记一版到 codeword_versions，
+ * 回应记的是点的时候那一版，暗号改了历史回应仍显示原意。删除只打标记。
+ */
+export const codewords = sqliteTable(
+  "codewords",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    emoji: text("emoji").notNull(),
+    meaning: text("meaning").notNull(),
+    description: text("description"),
+    /** 当前那一版。两张表互相指向，这一列不加外键（否则新建时谁先写都违反约束），由同一个事务写。 */
+    currentVersionId: text("current_version_id").notNull(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at").notNull(),
+    updatedBy: text("updated_by")
+      .notNull()
+      .references(() => users.id),
+    updatedAt: timestamp("updated_at").notNull(),
+    deletedBy: text("deleted_by").references(() => users.id),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (t) => [
+    index("codewords_group_idx").on(t.groupId),
+    // 同一个群里，一个表情同时只能是一个暗号。
+    uniqueIndex("codewords_group_emoji_active_idx").on(t.groupId, t.emoji).where(sql`${t.deletedAt} is null`),
+  ],
+);
+
+/** 暗号的每一版：表情、含义、说明、谁改的。只增不改。 */
+export const codewordVersions = sqliteTable(
+  "codeword_versions",
+  {
+    id: text("id").primaryKey(),
+    codewordId: text("codeword_id")
+      .notNull()
+      .references((): AnySQLiteColumn => codewords.id),
+    emoji: text("emoji").notNull(),
+    meaning: text("meaning").notNull(),
+    description: text("description"),
+    editedBy: text("edited_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("codeword_versions_codeword_idx").on(t.codewordId)],
+);
+
+const REACTION_TARGET_TYPES = ["photo", "message", "comment"] as const;
+
+/**
+ * 表情回应：挂在照片、文字消息或评论（含回复）上，各自单独计数。
+ * 撤回和被作者移除都只打标记（试用数据要看撤回和移除）；同一个人同一种表情同时只有一条有效的。
+ */
+export const reactions = sqliteTable(
+  "reactions",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    targetType: text("target_type", { enum: REACTION_TARGET_TYPES }).notNull(),
+    targetId: text("target_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    emoji: text("emoji").notNull(),
+    /** 点的时候这个表情是本群暗号：当时那一版。 */
+    codewordVersionId: text("codeword_version_id").references(() => codewordVersions.id),
+    createdAt: timestamp("created_at").notNull(),
+    withdrawnAt: timestamp("withdrawn_at"),
+    removedBy: text("removed_by").references(() => users.id),
+    removedAt: timestamp("removed_at"),
+  },
+  (t) => [
+    index("reactions_target_idx").on(t.targetType, t.targetId),
+    index("reactions_codeword_version_idx").on(t.codewordVersionId),
+    uniqueIndex("reactions_active_idx")
+      .on(t.targetType, t.targetId, t.userId, t.emoji)
+      .where(sql`${t.withdrawnAt} is null and ${t.removedAt} is null`),
+    check("reactions_target_type", sql`${t.targetType} in ('photo', 'message', 'comment')`),
+  ],
+);
+
+/** 作者关闭了回应的内容；重新打开时删掉这一行。 */
+export const reactionClosures = sqliteTable(
+  "reaction_closures",
+  {
+    targetType: text("target_type", { enum: REACTION_TARGET_TYPES }).notNull(),
+    targetId: text("target_id").notNull(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    closedBy: text("closed_by")
+      .notNull()
+      .references(() => users.id),
+    closedAt: timestamp("closed_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.targetType, t.targetId] })],
+);
+
+/** 作者在自己内容上移除的表情：已有的都去掉，之后也不能再点。 */
+export const reactionRemovals = sqliteTable(
+  "reaction_removals",
+  {
+    targetType: text("target_type", { enum: REACTION_TARGET_TYPES }).notNull(),
+    targetId: text("target_id").notNull(),
+    emoji: text("emoji").notNull(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    removedBy: text("removed_by")
+      .notNull()
+      .references(() => users.id),
+    removedAt: timestamp("removed_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.targetType, t.targetId, t.emoji] })],
+);
+
+/**
+ * 应用内通知。同一条内容收到的回应在未读期间合并成一条（reactions），
+ * 有人评论或回复我（reply）、提到我（mention）各自一条。
+ * reactions 通知的回应者和表情在读取时按 [created_at, read_at] 这段时间现算，撤回的不算。
+ */
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    recipientId: text("recipient_id")
+      .notNull()
+      .references(() => users.id),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    kind: text("kind", { enum: ["reactions", "reply", "mention"] }).notNull(),
+    targetType: text("target_type", { enum: REACTION_TARGET_TYPES }).notNull(),
+    targetId: text("target_id").notNull(),
+    /** 最近一个触发的人。 */
+    actorId: text("actor_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+    readAt: timestamp("read_at"),
+  },
+  (t) => [
+    index("notifications_recipient_updated_idx").on(t.recipientId, t.updatedAt),
+    // 同一条内容的回应通知，未读的只有一条，新回应合并进去。
+    uniqueIndex("notifications_unread_reactions_idx")
+      .on(t.recipientId, t.targetType, t.targetId)
+      .where(sql`${t.kind} = 'reactions' and ${t.readAt} is null`),
+    check("notifications_kind", sql`${t.kind} in ('reactions', 'reply', 'mention')`),
+    check("notifications_target_type", sql`${t.targetType} in ('photo', 'message', 'comment')`),
+  ],
+);
