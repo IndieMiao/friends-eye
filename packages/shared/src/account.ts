@@ -46,7 +46,9 @@ export type ApiErrorCode =
   | "wrong_code"
   | "already_member"
   | "recovery_code_invalid"
-  | "transfer_code_invalid";
+  | "transfer_code_invalid"
+  | "photo_too_large"
+  | "unsupported_image";
 
 export interface ApiError {
   error: ApiErrorCode;

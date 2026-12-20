@@ -5,6 +5,8 @@ import {
   DEFAULT_ACCOUNT_SETTINGS,
   DEFAULT_DATABASE_PATH,
   DEFAULT_HOST,
+  DEFAULT_PHOTO_DIR,
+  DEFAULT_PHOTO_SETTINGS,
   DEFAULT_PORT,
   readConfig,
 } from "../src/config.js";
@@ -44,7 +46,9 @@ describe("readConfig", () => {
       host: DEFAULT_HOST,
       port: DEFAULT_PORT,
       databasePath: DEFAULT_DATABASE_PATH,
+      photoDir: DEFAULT_PHOTO_DIR,
       account: DEFAULT_ACCOUNT_SETTINGS,
+      photos: DEFAULT_PHOTO_SETTINGS,
     });
   });
 
@@ -53,8 +57,17 @@ describe("readConfig", () => {
       host: "0.0.0.0",
       port: 4000,
       databasePath: ":memory:",
+      photoDir: DEFAULT_PHOTO_DIR,
       account: DEFAULT_ACCOUNT_SETTINGS,
+      photos: DEFAULT_PHOTO_SETTINGS,
     });
+  });
+
+  it("读取照片目录和照片大小上限", () => {
+    const config = readConfig({ FEY_PHOTO_DIR: "/srv/fey/photos", FEY_PHOTO_MAX_BYTES: "1048576" });
+    expect(config.photoDir).toBe("/srv/fey/photos");
+    expect(config.photos).toEqual({ ...DEFAULT_PHOTO_SETTINGS, maxBytes: 1048576 });
+    expect(() => readConfig({ FEY_PHOTO_MAX_BYTES: "0" })).toThrow(/FEY_PHOTO_MAX_BYTES/);
   });
 
   it("拒绝非法端口", () => {

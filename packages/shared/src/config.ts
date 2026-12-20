@@ -30,3 +30,23 @@ export const IMPRESSION_MAX_LENGTH = 200;
 
 /** 邀请内测码长度。 */
 export const INVITE_CODE_LENGTH = 6;
+
+/** 群聊和照片的可调默认值（FEY-C-17）。后端可用环境变量覆盖照片大小上限和存放目录。 */
+export const CHAT_DEFAULTS = {
+  /** 上传照片文件的大小上限（字节）。 */
+  photoMaxBytes: 20 * 1024 * 1024,
+  /** 照片像素上限，防止解压炸弹；4800 万像素的手机原图也在范围内。 */
+  photoMaxPixels: 120_000_000,
+  /** 存储的原图长边上限（像素）。 */
+  photoLongEdge: 2560,
+  /** 缩略图长边（像素）。 */
+  thumbLongEdge: 480,
+  /** 时间线、照片流每页默认条数和上限。 */
+  pageSize: 50,
+  pageSizeLimit: 100,
+} as const;
+
+/** 文字消息、照片配文、评论的长度上限（按字符计）。 */
+export const MESSAGE_MAX_LENGTH = 2000;
+export const CAPTION_MAX_LENGTH = 500;
+export const COMMENT_MAX_LENGTH = 1000;

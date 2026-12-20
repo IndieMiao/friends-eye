@@ -69,6 +69,13 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_CODE_ATTEMPT_WINDOW_MINUTES` | 上面那个时间窗的分钟数                                              | `10`   |
 | `FEY_COOKIE_SECURE`               | 登录 Cookie 是否带 Secure；只在用局域网 IP 走 http 调试时设 `false` | `true` |
 
+群聊和照片（集中在 `packages/shared/src/config.ts`，接口清单见 `docs/plans/C-17.md`）：
+
+| 环境变量              | 作用                               | 默认值              |
+| --------------------- | ---------------------------------- | ------------------- |
+| `FEY_PHOTO_DIR`       | 照片文件的存放目录（相对后端目录） | `data/photos`       |
+| `FEY_PHOTO_MAX_BYTES` | 上传照片的大小上限（字节），正整数 | `20971520`（20 MB） |
+
 后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
 
 ## 运营命令

@@ -1,0 +1,147 @@
+/** 群聊时间线、照片、照片评论接口的路径、请求和返回体，前后端共用。 */
+
+import type { GroupSummary } from "./account.js";
+
+export const CHAT_API_PATHS = {
+  /** GET 读群时间线（文字和照片混排），POST 发文字消息。 */
+  groupMessages: (groupId: string) => `/api/groups/${groupId}/messages`,
+  /** POST 发照片（multipart：文件字段 photo，可选字段 caption、clientId）。 */
+  groupPhotos: (groupId: string) => `/api/groups/${groupId}/photos`,
+  /** 跨群的“照片”流：只列本人所在各群、入群后发的照片。 */
+  photoFeed: "/api/photos",
+  /** 以照片为根的讨论：照片本身和全部评论、回复。 */
+  photo: (photoId: string) => `/api/photos/${photoId}`,
+  /** 照片文件，每次读取都校验登录和可见性。 */
+  photoImage: (photoId: string, variant: PhotoVariant) => `/api/photos/${photoId}/image/${variant}`,
+  /** POST 评论照片，或带 replyTo 回复某条评论。 */
+  photoComments: (photoId: string) => `/api/photos/${photoId}/comments`,
+} as const;
+
+/** 上传表单里的字段名。 */
+export const PHOTO_UPLOAD_FIELDS = {
+  file: "photo",
+  caption: "caption",
+  clientId: "clientId",
+} as const;
+
+/** full：长边不超过 2560 的原图；thumb：长边 480 的缩略图。都是去掉全部元数据的 JPEG。 */
+export type PhotoVariant = "full" | "thumb";
+export const PHOTO_VARIANTS: readonly PhotoVariant[] = ["full", "thumb"];
+
+export interface AuthorRef {
+  id: string;
+  nickname: string;
+}
+
+export interface PhotoSize {
+  width: number;
+  height: number;
+}
+
+export interface PhotoInfo {
+  id: string;
+  groupId: string;
+  author: AuthorRef;
+  caption: string | null;
+  createdAt: string;
+  full: PhotoSize;
+  thumb: PhotoSize;
+  /** 评论和回复的总数；时间线上的照片卡只显示这个数。 */
+  commentCount: number;
+}
+
+export interface TextTimelineItem {
+  kind: "text";
+  /** 时间线条目编号，也是翻页游标。 */
+  id: string;
+  groupId: string;
+  author: AuthorRef;
+  text: string;
+  createdAt: string;
+}
+
+export interface PhotoTimelineItem {
+  kind: "photo";
+  id: string;
+  groupId: string;
+  author: AuthorRef;
+  createdAt: string;
+  photo: PhotoInfo;
+}
+
+export type TimelineItem = TextTimelineItem | PhotoTimelineItem;
+
+/**
+ * 时间线查询参数：不带游标读最新一页；before=条目编号 往前翻更早的；
+ * after=条目编号 取这条之后新发的（回到前台补拉）。两者不能同时带。
+ */
+export interface TimelineQuery {
+  before?: string;
+  after?: string;
+  limit?: number;
+}
+
+export interface TimelineResponse {
+  /** 一页内按时间从早到晚排列。 */
+  items: TimelineItem[];
+  /** 按请求的方向还有没有更多：不带游标或带 before 时指更早的，带 after 时指更新的。 */
+  hasMore: boolean;
+}
+
+/**
+ * clientId 由手机端为每次发送生成（字母、数字、- 和 _，最长 64）。
+ * 同一个人带同一个 clientId 重发时不会重复发出，返回第一次发出的那条（状态码 200）。
+ */
+export interface SendMessageRequest {
+  text: string;
+  clientId?: string;
+}
+
+export interface PhotoFeedItem extends PhotoInfo {
+  group: GroupSummary;
+}
+
+export interface PhotoFeedQuery {
+  /** 照片编号，往前翻更早的。 */
+  before?: string;
+  limit?: number;
+}
+
+export interface PhotoFeedResponse {
+  /** 按时间从新到旧。 */
+  photos: PhotoFeedItem[];
+  hasMore: boolean;
+}
+
+export interface PhotoComment {
+  id: string;
+  photoId: string;
+  author: AuthorRef;
+  text: string;
+  createdAt: string;
+  /** 直接评论照片时为 null；回复时是被回复的那条评论。 */
+  parentId: string | null;
+  /** 回复时写明在回谁：被回复的评论和它的作者。 */
+  replyTo: { commentId: string; author: AuthorRef } | null;
+}
+
+/**
+ * 一条直接评论照片的评论，以及它下面的全部回复（含回复的回复），按时间从早到晚平铺。
+ * 每条回复的 parentId 指向它回复的那条评论，按 parentId 能还原完整的讨论树。
+ */
+export interface PhotoThread extends PhotoComment {
+  replies: PhotoComment[];
+}
+
+export interface PhotoDiscussionResponse {
+  photo: PhotoFeedItem;
+  /** 直接评论按时间从早到晚。 */
+  threads: PhotoThread[];
+}
+
+export interface CreateCommentRequest {
+  text: string;
+  /** 要回复的评论编号；不带就是直接评论照片。 */
+  replyTo?: string;
+  clientId?: string;
+}

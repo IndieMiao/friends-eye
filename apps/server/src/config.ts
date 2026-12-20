@@ -1,4 +1,4 @@
-import { ACCOUNT_DEFAULTS } from "@friends-eye/shared";
+import { ACCOUNT_DEFAULTS, CHAT_DEFAULTS } from "@friends-eye/shared";
 
 export interface AccountSettings {
   inviteMaxUses: number;
@@ -15,11 +15,22 @@ export interface AccountSettings {
   codeAttemptWindowMinutes: number;
 }
 
+/** 照片上传和处理的上限。 */
+export interface PhotoSettings {
+  maxBytes: number;
+  maxPixels: number;
+  longEdge: number;
+  thumbLongEdge: number;
+}
+
 export interface ServerConfig {
   host: string;
   port: number;
   databasePath: string;
+  /** 照片文件的存放目录（相对后端的工作目录）。 */
+  photoDir: string;
   account: AccountSettings;
+  photos: PhotoSettings;
 }
 
 /** 默认只监听本机回环地址；要让局域网里的手机访问时再显式设置 HOST。 */
@@ -27,6 +38,15 @@ export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 3000;
 /** 相对后端的工作目录；data/ 已写进 .gitignore。 */
 export const DEFAULT_DATABASE_PATH = "data/friends-eye.db";
+/** 照片目录和数据库在同一个 data/ 下，不进仓库。 */
+export const DEFAULT_PHOTO_DIR = "data/photos";
+
+export const DEFAULT_PHOTO_SETTINGS: PhotoSettings = {
+  maxBytes: CHAT_DEFAULTS.photoMaxBytes,
+  maxPixels: CHAT_DEFAULTS.photoMaxPixels,
+  longEdge: CHAT_DEFAULTS.photoLongEdge,
+  thumbLongEdge: CHAT_DEFAULTS.thumbLongEdge,
+};
 
 export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
   inviteMaxUses: ACCOUNT_DEFAULTS.inviteMaxUses,
@@ -80,6 +100,13 @@ export function readAccountSettings(env: NodeJS.ProcessEnv = process.env): Accou
   return settings;
 }
 
+export function readPhotoSettings(env: NodeJS.ProcessEnv = process.env): PhotoSettings {
+  return {
+    ...DEFAULT_PHOTO_SETTINGS,
+    maxBytes: readPositiveInt(env, "FEY_PHOTO_MAX_BYTES", DEFAULT_PHOTO_SETTINGS.maxBytes),
+  };
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const port = env.PORT === undefined || env.PORT === "" ? DEFAULT_PORT : Number(env.PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -89,6 +116,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     host: env.HOST || DEFAULT_HOST,
     port,
     databasePath: env.DATABASE_PATH || DEFAULT_DATABASE_PATH,
+    photoDir: env.FEY_PHOTO_DIR || DEFAULT_PHOTO_DIR,
     account: readAccountSettings(env),
+    photos: readPhotoSettings(env),
   };
 }

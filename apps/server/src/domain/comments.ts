@@ -1,0 +1,150 @@
+import {
+  type AuthorRef,
+  COMMENT_MAX_LENGTH,
+  type PhotoComment,
+  type PhotoDiscussionResponse,
+  type PhotoThread,
+} from "@friends-eye/shared";
+import { and, asc, eq, sql } from "drizzle-orm";
+import type { Db } from "../db/index.js";
+import { photoComments, users } from "../db/schema.js";
+import type { Q, UserRow } from "./accounts.js";
+import { invalidInput } from "./errors.js";
+import { requireVisiblePhoto } from "./photos.js";
+import { randomId } from "./secrets.js";
+import { cleanText } from "./text.js";
+import type { Created } from "./timeline.js";
+
+const commentRowid = sql<number>`${photoComments}.rowid`;
+
+interface CommentRow {
+  id: string;
+  photoId: string;
+  parentId: string | null;
+  rootId: string | null;
+  text: string;
+  createdAt: Date;
+  authorId: string;
+  authorNickname: string;
+}
+
+function commentSelect(q: Q) {
+  return q
+    .select({
+      id: photoComments.id,
+      photoId: photoComments.photoId,
+      parentId: photoComments.parentId,
+      rootId: photoComments.rootId,
+      text: photoComments.text,
+      createdAt: photoComments.createdAt,
+      authorId: users.id,
+      authorNickname: users.nickname,
+    })
+    .from(photoComments)
+    .innerJoin(users, eq(users.id, photoComments.authorId));
+}
+
+function authorOf(row: CommentRow): AuthorRef {
+  return { id: row.authorId, nickname: row.authorNickname };
+}
+
+function toComment(row: CommentRow, parent: CommentRow | undefined): PhotoComment {
+  return {
+    id: row.id,
+    photoId: row.photoId,
+    author: authorOf(row),
+    text: row.text,
+    createdAt: row.createdAt.toISOString(),
+    parentId: row.parentId,
+    replyTo: parent ? { commentId: parent.id, author: authorOf(parent) } : null,
+  };
+}
+
+/**
+ * 以照片为根的讨论：照片本身，加上全部直接评论；每条直接评论下平铺它的全部回复（含回复的回复），
+ * 每条回复写明回的是哪一条评论、谁写的。
+ */
+export function getPhotoDiscussion(db: Db, photoId: string, userId: string): PhotoDiscussionResponse {
+  const photo = requireVisiblePhoto(db, photoId, userId);
+  const rows = commentSelect(db)
+    .where(eq(photoComments.photoId, photoId))
+    .orderBy(asc(photoComments.createdAt), asc(commentRowid))
+    .all();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const threads: PhotoThread[] = [];
+  const threadById = new Map<string, PhotoThread>();
+  for (const row of rows) {
+    if (row.rootId === null) {
+      const thread: PhotoThread = { ...toComment(row, undefined), replies: [] };
+      threads.push(thread);
+      threadById.set(row.id, thread);
+    }
+  }
+  for (const row of rows) {
+    if (row.rootId === null) continue;
+    const parent = row.parentId === null ? undefined : byId.get(row.parentId);
+    threadById.get(row.rootId)?.replies.push(toComment(row, parent));
+  }
+  return { photo, threads };
+}
+
+function getComment(q: Q, commentId: string): PhotoComment {
+  const row = commentSelect(q).where(eq(photoComments.id, commentId)).get();
+  if (!row) throw new Error(`找不到评论 ${commentId}`);
+  const parent = row.parentId === null ? undefined : commentSelect(q).where(eq(photoComments.id, row.parentId)).get();
+  return toComment(row, parent);
+}
+
+/** 评论照片，或带 replyTo 回复同一张照片下的某条评论。 */
+export function addPhotoComment(
+  db: Db,
+  photoId: string,
+  user: UserRow,
+  input: { text: string; replyTo?: string | undefined; clientId?: string | undefined },
+  now: Date,
+): Created<PhotoComment> {
+  const text = cleanText(input.text, "评论", COMMENT_MAX_LENGTH);
+  return db.transaction(
+    (tx) => {
+      requireVisiblePhoto(tx, photoId, user.id);
+      if (input.clientId !== undefined) {
+        const existing = tx
+          .select({ id: photoComments.id, photoId: photoComments.photoId })
+          .from(photoComments)
+          .where(and(eq(photoComments.authorId, user.id), eq(photoComments.clientId, input.clientId)))
+          .get();
+        if (existing) {
+          if (existing.photoId !== photoId) throw invalidInput("clientId 已经用过了");
+          return { value: getComment(tx, existing.id), created: false };
+        }
+      }
+      let parentId: string | null = null;
+      let rootId: string | null = null;
+      if (input.replyTo !== undefined) {
+        const parent = tx
+          .select({ id: photoComments.id, rootId: photoComments.rootId })
+          .from(photoComments)
+          .where(and(eq(photoComments.id, input.replyTo), eq(photoComments.photoId, photoId)))
+          .get();
+        if (!parent) throw invalidInput("要回复的评论不在这张照片下");
+        parentId = parent.id;
+        rootId = parent.rootId ?? parent.id;
+      }
+      const id = randomId();
+      tx.insert(photoComments)
+        .values({
+          id,
+          photoId,
+          authorId: user.id,
+          parentId,
+          rootId,
+          text,
+          clientId: input.clientId ?? null,
+          createdAt: now,
+        })
+        .run();
+      return { value: getComment(tx, id), created: true };
+    },
+    { behavior: "immediate" },
+  );
+}

@@ -1,17 +1,29 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { Writable } from "node:stream";
 import { SESSION_COOKIE } from "@friends-eye/shared";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { buildApp } from "../src/app.js";
-import { type AccountSettings, DEFAULT_ACCOUNT_SETTINGS } from "../src/config.js";
+import {
+  type AccountSettings,
+  DEFAULT_ACCOUNT_SETTINGS,
+  DEFAULT_PHOTO_SETTINGS,
+  type PhotoSettings,
+} from "../src/config.js";
 import { type DbHandle, openDatabase } from "../src/db/index.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { createGroupCode } from "../src/domain/groups.js";
+import { LocalDiskPhotoStore } from "../src/storage/photo-store.js";
 
 export interface TestApp {
   app: FastifyInstance;
   database: DbHandle;
   clock: { now: Date };
   logs: string[];
+  /** 这个测试专用的照片目录，close 时删掉。 */
+  photoDir: string;
+  photoStore: LocalDiskPhotoStore;
   /** 生成一个建群码（运营者命令的同一个函数）。 */
   groupCode(options?: { maxUses?: number; ttlDays?: number }): string;
   close(): Promise<void>;
@@ -19,8 +31,14 @@ export interface TestApp {
 
 export const T0 = new Date("2026-12-20T00:00:00.000Z");
 
-export function buildTestApp(overrides: Partial<AccountSettings> = {}, path = ":memory:"): TestApp {
+export function buildTestApp(
+  overrides: Partial<AccountSettings> = {},
+  path = ":memory:",
+  photoSettings: Partial<PhotoSettings> = {},
+): TestApp {
   const database = openDatabase(path);
+  const photoDir = mkdtempSync(joinPath(tmpdir(), "fey-photos-"));
+  const photoStore = new LocalDiskPhotoStore(photoDir);
   runMigrations(database.db);
   const clock = { now: new Date(T0) };
   const logs: string[] = [];
@@ -31,7 +49,13 @@ export function buildTestApp(overrides: Partial<AccountSettings> = {}, path = ":
     },
   });
   const app = buildApp(
-    { db: database.db, settings: { ...DEFAULT_ACCOUNT_SETTINGS, ...overrides }, now: () => clock.now },
+    {
+      db: database.db,
+      settings: { ...DEFAULT_ACCOUNT_SETTINGS, ...overrides },
+      photoStore,
+      photoSettings: { ...DEFAULT_PHOTO_SETTINGS, ...photoSettings },
+      now: () => clock.now,
+    },
     { logger: { level: "info", stream } },
   );
   return {
@@ -39,11 +63,14 @@ export function buildTestApp(overrides: Partial<AccountSettings> = {}, path = ":
     database,
     clock,
     logs,
+    photoDir,
+    photoStore,
     groupCode: (options = {}) =>
       createGroupCode(database.db, { maxUses: options.maxUses ?? 1, ttlDays: options.ttlDays ?? 7 }, clock.now).code,
     close: async () => {
       await app.close();
       database.close();
+      rmSync(photoDir, { recursive: true, force: true });
     },
   };
 }
@@ -125,4 +152,65 @@ export async function join(t: TestApp, groupId: string, inviterCookie: string, n
 /** 一个不会在码里出现的错误内测码。 */
 export function wrongCode(code: string): string {
   return code === "222222" ? "333333" : "222222";
+}
+
+export interface MultipartPart {
+  name: string;
+  value: string | Buffer;
+  filename?: string;
+  contentType?: string;
+}
+
+/** 拼一个 multipart/form-data 请求体，和浏览器 FormData 发出的一样。 */
+export function multipart(parts: MultipartPart[]): { payload: Buffer; headers: Record<string, string> } {
+  const boundary = `----fey${Math.random().toString(16).slice(2)}`;
+  const chunks: Buffer[] = [];
+  for (const part of parts) {
+    let head = `--${boundary}\r\nContent-Disposition: form-data; name="${part.name}"`;
+    if (part.filename !== undefined) head += `; filename="${part.filename}"`;
+    head += "\r\n";
+    if (part.contentType !== undefined) head += `Content-Type: ${part.contentType}\r\n`;
+    chunks.push(
+      Buffer.from(`${head}\r\n`),
+      Buffer.isBuffer(part.value) ? part.value : Buffer.from(part.value),
+      Buffer.from("\r\n"),
+    );
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return { payload: Buffer.concat(chunks), headers: { "content-type": `multipart/form-data; boundary=${boundary}` } };
+}
+
+/** 发一张照片到群里；fields 里可以带 caption、clientId。 */
+export function uploadPhoto(
+  t: TestApp,
+  groupId: string,
+  cookie: string | null,
+  image: Buffer,
+  fields: Record<string, string> = {},
+) {
+  const body = multipart([
+    ...Object.entries(fields).map(([name, value]) => ({ name, value })),
+    { name: "photo", value: image, filename: "IMG_0001.JPG", contentType: "image/jpeg" },
+  ]);
+  return t.app.inject({
+    method: "POST",
+    url: `/api/groups/${groupId}/photos`,
+    payload: body.payload,
+    headers: { ...body.headers, ...(cookie ? { cookie } : {}) },
+  });
+}
+
+/** 发一条文字消息。 */
+export function sendText(t: TestApp, groupId: string, cookie: string, text: string, clientId?: string) {
+  return t.app.inject({
+    method: "POST",
+    url: `/api/groups/${groupId}/messages`,
+    headers: { cookie },
+    payload: { text, ...(clientId ? { clientId } : {}) },
+  });
+}
+
+/** 让时钟往前走一点，保证前后两条内容的时间不同。 */
+export function tick(t: TestApp, ms = 1000): void {
+  t.clock.now = new Date(t.clock.now.getTime() + ms);
 }

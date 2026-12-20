@@ -1,18 +1,30 @@
+import multipart from "@fastify/multipart";
 import type { ApiError } from "@friends-eye/shared";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
-import { type AccountSettings, DEFAULT_ACCOUNT_SETTINGS } from "./config.js";
+import {
+  type AccountSettings,
+  DEFAULT_ACCOUNT_SETTINGS,
+  DEFAULT_PHOTO_DIR,
+  DEFAULT_PHOTO_SETTINGS,
+  type PhotoSettings,
+} from "./config.js";
 import type { Db } from "./db/index.js";
 import { ApiFailure } from "./domain/errors.js";
 import { AttemptLimiter } from "./http/rate-limit.js";
 import { registerAccountRoutes } from "./routes/account.js";
+import { registerChatRoutes } from "./routes/chat.js";
 import type { RouteContext } from "./routes/context.js";
 import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerInviteRoutes } from "./routes/invites.js";
+import { LocalDiskPhotoStore, type PhotoStore } from "./storage/photo-store.js";
 
 export interface AppDeps {
   db: Db;
   settings?: AccountSettings;
+  /** 照片文件存放处；不传就用本机默认目录 data/photos。 */
+  photoStore?: PhotoStore;
+  photoSettings?: PhotoSettings;
   /** 当前时间；测试里注入以模拟过期。 */
   now?: () => Date;
 }
@@ -25,11 +37,14 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
     settings,
     now: deps.now ?? (() => new Date()),
     limiter: new AttemptLimiter(settings.codeAttemptsPerWindow, settings.codeAttemptWindowMinutes * 60 * 1000),
+    photoStore: deps.photoStore ?? new LocalDiskPhotoStore(DEFAULT_PHOTO_DIR),
+    photoSettings: deps.photoSettings ?? DEFAULT_PHOTO_SETTINGS,
   };
 
   // 接口返回里有会话、恢复码、邀请码等，一律不让浏览器和中间代理缓存。
+  // 照片文件自己设了 private, no-store，这里不覆盖。
   app.addHook("onSend", async (_request, reply, payload) => {
-    reply.header("cache-control", "no-store");
+    if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
     return payload;
   });
 
@@ -51,5 +66,8 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   registerAccountRoutes(app, ctx);
   registerGroupRoutes(app, ctx);
   registerInviteRoutes(app, ctx);
+  // 只有发照片用 multipart；大小上限在读取时按 photoSettings 再设一次。
+  app.register(multipart, { limits: { fileSize: ctx.photoSettings.maxBytes, files: 1 } });
+  app.register(async (scoped) => registerChatRoutes(scoped, ctx));
   return app;
 }

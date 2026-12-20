@@ -8,6 +8,13 @@
       "when": 1797737638547,
       "tag": "0000_account_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797741590825,
+      "tag": "0001_chat_photos",
+      "breakpoints": true
     }
   ]
 }

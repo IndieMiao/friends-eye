@@ -16,7 +16,18 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const TABLES = ["group_codes", "groups", "invites", "memberships", "sessions", "transfer_codes", "users"];
+const TABLES = [
+  "group_codes",
+  "groups",
+  "invites",
+  "memberships",
+  "messages",
+  "photo_comments",
+  "photos",
+  "sessions",
+  "transfer_codes",
+  "users",
+];
 
 function tableNames(path: string): string[] {
   const sqlite = new Database(path, { readonly: true });
@@ -80,6 +91,38 @@ describe("数据库迁移", () => {
           "insert into group_codes (id, code_hash, max_uses, used_count, expires_at, created_at) values (?,?,?,?,?,?)",
         )
         .run("g1", "h", 1, 2, 0, 0),
+    ).toThrow(/CHECK/);
+    handle.close();
+  });
+});
+
+describe("群聊和照片表的约束", () => {
+  it("文字消息必须有正文、照片消息必须有照片；回复必须同时记 parent 和 root", () => {
+    const handle = openDatabase(":memory:");
+    runMigrations(handle.db);
+    const sqlite = (handle.db as unknown as { $client: Database.Database }).$client;
+    sqlite.prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h',0)").run();
+    sqlite.prepare("insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',0)").run();
+    const insertMessage = sqlite.prepare(
+      "insert into messages (id, group_id, author_id, kind, text, photo_id, created_at) values (?,?,?,?,?,?,0)",
+    );
+    expect(() => insertMessage.run("m1", "g", "u", "text", null, null)).toThrow(/CHECK/);
+    expect(() => insertMessage.run("m2", "g", "u", "photo", null, null)).toThrow(/CHECK/);
+    expect(() => insertMessage.run("m3", "g", "u", "video", "x", null)).toThrow(/CHECK/);
+    sqlite
+      .prepare(
+        "insert into photos (id, group_id, author_id, width, height, thumb_width, thumb_height, created_at) values ('p','g','u',1,1,1,1,0)",
+      )
+      .run();
+    sqlite
+      .prepare("insert into photo_comments (id, photo_id, author_id, text, created_at) values ('c1','p','u','评',0)")
+      .run();
+    expect(() =>
+      sqlite
+        .prepare(
+          "insert into photo_comments (id, photo_id, author_id, parent_id, text, created_at) values ('c2','p','u','c1','回',0)",
+        )
+        .run(),
     ).toThrow(/CHECK/);
     handle.close();
   });
