@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** 四个入口首页和交互稿 v2 A–I 组的代表页面（e2e 不引用应用源码，这里单独列）。 */
+/** 四个入口首页、交互稿 v2 A–I 组和 FEY-C-30 交互稿 v1 的代表页面（e2e 不引用应用源码，这里单独列）。 */
 const PAGES = [
   "/photos",
   "/chats",
@@ -10,7 +10,9 @@ const PAGES = [
   "/groups/g1",
   "/groups/g1/settings",
   "/groups/g1/invite",
-  "/groups/g1/invites",
+  "/groups/g1/invite/link",
+  "/groups/g1/invite/contacts",
+  "/groups/g1/pull",
   "/groups/g1/codes",
   "/groups/g1/codes/c1",
   "/groups/g1/members/m2",
@@ -21,6 +23,7 @@ const PAGES = [
   "/groups/g1/contribute/m2",
   "/i/t1",
   "/camera/compose",
+  "/me/friends",
   "/me/inbox",
   "/me/inbox/i1",
   "/me/entries/e1",

@@ -12,6 +12,7 @@ import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
+import { markInvitePrompt } from "../state/contacts.js";
 import { Button, Empty, ErrorText, FailableAction, Field, Quote } from "../ui/atoms.js";
 import { NavAction } from "../ui/NavBar.js";
 import { InviteHead } from "./parts.js";
@@ -67,6 +68,8 @@ export function InvitePage() {
       preview={preview.data}
       onJoined={(result) => {
         setJoined(result);
+        // 新账号第一次进群：进群后提示一次“邀请几位朋友”（FEY-C-30 P1 / Q1）。
+        if (result.recoveryCode) markInvitePrompt(result.group.id);
         if (result.recoveryCode) setStep({ kind: "recovery" });
         else setStep(result.impression ? { kind: "impression" } : { kind: "joined", accepted: false });
       }}

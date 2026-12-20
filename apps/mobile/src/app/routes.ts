@@ -21,7 +21,7 @@ export const HOME_PATH = "/photos";
 export interface RouteDef {
   id: string;
   path: string;
-  /** 交互稿 v2 里由这个页面承载的画面编号。 */
+  /** 交互稿 v2（FEY-C-3）里由这个页面承载的画面编号；FEY-C-30 交互稿 v1 的画面写成 `C30-P1` 这样，免得和 v2 同名画面混淆。 */
   screens: readonly string[];
   /** 只有四个入口首页带 tab，带 tab 的页面显示底部入口栏。 */
   tab?: TabId;
@@ -39,17 +39,37 @@ export const ROUTES = [
   { id: "photos", path: "/photos", screens: ["B5"], tab: "photos" },
 
   // 群聊
-  { id: "chats", path: "/chats", screens: ["B1"], tab: "chats" },
+  // L4、L6、S3：别人拉我进群的卡片在群聊列表顶部。
+  { id: "chats", path: "/chats", screens: ["B1", "C30-L4", "C30-L6", "C30-S3"], tab: "chats" },
   { id: "groupNew", path: "/groups/new", screens: ["A1"], parent: "/chats" },
   {
     id: "group",
     path: "/groups/:groupId",
-    screens: ["B2", "C3", "D1", "D2", "D3", "D5", "E3", "S1", "S2", "S3", "S4"],
+    // P1、Q1 新账号第一次进群后的邀请提示；L5 被拉进群后时间线从“拉你进了群”开始（FEY-C-30）。
+    screens: ["B2", "C3", "D1", "D2", "D3", "D5", "E3", "S1", "S2", "S3", "S4", "C30-P1", "C30-Q1", "C30-L5"],
     parent: "/chats",
   },
-  { id: "groupSettings", path: "/groups/:groupId/settings", screens: ["I4"], parent: "/groups/:groupId" },
-  { id: "groupInvite", path: "/groups/:groupId/invite", screens: ["A2"], parent: "/groups/:groupId/settings" },
-  { id: "groupInvites", path: "/groups/:groupId/invites", screens: ["A3"], parent: "/groups/:groupId/invite" },
+  { id: "groupSettings", path: "/groups/:groupId/settings", screens: ["I4", "C30-L1"], parent: "/groups/:groupId" },
+  // FEY-C-30：v2 A2 邀请页变成 P6 / Q4，顶部加“从通讯录挑人 / 填名字邀请”，下面合并 v2 A3 的“我发出的”。
+  {
+    id: "groupInvite",
+    path: "/groups/:groupId/invite",
+    screens: ["A3", "C30-P6", "C30-Q4", "C30-S4"],
+    parent: "/groups/:groupId/settings",
+  },
+  { id: "groupInviteLink", path: "/groups/:groupId/invite/link", screens: ["A2"], parent: "/groups/:groupId/invite" },
+  {
+    id: "groupContactInvite",
+    path: "/groups/:groupId/invite/contacts",
+    screens: ["C30-P2", "C30-P3", "C30-P4", "C30-P5", "C30-Q2", "C30-Q3", "C30-S1"],
+    parent: "/groups/:groupId/invite",
+  },
+  {
+    id: "groupPull",
+    path: "/groups/:groupId/pull",
+    screens: ["C30-L2", "C30-L3", "C30-S2"],
+    parent: "/groups/:groupId/settings",
+  },
   { id: "groupCodes", path: "/groups/:groupId/codes", screens: ["E1"], parent: "/groups/:groupId/settings" },
   { id: "groupCodeNew", path: "/groups/:groupId/codes/new", screens: ["E2"], parent: "/groups/:groupId/codes" },
   { id: "groupCodeEdit", path: "/groups/:groupId/codes/:codeId", screens: ["E2"], parent: "/groups/:groupId/codes" },
@@ -95,7 +115,8 @@ export const ROUTES = [
   { id: "compose", path: "/camera/compose", screens: ["C2"], parent: "/camera" },
 
   // 关于我
-  { id: "me", path: "/me", screens: ["H1"], tab: "me" },
+  { id: "me", path: "/me", screens: ["H1", "C30-F1"], tab: "me" },
+  { id: "friends", path: "/me/friends", screens: ["C30-F2", "C30-F3", "C30-F4"], parent: "/me" },
   { id: "inbox", path: "/me/inbox", screens: ["G1"], parent: "/me" },
   { id: "inboxItem", path: "/me/inbox/:itemId", screens: ["G2", "G3"], parent: "/me/inbox" },
   { id: "entry", path: "/me/entries/:entryId", screens: ["G4"], parent: "/me" },

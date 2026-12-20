@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { fetchMe } from "../api/account.js";
 import { fetchMyGroups, fetchPhotoFeed } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
+import { fetchFriends } from "../api/friends.js";
 import { fetchHealth, type HealthState } from "../api/health.js";
 import {
   acceptEntry,
@@ -56,11 +57,12 @@ function groupsOf(entries: readonly ProfileEntry[]): { id: string; name: string 
 }
 
 /**
- * H1 本人私人视图：访客视图的超集（各群已收下的条目），另有待收、已隐藏、预览、我发过的、设置。
+ * H1 本人私人视图：访客视图的超集（各群已收下的条目），另有待收、好友（FEY-C-30 F1，去重后的人数）、已隐藏、预览、我发过的、设置。
  * 没有自己编辑简介、标签的入口。
  */
 export function MePage() {
   const [profile, reload] = useLoad(fetchMyProfile, "me");
+  const [friends] = useLoad(fetchFriends, "friends");
   const [filter, setFilter] = useState<string | null>(null);
   const pending = profile.state === "ok" ? profile.data.pendingCount : null;
   useEffect(() => {
@@ -99,6 +101,7 @@ export function MePage() {
       <ProfileHead name={user.nickname} />
       <div className="chips chips--center">
         <Chip to={pathTo("inbox")}>待收 {pendingCount ? <Badge count={pendingCount} /> : null}</Chip>
+        <Chip to={pathTo("friends")}>{friends.state === "ok" ? `好友 ${friends.data.total}` : "好友"}</Chip>
         <Chip to={pathTo("hidden")}>已隐藏 {hiddenCount}</Chip>
         <Chip to={pathTo("preview")}>预览</Chip>
         <Chip to={pathTo("posts")}>我发过的</Chip>

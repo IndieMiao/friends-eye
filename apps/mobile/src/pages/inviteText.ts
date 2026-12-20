@@ -33,3 +33,21 @@ export function groupCode(code: string): string {
   const plain = code.replace(/[\s-]/g, "");
   return plain.match(/.{1,4}/g)?.join("-") ?? plain;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 邀请的有效天数（按生成时间和过期时间算，跟着服务器配置走）。 */
+export function ttlDays(invite: Pick<InviteSummary, "createdAt" | "expiresAt">): number {
+  const days = Math.round((new Date(invite.expiresAt).getTime() - new Date(invite.createdAt).getTime()) / DAY_MS);
+  return Math.max(1, days);
+}
+
+/** 短信和分享的内容，链接和内测码放在同一条（FEY-C-30 设计说明默认值 3）。 */
+export function inviteMessage(inviter: string, groupName: string, url: string, code: string, days: number): string {
+  return `${inviter}邀请你加入「${groupName}」：${url} 内测码 ${code}，${days} 天内有效`;
+}
+
+/** 打开手机自带短信，收件人和内容预填好，由用户自己按发送。 */
+export function smsHref(phone: string, text: string): string {
+  return `sms:${phone.replace(/[^\d+]/g, "")}?body=${encodeURIComponent(text)}`;
+}
