@@ -259,18 +259,7 @@ a {
   text-decoration: none;
 }
 
-/* 整行是按钮（展开其余几人）：去掉按钮默认样式，和链接行一样 */
-button.row {
-  width: 100%;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-a.row:active,
-button.row:active {
+a.row:active {
   background: var(--color-surface-pressed);
 }
 
@@ -289,10 +278,8 @@ button.row:active {
   color: var(--color-accent);
 }
 
-/* 不能勾的一行（已邀请）整行变淡 */
-label.row[data-disabled] {
-  cursor: default;
-  opacity: var(--opacity-disabled);
+.row[data-selected="true"] .row__title {
+  color: var(--color-accent);
 }
 
 .row__leading {
@@ -370,6 +357,26 @@ a.row__action {
 
 label.row {
   cursor: pointer;
+}
+
+/* 整行是操作按钮：外观同普通行，左对齐 */
+button.row {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.row:active {
+  background: var(--color-surface-pressed);
+}
+
+button.row:disabled,
+label.row[data-disabled] {
+  cursor: default;
+  opacity: var(--opacity-disabled);
 }
 
 .row__check {
@@ -473,6 +480,11 @@ label.row {
   background: var(--color-surface-raised);
 }
 
+/* 主页“朋友镜头里的我”：缩略图统一裁成照片占位的比例 */
+.grid__item .photo {
+  aspect-ratio: var(--photo-aspect);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -553,12 +565,12 @@ label.button {
   gap: var(--space-3);
 }
 
-/* 并排的两个按钮（拒绝 / 同意、再挑几位 / 填名字），平分宽度 */
-.actions[data-layout="row"] {
+/* 并排的两个按钮，各占一半 */
+.actions--row {
   flex-direction: row;
 }
 
-.actions[data-layout="row"] > * {
+.actions--row > * {
   flex: 1;
   min-width: 0;
 }
@@ -744,16 +756,125 @@ textarea.field__input {
 
 .card__comments {
   flex: none;
+  margin-left: auto;
   font-size: var(--font-size-footnote);
   color: var(--color-text-secondary);
   text-decoration: none;
 }
 
+/* 有回应条时评论数和第一行胶囊对齐，回应条折行或带失败提示时不跟着居中 */
+.card__foot:has(.reactions) {
+  align-items: flex-start;
+}
+
+.card__foot:has(.reactions) .card__comments {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--tap-min) - var(--space-3));
+}
+
+/* 回应条：胶囊之间 8；换行时行距 12，胶囊扩出的点按区（上下各 6）不重叠。不裁切，扩出的点按区才点得到 */
 .reactions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-3) var(--space-2);
   min-width: 0;
+}
+
+/* 点一下弹出的字幕：浮在底部入口栏或输入条上方居中，不挡点击 */
+.caption {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tabbar-height) + var(--safe-bottom) + var(--space-4));
+  z-index: 15;
+  width: max-content;
+  max-width: min(calc(100% - var(--space-8)), var(--content-max-width));
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--font-size-footnote);
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* 底部弹出的面板 */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.sheet__scrim {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: var(--color-scrim);
+}
+
+.sheet__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--content-max-width);
+  max-height: var(--sheet-max-height);
+  margin: 0 auto;
+  padding: var(--space-2) max(var(--space-4), var(--safe-right)) calc(var(--space-4) + var(--safe-bottom))
+    max(var(--space-4), var(--safe-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  background: var(--color-bg);
+}
+
+.sheet__panel:focus {
+  outline: none;
+}
+
+.sheet__grabber {
+  flex: none;
+  align-self: center;
+  width: var(--space-8);
+  height: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-border);
+}
+
+/* 表情网格：每格不小于 44，放不下就少一列 */
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tap-min), 1fr));
+  gap: var(--space-2);
+}
+
+.emoji-key {
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  font-size: var(--font-size-large);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+}
+
+.emoji-key:active {
+  background: var(--color-surface-pressed);
+}
+
+.emoji-key[data-selected="true"] {
+  background: var(--color-accent-soft);
 }
 
 .timeline,
@@ -817,6 +938,12 @@ textarea.field__input {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* 自己送到朋友主页的评论下面：送给谁、对方收没收（只有作者看得到） */
+.comment__note {
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
 }
 
 .comment__reply-to {
@@ -952,9 +1079,20 @@ textarea.field__input {
 }
 
 .grid__item {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   min-width: 0;
+  color: var(--color-text);
   text-decoration: none;
+}
+
+.grid__label {
+  overflow: hidden;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 只给读屏和复制用，不显示 */

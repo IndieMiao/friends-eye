@@ -19,7 +19,7 @@ import {
   saveLocalInvites,
   takePicks,
 } from "../state/contacts.js";
-import { Avatar, Button, Card, Chip, Field, RetryNote } from "../ui/atoms.js";
+import { Avatar, Button, Card, Chip, Field, RetryState } from "../ui/atoms.js";
 import { useCopy } from "../ui/copy.js";
 import { List, RadioRow, Row, RowAction } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
@@ -219,7 +219,7 @@ function InviteeList({
         </List>
       ) : null}
       {picker ? (
-        <div className="actions" data-layout="row">
+        <div className="actions actions--row">
           <Button variant="secondary" disabled={full} onClick={() => void pickMore()}>
             {people.length ? "＋ 再挑几位" : "＋ 从通讯录挑人"}
           </Button>
@@ -242,7 +242,7 @@ function InviteeList({
         <Button disabled={!people.length || sending} onClick={() => void generate()}>
           {sending ? "正在生成" : `生成 ${people.length} 份邀请`}
         </Button>
-        {failed ? <RetryNote onRetry={() => void generate()}>没生成</RetryNote> : null}
+        {failed ? <RetryState text="没生成" onRetry={() => void generate()} /> : null}
       </div>
     </Page>
   );

@@ -7,7 +7,7 @@ export const SAMPLE_PARAMS: Record<string, string> = {
   photoId: "p1",
   memberId: "m2",
   codeId: "c1",
-  messageId: "p1",
+  targetType: "message",
   token: "t1",
   itemId: "i1",
   entryId: "e1",

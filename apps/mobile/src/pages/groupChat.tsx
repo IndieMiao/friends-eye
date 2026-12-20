@@ -14,10 +14,12 @@ import { fetchGroup, fetchMe } from "../api/account.js";
 import { fetchDiscussion, fetchMyGroups, fetchTimeline } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
 import { fetchWelcome } from "../api/friends.js";
+import { fetchSentEntries } from "../api/profile.js";
 import { type Loaded, useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
+import { useRouter } from "../router/Router.js";
 import { type CommentDraft, draftKeys, groupDraftText, type ReplyTarget, useDraft } from "../state/drafts.js";
 import {
   type CommentEntry,
@@ -33,11 +35,14 @@ import { Composer } from "../ui/Composer.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
-import { PendingPhotoPost, PendingTextBubble, PhotoPost, ReactionSlot, TextBubble } from "./chatParts.js";
+import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
+import { contributeSearch } from "./chats.js";
 import { excerpt, postTime } from "./chatText.js";
 import { InvitePrompt } from "./contactInvite.js";
 import { IncomingPulls } from "./friends.js";
 import { UnavailablePage } from "./parts.js";
+import { sentStatusText } from "./profileParts.js";
+import { ReactionBar } from "./reactions.js";
 
 /** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
 export const CHAT_POLL_MS = 15_000;
@@ -336,7 +341,7 @@ function joinedNote(welcome: Loaded<GroupWelcomeResponse>, me: Loaded<MeResponse
 }
 
 /**
- * B2 群聊页：D 组回应、E3 长按暗号、C3 发送中和 S 组各状态都在这一页上。没发出去的消息离开后保留草稿。
+ * B2 群聊页：D 组回应、E3 暗号含义、C3 发送中和 S 组各状态都在这一页上。没发出去的消息离开后保留草稿。
  * 新账号第一次进群后在时间线最下面提示一次“邀请几位朋友”（FEY-C-30 P1 / Q1）。
  */
 export function GroupPage() {
@@ -436,6 +441,8 @@ export function PhotoPage() {
   const photoId = useParam("photoId") ?? "";
   const [discussion, reload] = useLoad(() => fetchDiscussion(groupId, photoId), `${groupId}/${photoId}`);
   const [me] = useLoad(fetchMe, "me");
+  // 自己的评论送到了谁的主页、对方收没收（交互稿 v2 F4，只有作者自己看得到）。以服务器为准，进页面时重读。
+  const [sent] = useLoad(fetchSentEntries, `sent/${groupId}/${photoId}`);
   const outbox = useOutbox();
   const [draft, setDraft] = useDraft(draftKeys.comment(groupId, photoId), EMPTY_COMMENT, isEmptyComment);
   const input = useRef<HTMLInputElement>(null);
@@ -458,6 +465,12 @@ export function PhotoPage() {
   const { lines, count } = discussionLines(discussion.data, outbox, photoId);
   const meId = me.state === "ok" ? me.data.id : null;
   const meName = me.state === "ok" ? me.data.nickname : "";
+  const sentNotes = (commentId: string): string[] =>
+    sent.state === "ok"
+      ? sent.data.entries
+          .filter((entry) => entry.source?.kind === "comment" && entry.source.id === commentId)
+          .map((entry) => sentStatusText(entry.recipient.nickname, entry.status))
+      : [];
   const replyTo = (target: ReplyTarget) => {
     setDraft({ ...draft, replyTo: target });
     input.current?.focus();
@@ -499,9 +512,12 @@ export function PhotoPage() {
               line.kind === "comment" ? (
                 <CommentItem
                   key={line.comment.id}
+                  groupId={groupId}
                   comment={line.comment}
                   reply={line.reply}
                   mine={line.comment.author.id === meId}
+                  contributeTo={`${pathTo("contribute", { groupId })}${contributeSearch({ photoId, commentId: line.comment.id })}`}
+                  sentNotes={sentNotes(line.comment.id)}
                   targeted={draft.replyTo?.commentId === line.comment.id}
                   onReply={() =>
                     replyTo({
@@ -554,18 +570,27 @@ function WithdrawnLine({ id, text }: { id: string; text: string }) {
 }
 
 function CommentItem({
+  groupId,
   comment,
   reply,
   mine,
+  contributeTo,
+  sentNotes,
   targeted,
   onReply,
 }: {
+  groupId: string;
   comment: PhotoComment;
   reply: boolean;
   mine: boolean;
+  /** 自己的评论可以“写进朋友主页”（交互稿 v2 F1，别人的评论没有这一项）。 */
+  contributeTo: string;
+  /** 自己送出过的：送给谁、对方收没收。 */
+  sentNotes: readonly string[];
   targeted: boolean;
   onReply: () => void;
 }) {
+  const { navigate } = useRouter();
   const name = mine ? `${comment.author.nickname}（我）` : comment.author.nickname;
   if (comment.withdrawn) {
     return (
@@ -586,9 +611,17 @@ function CommentItem({
         <CommentHead name={name} replyTo={comment.replyTo?.author.nickname} time={postTime(comment.createdAt)} />
         <p className="message__body">{comment.text}</p>
         <div className="comment__foot">
-          <ReactionSlot />
+          <ReactionBar groupId={groupId} target={{ type: "comment", id: comment.id }} summary={comment.reactions} />
           <TextAction onClick={onReply}>回复</TextAction>
+          {mine ? <TextAction onClick={() => navigate(contributeTo)}>写进朋友主页</TextAction> : null}
         </div>
+        {mine
+          ? sentNotes.map((note) => (
+              <span key={note} className="comment__note">
+                {note}
+              </span>
+            ))
+          : null}
       </div>
     </div>
   );

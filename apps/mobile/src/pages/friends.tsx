@@ -21,7 +21,7 @@ import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
-import { Avatar, Button, Card, Empty, RetryNote } from "../ui/atoms.js";
+import { Avatar, Button, Card, Empty, RetryState } from "../ui/atoms.js";
 import { CheckRow, List, Row } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
 import { UnavailablePage } from "./parts.js";
@@ -179,7 +179,7 @@ export function PullPage() {
         <Button disabled={!checked.size || sending} onClick={() => void submit()}>
           {sending ? "正在发出" : checked.size ? `邀请 ${checked.size} 人进群` : "邀请进群"}
         </Button>
-        {failed ? <RetryNote onRetry={() => void submit()}>没发出</RetryNote> : null}
+        {failed ? <RetryState text="没发出" onRetry={() => void submit()} /> : null}
       </div>
     </Page>
   );
@@ -248,7 +248,7 @@ function PullCard({ pull, onClose }: { pull: IncomingPull; onClose: () => void }
   }
   return (
     <Card title={title} detail={`${pull.memberCount} 人`}>
-      <div className="actions" data-layout="row">
+      <div className="actions actions--row">
         <Button variant="secondary" disabled={sending !== null} onClick={() => void decline()}>
           {sending === "decline" ? "正在拒绝" : "拒绝"}
         </Button>
@@ -257,9 +257,10 @@ function PullCard({ pull, onClose }: { pull: IncomingPull; onClose: () => void }
         </Button>
       </div>
       {failed ? (
-        <RetryNote onRetry={() => void (failed === "accept" ? accept() : decline())}>
-          {failed === "accept" ? "没加入" : "没拒绝"}
-        </RetryNote>
+        <RetryState
+          text={failed === "accept" ? "没加入" : "没拒绝"}
+          onRetry={() => void (failed === "accept" ? accept() : decline())}
+        />
       ) : null}
     </Card>
   );

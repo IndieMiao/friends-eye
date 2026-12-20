@@ -378,7 +378,10 @@ const FRIENDS = {
 
 describe("关于我 › 好友（F1–F4）", () => {
   it("关于我上有好友入口，数字是去重后的人数", async () => {
-    fakeServer({ "GET /api/friends": { body: FRIENDS } });
+    fakeServer({
+      "GET /api/friends": { body: FRIENDS },
+      "GET /api/me/profile": { body: { user: ME.body, pendingCount: 0, entries: [] } },
+    });
     openAt("/me");
     const link = await screen.findByRole("link", { name: "好友 8" });
     expect(link.getAttribute("href")).toBe("/me/friends");
