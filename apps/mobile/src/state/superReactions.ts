@@ -137,6 +137,8 @@ function writeList(key: string, add: readonly string[], drop: ReadonlySet<string
 /** 待补记的一条：哪个群的哪个超级回应。 */
 const pendingKey = (groupId: string, id: string) => `${groupId} ${id}`;
 
+/** 这次打开以来播过的；本机存不进去（隐私模式、空间满）时靠它不重复播。 */
+const played = new Set<string>();
 /** 这次打开以来服务器已经确认记下的；旧的回应条还写着没看过时不再重复补记。 */
 const confirmed = new Set<string>();
 let flushing: Promise<void> | null = null;
@@ -147,12 +149,13 @@ let listening = false;
 
 /** 这条超级回应看过没有：服务器说看过，或这台手机上播过。 */
 export function isSuperSeen(mark: SuperReactionMark): boolean {
-  return mark.seen || readList(SEEN_KEY).set.has(mark.id);
+  return mark.seen || played.has(mark.id) || readList(SEEN_KEY).set.has(mark.id);
 }
 
 /** 记下已经播过（或是自己发的），之后不再自动播：本机先记，再记到服务器上。 */
 export function markSuperSeen(groupId: string, ids: readonly string[]): void {
   if (ids.length === 0) return;
+  for (const id of ids) played.add(id);
   writeList(SEEN_KEY, ids);
   writeList(
     PENDING_KEY,
@@ -260,6 +263,7 @@ export function resetSuperReactionState(): void {
   me = null;
   replay = null;
   listCache.clear();
+  played.clear();
   confirmed.clear();
   flushing = null;
   flushAgain = false;

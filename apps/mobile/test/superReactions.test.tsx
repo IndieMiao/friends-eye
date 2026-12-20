@@ -350,15 +350,23 @@ describe("别人发的超级回应看过没有（跟着账号存，FEY-C-37）",
       "g1",
       Array.from({ length: SUPER_SEEN_LIMIT }, (_, index) => `x${index}`),
     );
+    await flushSuperSeen();
+    // 这次打开以来播过的都还记着；重新打开后只剩本机记的最近这么多条。
+    expect(isSuperSeen(mark("a"))).toBe(true);
+    resetSuperReactionState();
     expect(isSuperSeen(mark("a"))).toBe(false);
     expect(isSuperSeen(mark(`x${SUPER_SEEN_LIMIT - 1}`))).toBe(true);
+    markSuperSeen("g1", ["x1"]);
     await flushSuperSeen();
+    // 这次打开以来播过的，本机记录没了也不再播；重新打开后按服务器的算。
     window.localStorage.clear();
+    expect(isSuperSeen(mark("x1"))).toBe(true);
+    resetSuperReactionState();
     expect(isSuperSeen(mark("x1"))).toBe(false);
     expect(isSuperSeen(mark("x1", true))).toBe(true);
     window.localStorage.setItem("fey.superSeen", JSON.stringify(["b"]));
     expect(isSuperSeen(mark("b"))).toBe(true);
     window.localStorage.setItem("fey.superSeen", "坏数据");
-    expect(isSuperSeen(mark("b"))).toBe(false);
+    expect(isSuperSeen(mark("c"))).toBe(false);
   });
 });
