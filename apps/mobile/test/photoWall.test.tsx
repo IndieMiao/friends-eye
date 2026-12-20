@@ -9,6 +9,7 @@ import type {
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
+import { postTime } from "../src/pages/chatText.js";
 import { WALL_PAGE_SIZE } from "../src/pages/photoWall.js";
 import { draftKeys, readDraft } from "../src/state/drafts.js";
 import { resetGroupReactions } from "../src/state/groupReactions.js";
@@ -223,7 +224,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
     expect(within(noodles).getByText("小满")).toBeTruthy();
-    expect(within(noodles).getByText("21:10", { exact: false })).toBeTruthy();
+    expect(within(noodles).getByText(postTime(NOODLES.createdAt))).toBeTruthy();
     const image = within(noodles).getByRole("img") as HTMLImageElement;
     expect(image.getAttribute("src")).toBe("/api/groups/g1/photos/p1/image/thumb");
     expect(image.alt).toBe("小满 的照片：十点吃面吗？这家开到两点。");
