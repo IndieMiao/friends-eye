@@ -40,6 +40,21 @@ a {
   flex: none;
 }
 
+/* 视觉小于 44×44 的可点元素加 tap-target：用伪元素把点按区扩到 --tap-min，外观大小不变 */
+.tap-target {
+  position: relative;
+}
+
+.tap-target::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--tap-min));
+  height: max(100%, var(--tap-min));
+  transform: translate(-50%, -50%);
+}
+
 /* 外壳 */
 .shell__main {
   width: 100%;
@@ -545,6 +560,12 @@ a.row:active {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
+}
+
+.message__avatar {
+  display: inline-flex;
+  flex: none;
+  text-decoration: none;
 }
 
 .message__stack {

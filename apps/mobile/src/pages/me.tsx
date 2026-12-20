@@ -8,7 +8,7 @@ import { Button, Chip, Empty } from "../ui/atoms.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
-import { PhotoCard, ProfileHead, ProfileSections } from "./parts.js";
+import { MissingPage, PhotoCard, ProfileHead, ProfileSections } from "./parts.js";
 
 const ME = memberById(ME_ID);
 
@@ -65,11 +65,7 @@ export function InboxItemPage() {
   const itemId = useParam("itemId") ?? "";
   const item = INBOX.find((candidate) => candidate.id === itemId);
   if (!item) {
-    return (
-      <Page title="预览">
-        <Empty>没有这条内容</Empty>
-      </Page>
-    );
+    return <MissingPage title="预览">没有这条内容</MissingPage>;
   }
   const from = memberById(item.fromId);
   const group = groupById(item.groupId);
@@ -100,11 +96,7 @@ export function InboxItemPage() {
 export function EntryPage() {
   const entry = entryById(useParam("entryId"));
   if (!entry) {
-    return (
-      <Page title="条目">
-        <Empty>没有这个条目</Empty>
-      </Page>
-    );
+    return <MissingPage title="条目">没有这个条目</MissingPage>;
   }
   return (
     <Page title="条目">
@@ -190,7 +182,7 @@ export function SettingsPage() {
           {GROUPS.map((group) => (
             <Row key={group.id} title={group.name} trailing="开" />
           ))}
-          <Row title="不收投稿的人" trailing="0" to={pathTo("blocked")} />
+          <Row title="不收投稿的人" trailing="0" to={pathTo("refused")} />
         </List>
       </Section>
       <Section title="可见范围">
@@ -222,6 +214,15 @@ export function SettingsPage() {
           />
         </List>
       </Section>
+    </Page>
+  );
+}
+
+/** 不收谁的投稿：在 G3 里拒收某人后出现在这里。 */
+export function RefusedPage() {
+  return (
+    <Page title="不收投稿的人">
+      <Empty>没有不收投稿的人</Empty>
     </Page>
   );
 }

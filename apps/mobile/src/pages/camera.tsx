@@ -1,6 +1,6 @@
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
-import { GROUPS, groupById } from "../placeholder/data.js";
+import { findGroup, GROUPS, groupById } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
 import { Avatar, Button, ButtonLink, Field, PhotoBox } from "../ui/atoms.js";
 import { List, Row } from "../ui/List.js";
@@ -27,7 +27,8 @@ export function CameraPage() {
 export function ComposePage() {
   const { location } = useRouter();
   const preset = new URLSearchParams(location.search).get("group");
-  const selected = groupById(preset ?? GROUPS[0]?.id);
+  // 预选的群不存在时按默认选第一个群
+  const selected = findGroup(preset ?? undefined) ?? groupById(GROUPS[0]?.id);
   return (
     <Page title="发照片">
       <PhotoBox label="照片" />

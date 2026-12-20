@@ -50,6 +50,23 @@ function contrast(a: Rgb, b: Rgb): number {
   return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
 }
 
+/** 把 styles.css 拆成规则（选择器列表 + 声明）；文件里没有嵌套的 @media，正则够用。 */
+function cssRules(css: string): { selectors: string[]; body: string }[] {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^@import[^;]*;/gm, "");
+  return [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+    selectors: (match[1] ?? "")
+      .split(",")
+      .map((selector) => selector.trim())
+      .filter(Boolean),
+    body: match[2] ?? "",
+  }));
+}
+
+/** 选择器是否落在某个组件块（BEM：.row、.row__title 都算 row）上。 */
+function inBlock(selector: string, block: string): boolean {
+  return new RegExp(`\\.${block}(?:__[a-z0-9-]+)?(?![a-z0-9_-])`).test(selector);
+}
+
 describe("深色主题与设计变量", () => {
   const tokens = readFileSync(join(srcRoot, "theme/tokens.css"), "utf8");
 
@@ -72,6 +89,13 @@ describe("深色主题与设计变量", () => {
         expect(line, `${name}:${index + 1}`).not.toMatch(COLOR_LITERAL);
       });
     }
+  });
+
+  it("index.html 的网站图标指向已有的 PWA 图标", () => {
+    const html = readFileSync(join(appRoot, "index.html"), "utf8");
+    const href = /<link rel="icon" [^>]*href="\/([^"]+)"/.exec(html)?.[1];
+    expect(href).toBe("pwa-192.png");
+    expect(statSync(join(appRoot, "public", href ?? "")).isFile()).toBe(true);
   });
 
   it("浏览器外壳主题色和页面背景一致", () => {
@@ -114,6 +138,31 @@ describe("深色主题与设计变量", () => {
       }
     }
     expect(contrast(get("color-on-accent"), get("color-accent"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("会按下变色的可点元素里，文字不用三级色（箭头图标除外）", () => {
+    const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
+    // 按下态：带 :active 且换成按下底色的规则，取它的组件块，如 a.row:active → row
+    const pressable = new Set(
+      rules
+        .filter((rule) => rule.body.includes("var(--color-surface-pressed)"))
+        .flatMap((rule) => rule.selectors.filter((selector) => selector.includes(":active")))
+        .map((selector) => /\.([a-z][a-z0-9-]*)/.exec(selector)?.[1] ?? ""),
+    );
+    expect([...pressable].sort()).toEqual(expect.arrayContaining(["icon-button", "row"]));
+    // 三级色在按下底色上只有 4.24，只允许用在非文字的图标上（图标要求 ≥3）
+    const iconOnly = new Set([".row__chevron"]);
+    const tertiaryText = /(?<![\w-])color:\s*var\(--color-text-tertiary\)/;
+    for (const rule of rules.filter((candidate) => tertiaryText.test(candidate.body))) {
+      for (const selector of rule.selectors) {
+        const block = [...pressable].find((name) => inBlock(selector, name));
+        if (block) expect(iconOnly.has(selector), `${selector} 在可按下的 .${block} 里用了三级色`).toBe(true);
+      }
+    }
+    const colors = readTokens(tokens);
+    const bg = parseColor(colors.get("color-bg") ?? "", [0, 0, 0]);
+    const pressed = parseColor(colors.get("color-surface-pressed") ?? "", bg);
+    expect(contrast(parseColor(colors.get("color-text-tertiary") ?? "", bg), pressed)).toBeGreaterThanOrEqual(3);
   });
 
   it("页面不写内联样式", () => {

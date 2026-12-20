@@ -18,9 +18,10 @@ export function PhotoBox({ label }: { label: string }) {
   );
 }
 
+/** 胶囊；传 to 时可点，点按区扩到 44×44。 */
 export function Chip({ children, to }: { children: ReactNode; to?: string }) {
   return to ? (
-    <Link to={to} className="chip">
+    <Link to={to} className="chip tap-target">
       {children}
     </Link>
   ) : (

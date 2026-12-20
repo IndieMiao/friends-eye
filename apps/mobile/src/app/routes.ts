@@ -104,6 +104,7 @@ export const ROUTES = [
   { id: "posts", path: "/me/posts", screens: ["H1"], parent: "/me" },
   { id: "preview", path: "/me/preview", screens: ["H2"], parent: "/me" },
   { id: "settings", path: "/me/settings", screens: ["I1"], parent: "/me" },
+  { id: "refused", path: "/me/settings/refused", screens: ["I1", "G3"], parent: "/me/settings" },
   { id: "blocked", path: "/me/settings/blocked", screens: ["I1"], parent: "/me/settings" },
   { id: "sent", path: "/me/settings/sent", screens: ["I1"], parent: "/me/settings" },
   { id: "myReports", path: "/me/settings/reports", screens: ["I1", "I2"], parent: "/me/settings" },
