@@ -28,6 +28,7 @@ import {
   MyReportsPage,
   PostsPage,
   PreviewPage,
+  RefusedPage,
   SentPage,
   SettingsPage,
 } from "./me.js";
@@ -64,6 +65,7 @@ export const PAGES: Record<RouteId, ComponentType> = {
   posts: PostsPage,
   preview: PreviewPage,
   settings: SettingsPage,
+  refused: RefusedPage,
   blocked: BlockedPage,
   sent: SentPage,
   myReports: MyReportsPage,

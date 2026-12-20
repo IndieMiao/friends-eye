@@ -364,10 +364,18 @@ describe("邀请朋友（A2）", () => {
     expect(server.calls.at(-1)?.body).toEqual({});
   });
 
-  it("不是成员时只显示没有这个群", async () => {
-    fakeServer({ "GET /api/groups/g9": { status: 403, body: { error: "forbidden", message: "无权访问" } } });
-    openAt("/groups/g9/invite");
+  it.each([
+    ["/groups/zzz/invite", "邀请朋友"],
+    ["/groups/zzz/invites", "邀请"],
+  ])("群不存在或不是成员时 %s 只显示没有这个群，可以返回", async (path, title) => {
+    const forbidden: Reply = { status: 403, body: { error: "forbidden", message: "无权访问" } };
+    fakeServer({ "GET /api/groups/zzz": forbidden, "GET /api/me": ME, "GET /api/groups/zzz/invites": forbidden });
+    const { container } = openAt(path);
     expect(await screen.findByText("没有这个群")).toBeTruthy();
+    expect(heading().textContent).toBe(title);
+    expect(container.querySelector(".page")?.textContent).toBe("没有这个群");
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "返回" })).toBeTruthy();
   });
 });
 

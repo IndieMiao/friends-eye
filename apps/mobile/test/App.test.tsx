@@ -108,6 +108,56 @@ describe("子页返回", () => {
   });
 });
 
+describe("设置里的两份名单", () => {
+  it("不收投稿的人和已屏蔽的人各进各的页面", () => {
+    openAt("/me/settings");
+    fireEvent.click(screen.getByRole("link", { name: /不收投稿的人/ }));
+    expect(window.location.pathname).toBe("/me/settings/refused");
+    expect(heading().textContent).toBe("不收投稿的人");
+    expect(screen.getByText("没有不收投稿的人")).toBeTruthy();
+    cleanup();
+    openAt("/me/settings");
+    fireEvent.click(screen.getByRole("link", { name: /已屏蔽的人/ }));
+    expect(window.location.pathname).toBe("/me/settings/blocked");
+    expect(heading().textContent).toBe("已屏蔽的人");
+    expect(screen.getByText("没有屏蔽的人")).toBeTruthy();
+  });
+});
+
+describe("地址里的内容不存在", () => {
+  // 邀请朋友、已发出的邀请读的是后端，群不存在时的空状态在 invite.test.tsx。
+  it.each([
+    ["/groups/zzz", "群聊", "没有这个群"],
+    ["/groups/zzz/settings", "群设置", "没有这个群"],
+    ["/groups/zzz/codes", "本群暗号", "没有这个群"],
+    ["/groups/zzz/codes/new", "新建暗号", "没有这个群"],
+    ["/groups/zzz/codes/c1", "修改暗号", "没有这个群"],
+    ["/groups/g1/codes/zzz", "修改暗号", "没有这个暗号"],
+    ["/groups/zzz/members", "成员", "没有这个群"],
+    ["/groups/zzz/members/m2", "成员", "没有这个群"],
+    ["/groups/g1/members/zzz", "成员", "没有这个成员"],
+    ["/groups/zzz/photos/p1", "照片", "没有这个群"],
+    ["/groups/g1/photos/zzz", "照片", "没有这张照片"],
+    ["/groups/g1/photos/zzz/withdraw", "撤回照片", "没有这张照片"],
+    ["/groups/zzz/messages/p1/reactions", "回应", "没有这个群"],
+    ["/groups/zzz/contribute", "写进谁的主页", "没有这个群"],
+    ["/groups/g1/contribute/zzz", "写进谁的主页", "没有这个成员"],
+    ["/me/inbox/zzz", "预览", "没有这条内容"],
+    ["/me/entries/zzz", "条目", "没有这个条目"],
+  ])("%s 只显示空状态", (path, title, empty) => {
+    const { container } = openAt(path);
+    expect(heading().textContent).toBe(title);
+    expect(container.querySelector(".page")?.textContent).toBe(empty);
+    expect(screen.queryByText("0 人")).toBeNull();
+    expect(screen.queryByRole("button", { name: "返回" })).toBeTruthy();
+  });
+
+  it("发照片预选的群不存在时选第一个群", () => {
+    openAt("/camera/compose?group=zzz");
+    expect(screen.getByText(/只有 深夜食堂 的 6 人能看到/)).toBeTruthy();
+  });
+});
+
 describe("后端连接状态（设置页）", () => {
   it("后端健康时显示正常", async () => {
     openAt("/me/settings");

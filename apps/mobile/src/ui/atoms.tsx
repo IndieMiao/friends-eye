@@ -26,17 +26,24 @@ interface ChipProps {
   selected?: boolean;
 }
 
+/** 胶囊；传 to 或 onClick 时可点，点按区扩到 44×44。 */
 export function Chip({ children, to, onClick, selected }: ChipProps) {
   if (to) {
     return (
-      <Link to={to} className="chip">
+      <Link to={to} className="chip tap-target">
         {children}
       </Link>
     );
   }
   if (onClick) {
     return (
-      <button type="button" className="chip" data-selected={selected} aria-pressed={selected} onClick={onClick}>
+      <button
+        type="button"
+        className="chip tap-target"
+        data-selected={selected}
+        aria-pressed={selected}
+        onClick={onClick}
+      >
         {children}
       </button>
     );

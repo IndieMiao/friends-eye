@@ -26,6 +26,8 @@ const PAGES = [
   "/me/entries/e1",
   "/me/preview",
   "/me/settings",
+  "/me/settings/refused",
+  "/me/settings/blocked",
   "/report/photo/p1",
 ];
 

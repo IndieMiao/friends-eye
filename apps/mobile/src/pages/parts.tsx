@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import {
   type Entry,
@@ -14,9 +15,26 @@ import {
   type TextMessage,
 } from "../placeholder/data.js";
 import { Link } from "../router/Router.js";
-import { Avatar, Chip, PhotoBox } from "../ui/atoms.js";
+import { Avatar, Chip, Empty, PhotoBox } from "../ui/atoms.js";
 import { List, Row } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
+
+/** 地址里的群、成员、照片等不存在时，整页只显示空状态。 */
+export function MissingPage({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string | undefined;
+  children: string;
+}) {
+  return (
+    <Page title={title} subtitle={subtitle}>
+      <Empty>{children}</Empty>
+    </Page>
+  );
+}
 
 /** 回应条占位：数字是假数据，点开进回应名单。 */
 export function ReactionBar({ groupId, messageId, empty }: { groupId: string; messageId: string; empty?: boolean }) {
@@ -71,7 +89,7 @@ export function PhotoCard({ photo, showGroup = false, linked = true }: PhotoCard
       <div className="card__foot">
         <ReactionBar groupId={photo.groupId} messageId={photo.id} empty={photo.commentCount === 0} />
         {linked ? (
-          <Link to={discussion} className="card__comments">
+          <Link to={discussion} className="card__comments tap-target">
             💬 {photo.commentCount}
           </Link>
         ) : null}
@@ -86,7 +104,11 @@ export function MessageBubble({ message }: { message: TextMessage }) {
   return (
     <div className="message" data-mine={mine || undefined}>
       {mine ? null : (
-        <Link to={pathTo("memberProfile", { groupId: message.groupId, memberId: author.id })} aria-label={author.name}>
+        <Link
+          to={pathTo("memberProfile", { groupId: message.groupId, memberId: author.id })}
+          className="message__avatar tap-target"
+          aria-label={author.name}
+        >
           <Avatar name={author.name} size="s" />
         </Link>
       )}

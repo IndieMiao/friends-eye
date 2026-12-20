@@ -111,10 +111,22 @@ export const STORIES: readonly Entry[] = [{ id: "e7", title: "“大雨那天她
 const UNKNOWN_GROUP: Group = { id: "", name: "群聊", memberCount: 0, preview: "", time: "" };
 const UNKNOWN_MEMBER: Member = { id: "", name: "朋友", handle: "" };
 
+/** 按地址里的编号找群，找不到返回 undefined，由页面显示空状态。 */
+export function findGroup(id: string | undefined): Group | undefined {
+  return GROUPS.find((group) => group.id === id);
+}
+
+/** 按地址里的编号找成员，找不到返回 undefined，由页面显示空状态。 */
+export function findMember(id: string | undefined): Member | undefined {
+  return MEMBERS.find((member) => member.id === id);
+}
+
+/** 占位数据内部互相引用时用，编号一定存在。 */
 export function groupById(id: string | undefined): Group {
   return GROUPS.find((group) => group.id === id) ?? { ...UNKNOWN_GROUP, id: id ?? "" };
 }
 
+/** 占位数据内部互相引用时用，编号一定存在。 */
 export function memberById(id: string | undefined): Member {
   return MEMBERS.find((member) => member.id === id) ?? { ...UNKNOWN_MEMBER, id: id ?? "" };
 }
