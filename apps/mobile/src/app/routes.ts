@@ -47,6 +47,7 @@ export const ROUTES = [
     path: "/groups/:groupId",
     // P1、Q1 新账号第一次进群后的邀请提示；L5 被拉进群后时间线从“拉你进了群”开始（FEY-C-30）。
     // C10-*：群聊照片墙模式（FEY-C-10 v1.2 方案 A），A3 点开即 B3 讨论页。
+    // I3：长按自己的消息、照片点“撤回”，在本页底部面板里确认（FEY-C-24）。
     screens: [
       "B2",
       "C3",
@@ -55,6 +56,7 @@ export const ROUTES = [
       "D3",
       "D5",
       "E3",
+      "I3",
       "S1",
       "S2",
       "S3",
@@ -100,6 +102,9 @@ export const ROUTES = [
   { id: "groupCodeNew", path: "/groups/:groupId/codes/new", screens: ["E2"], parent: "/groups/:groupId/codes" },
   { id: "groupCodeEdit", path: "/groups/:groupId/codes/:codeId", screens: ["E2"], parent: "/groups/:groupId/codes" },
   { id: "groupMembers", path: "/groups/:groupId/members", screens: ["I4"], parent: "/groups/:groupId/settings" },
+  // I2 举报：都发到某个群（照片、配文、文字、评论、表情、主页条目和标签、首条印象、成员、群），
+  // 预选的对象写在查询串里（src/pages/reportTarget.ts）。
+  { id: "report", path: "/groups/:groupId/report", screens: ["I2"], parent: "/groups/:groupId" },
   {
     id: "memberProfile",
     path: "/groups/:groupId/members/:memberId",
@@ -109,19 +114,7 @@ export const ROUTES = [
   {
     id: "photo",
     path: "/groups/:groupId/photos/:photoId",
-    screens: ["B3", "B4", "D6", "F1"],
-    parent: "/groups/:groupId",
-  },
-  {
-    id: "photoWithdraw",
-    path: "/groups/:groupId/photos/:photoId/withdraw",
-    screens: ["I3"],
-    parent: "/groups/:groupId/photos/:photoId",
-  },
-  {
-    id: "messageWithdraw",
-    path: "/groups/:groupId/messages/:messageId/withdraw",
-    screens: ["I3"],
+    screens: ["B3", "B4", "D6", "F1", "I3"],
     parent: "/groups/:groupId",
   },
   {
@@ -160,9 +153,6 @@ export const ROUTES = [
   { id: "blocked", path: "/me/settings/blocked", screens: ["I1"], parent: "/me/settings" },
   { id: "sent", path: "/me/settings/sent", screens: ["I1"], parent: "/me/settings" },
   { id: "myReports", path: "/me/settings/reports", screens: ["I1", "I2"], parent: "/me/settings" },
-
-  // 举报（标签、照片、文字、表情、成员都从这里报）
-  { id: "report", path: "/report/:kind/:targetId", screens: ["I2"], parent: "/chats" },
 ] as const satisfies readonly RouteDef[];
 
 export type RouteId = (typeof ROUTES)[number]["id"];

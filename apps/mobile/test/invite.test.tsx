@@ -102,6 +102,8 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(leaveIsGuarded()).toBe(false);
     expect(screen.getByText(`“${accepted.impression}”`)).toBeTruthy();
     expect(screen.getByText("阿哲 · 深夜食堂")).toBeTruthy();
+    // 举报的是这张邀请上的首条印象，不把群编号当成举报对象（FEY-C-9 代码审核 V-15 遗留，FEY-C-24#2）。
+    expect(screen.getByRole("link", { name: "举报" }).getAttribute("href")).toBe("/groups/g9/report?kind=impression");
     // 可见范围写明是这个群的人。
     expect(await screen.findByText("👁 收下后 深夜食堂 的 6 人可见")).toBeTruthy();
 

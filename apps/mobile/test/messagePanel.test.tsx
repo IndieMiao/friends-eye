@@ -271,7 +271,7 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     await longPress(bubble("山顶日出"));
     expect(actionTitles()).toEqual(["回复", "复制文字", "保存图片", "举报"]);
     fireEvent.click(within(panel()).getByRole("button", { name: "举报" }));
-    expect(window.location.pathname).toBe("/report/photo/p1");
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/groups/g1/report?kind=photo&id=p1");
     cleanup();
 
     resetGroupReactions();

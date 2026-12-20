@@ -1,4 +1,4 @@
-import { type ButtonHTMLAttributes, type ReactNode, type Ref, useId } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, type Ref, useEffect, useId, useState } from "react";
 import { Link } from "../router/Router.js";
 import { Icon } from "./Icon.js";
 import type { PressProps } from "./press.js";
@@ -73,7 +73,8 @@ export function Chip({ children, to, onClick, selected, label, press, ref, onRem
   return <span className="chip">{children}</span>;
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" };
+/** danger：确认危险操作（撤回、退群、屏蔽）的那个按钮。 */
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" };
 
 export function Button({ variant = "primary", className, type = "button", ...rest }: ButtonProps) {
   return (
@@ -107,19 +108,25 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
-/** 引用块：朋友写的原话，可带署名，或者一行出处（“🔒 你在 深夜食堂 的评论 · 不可改”）。 */
+/**
+ * 引用块：朋友写的原话，可带署名，或者一行出处（“🔒 你在 深夜食堂 的评论 · 不可改”）。
+ * image 是照片的缩略图（举报页认出要举报的那张），放在原话上面；照片没配文时 children 可以为空。
+ */
 export function Quote({
   children,
   by,
   note,
+  image,
 }: {
-  children: ReactNode;
+  children?: ReactNode;
   by?: string | undefined;
   note?: string | undefined;
+  image?: ReactNode;
 }) {
   return (
     <blockquote className="quote">
-      <p className="quote__text">{children}</p>
+      {image ? <div className="quote__image">{image}</div> : null}
+      {children ? <p className="quote__text">{children}</p> : null}
       {by ? (
         <footer className="quote__by">
           <Avatar name={by} size="s" />
@@ -439,6 +446,20 @@ export function Toast({ children }: { children: ReactNode }) {
       {children}
     </p>
   );
+}
+
+/** 底部轻提示停留多久（毫秒）。 */
+export const TOAST_STAY_MS = 2000;
+
+/** 页面里用的底部轻提示：show(文字) 显示，过 TOAST_STAY_MS 自己收起。返回要放进页面的元素和 show。 */
+export function useToast(): [ReactNode, (text: string) => void] {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    if (!text) return;
+    const timer = window.setTimeout(() => setText(null), TOAST_STAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return [text ? <Toast key="toast">{text}</Toast> : null, setText];
 }
 
 interface SendStateProps {

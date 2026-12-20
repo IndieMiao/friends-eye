@@ -1,6 +1,8 @@
 import { type PointerEvent, type ReactNode, type TouchEvent, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useBackClose } from "../router/Router.js";
+import { Button, ErrorText, FailableAction } from "./atoms.js";
+import { List, Row } from "./List.js";
 
 /** 从把手往下拖超过这么多（像素）松手就关上；往上拖同样距离展开。 */
 export const SHEET_DRAG_CLOSE_PX = 80;
@@ -141,5 +143,83 @@ export function Sheet({
       </div>
     </div>,
     document.body,
+  );
+}
+
+interface ConfirmSheetProps {
+  /** 问句：“撤回这条消息？”“退出 深夜食堂？” */
+  title: string;
+  /** 连带的影响（“小满主页上由它而来的 “🍜 人形美食地图” 会一起下架”）；没有就只问一句。 */
+  detail?: ReactNode;
+  /** 确认按钮上的字（“撤回”“退出”“屏蔽”）。 */
+  confirm: string;
+  /** 提交中按钮上的字。 */
+  busyText: string;
+  busy: boolean;
+  /** 提交失败的原因，原位显示在确认按钮上方；再点就是重试。 */
+  error: string | null;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+/**
+ * 危险操作的确认（交互稿 v2 I3 撤回、I4 退群、H3 屏蔽）：底部面板里一句问话、可选的连带影响，
+ * 左“取消”右确认；点确认才提交，失败在确认按钮上方原位提示，面板不关。
+ */
+export function ConfirmSheet({ title, detail, confirm, busyText, busy, error, onConfirm, onClose }: ConfirmSheetProps) {
+  return (
+    <Sheet title={title} detail={detail} ui="confirm" onClose={onClose}>
+      <div className="actions actions--row">
+        <Button variant="secondary" disabled={busy} onClick={onClose}>
+          取消
+        </Button>
+        <FailableAction error={error}>
+          <Button variant="danger" disabled={busy} onClick={onConfirm}>
+            {busy ? busyText : confirm}
+          </Button>
+        </FailableAction>
+      </div>
+    </Sheet>
+  );
+}
+
+export interface MenuItem {
+  key: string;
+  label: string;
+  tone?: "danger";
+  onClick: () => void;
+}
+
+/**
+ * 点 ⋯ 弹出的一组操作（交互稿 v2 G3 更多操作、H3 屏蔽或举报）：一张列表卡片，下面“取消”。
+ * 就地提交的操作失败时，原因写在列表下方，面板不关。
+ */
+export function MenuSheet({
+  label,
+  items,
+  busy = false,
+  error = null,
+  onClose,
+}: {
+  label: string;
+  items: readonly MenuItem[];
+  busy?: boolean;
+  error?: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet label={label} ui="menu" onClose={onClose}>
+      <List>
+        {items.map((item) => (
+          <Row key={item.key} title={item.label} tone={item.tone ?? "default"} disabled={busy} onClick={item.onClick} />
+        ))}
+      </List>
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      <div className="actions">
+        <Button variant="secondary" onClick={onClose}>
+          取消
+        </Button>
+      </div>
+    </Sheet>
   );
 }

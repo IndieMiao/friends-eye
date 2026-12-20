@@ -66,14 +66,21 @@ export function NavBar({ title, subtitle, onBack, actions, titlePicker, tone, to
   );
 }
 
-interface NavActionProps {
-  icon: IconName;
-  label: string;
-  to: string;
-}
+type NavActionProps = { icon: IconName; label: string } & (
+  | { to: string; onClick?: never }
+  /** 不跳页、在本页弹出底部面板（⋯ 更多操作）。 */
+  | { onClick: () => void; to?: never }
+);
 
-/** 导航栏右侧的图标链接。 */
-export function NavAction({ icon, label, to }: NavActionProps) {
+/** 导航栏右侧的图标链接，或者弹出面板的图标按钮。 */
+export function NavAction({ icon, label, to, onClick }: NavActionProps) {
+  if (onClick) {
+    return (
+      <button type="button" className="icon-button" aria-label={label} aria-haspopup="dialog" onClick={onClick}>
+        <Icon name={icon} />
+      </button>
+    );
+  }
   return (
     <Link to={to} className="icon-button" aria-label={label}>
       <Icon name={icon} />

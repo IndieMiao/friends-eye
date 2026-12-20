@@ -31,6 +31,9 @@ interface RouterValue {
 
 const RouterContext = createContext<RouterValue | null>(null);
 
+/** back() 正连着面板垫的那条一起退掉时，面板关上时不要再自己退一次（history.go 是异步的）。 */
+let leavingOverlay: string | null = null;
+
 /** 每条历史记录带上序号，序号大于 0 说明能在应用内退回。 */
 function historyIndex(): number {
   const state: unknown = window.history.state;
@@ -76,6 +79,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     const onPop = () => {
       const confirmed = confirmedPop.current;
       confirmedPop.current = false;
+      leavingOverlay = null;
       // 地址没变（关底部面板退掉垫的那条）：不算离页，不问。
       const now = readLocation();
       if (`${now.pathname}${now.search}` === here.current.url) {
@@ -108,13 +112,17 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   const back = useCallback(
     (fallback: string) => {
-      if (historyIndex() === 0) {
+      // 从底部面板里退出本页（撤回了这张照片、拒收了这个人）：连面板垫的那条一起退掉，不只是关面板。
+      const overlay = overlayKey();
+      const steps = overlay ? 2 : 1;
+      if (historyIndex() - (steps - 1) <= 0) {
         navigate(fallback, { replace: true });
         return;
       }
       if (!mayLeave()) return;
       confirmedPop.current = true;
-      window.history.back();
+      leavingOverlay = overlay;
+      window.history.go(-steps);
     },
     [navigate, mayLeave],
   );
@@ -183,10 +191,10 @@ export function useBackClose(onClose: () => void): void {
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
-      if (overlayKey() !== key) return;
+      if (overlayKey() !== key || leavingOverlay === key) return;
       const timer = window.setTimeout(() => {
         if (releasing?.key === key) releasing = null;
-        if (overlayKey() === key) window.history.back();
+        if (overlayKey() === key && leavingOverlay !== key) window.history.back();
       }, 0);
       releasing = { key, timer };
     };

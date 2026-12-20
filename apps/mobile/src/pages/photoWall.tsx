@@ -5,6 +5,7 @@ import {
   type PhotoDiscussionResponse,
   type PhotoInfo,
   type PhotoTimelineItem,
+  type TimelineItem,
 } from "@friends-eye/shared";
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchMe } from "../api/account.js";
@@ -20,7 +21,7 @@ import { Composer } from "../ui/Composer.js";
 import { scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
 import { PendingPhotoPost } from "./chatParts.js";
 import { postTime } from "./chatText.js";
-import { useMessageActions, useMessageRow } from "./messageRow.js";
+import { MessageActionsProvider, useMessageActions, useMessageRow } from "./messageRow.js";
 import { mergeItems, useTimeline } from "./timelineData.js";
 
 /** 照片墙一页读多少条时间线（只留其中的照片，一页读满服务器允许的上限）。 */
@@ -59,6 +60,14 @@ export function GroupPhotoWall({ groupId }: WallProps) {
   const [restored, setRestored] = useState(false);
   const autoPages = useRef(0);
   const meId = me.state === "ok" ? me.data.id : null;
+  // 刚撤回的照片：换成服务器给的占位，照片墙只列照片，于是不再显示（FEY-C-24 I3）。
+  const [withdrawnItems, setWithdrawnItems] = useState<readonly TimelineItem[]>([]);
+  const actions = useMemo(
+    () => ({
+      withdrawn: (_target: unknown, item: TimelineItem) => setWithdrawnItems((list) => [...list, item]),
+    }),
+    [],
+  );
 
   const mine = useMemo(
     () => outbox.filter((entry) => entry.groupId === groupId && entry.kind === "photo"),
@@ -67,10 +76,10 @@ export function GroupPhotoWall({ groupId }: WallProps) {
   const photos = useMemo(() => {
     if (timeline.state !== "ok") return [];
     const sent = mine.flatMap((entry) => (entry.kind === "photo" && entry.sent ? [entry.sent] : []));
-    return mergeItems(timeline.items, sent)
+    return mergeItems(mergeItems(timeline.items, sent), withdrawnItems)
       .filter((item): item is PhotoTimelineItem => item.kind === "photo")
       .reverse();
-  }, [timeline, mine]);
+  }, [timeline, mine, withdrawnItems]);
   const pending = mine.filter((entry) => entry.status !== "sent");
 
   const ready = timeline.state === "ok" && !timeline.loadingOlder;
@@ -156,40 +165,42 @@ export function GroupPhotoWall({ groupId }: WallProps) {
   const showMore =
     timeline.hasMore && (photos.length > 0 || autoPages.current >= WALL_AUTO_PAGES || timeline.olderError);
   return (
-    <div className="timeline" data-view="wall" ref={container}>
-      {fresh > 0 ? (
-        <div className="wall__fresh">
-          <Chip
-            onClick={() => {
-              window.scrollTo(0, 0);
-              markSeen();
-            }}
-          >
-            ↑ {fresh} 张新照片
-          </Chip>
-        </div>
-      ) : null}
-      {pending.map((entry) =>
-        entry.kind === "photo" ? <PendingPhotoPost key={entry.clientId} entry={entry} nickname={nickname} /> : null,
-      )}
-      {photos.length === 0 && pending.length === 0 && !timeline.hasMore ? <Empty>还没有照片</Empty> : null}
-      {photos.map((item) => (
-        <WallPost
-          key={item.id}
-          itemId={item.id}
-          photo={item.photo}
-          mine={item.photo.author.id === meId}
-          nickname={nickname}
-        />
-      ))}
-      {showMore || timeline.loadingOlder ? (
-        <div className="actions">
-          <Button variant="secondary" disabled={timeline.loadingOlder} onClick={loadMore}>
-            {timeline.olderError ? "没读到，重试" : "更早的照片"}
-          </Button>
-        </div>
-      ) : null}
-    </div>
+    <MessageActionsProvider value={actions}>
+      <div className="timeline" data-view="wall" ref={container}>
+        {fresh > 0 ? (
+          <div className="wall__fresh">
+            <Chip
+              onClick={() => {
+                window.scrollTo(0, 0);
+                markSeen();
+              }}
+            >
+              ↑ {fresh} 张新照片
+            </Chip>
+          </div>
+        ) : null}
+        {pending.map((entry) =>
+          entry.kind === "photo" ? <PendingPhotoPost key={entry.clientId} entry={entry} nickname={nickname} /> : null,
+        )}
+        {photos.length === 0 && pending.length === 0 && !timeline.hasMore ? <Empty>还没有照片</Empty> : null}
+        {photos.map((item) => (
+          <WallPost
+            key={item.id}
+            itemId={item.id}
+            photo={item.photo}
+            mine={item.photo.author.id === meId}
+            nickname={nickname}
+          />
+        ))}
+        {showMore || timeline.loadingOlder ? (
+          <div className="actions">
+            <Button variant="secondary" disabled={timeline.loadingOlder} onClick={loadMore}>
+              {timeline.olderError ? "没读到，重试" : "更早的照片"}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </MessageActionsProvider>
   );
 }
 

@@ -1,10 +1,19 @@
-import type { OwnProfileEntry, PhotoFeedItem, ProfileEntry } from "@friends-eye/shared";
+import type { AuthorRef, OwnProfileEntry, PhotoFeedItem, ProfileEntry } from "@friends-eye/shared";
 import { type ReactNode, useEffect, useState } from "react";
 import { fetchMe } from "../api/account.js";
 import { fetchMyGroups, fetchPhotoFeed } from "../api/chat.js";
-import type { ApiFailure } from "../api/client.js";
+import type { ApiFailure, ApiResult } from "../api/client.js";
 import { fetchFriends } from "../api/friends.js";
 import { fetchHealth, type HealthState } from "../api/health.js";
+import {
+  fetchMyReports,
+  fetchPrivacy,
+  privacyFailureText,
+  requestPhotoRemoval,
+  setBlocked,
+  setGroupEntriesOpen,
+  setRefused,
+} from "../api/privacy.js";
 import {
   acceptEntry,
   alreadyDecided,
@@ -22,17 +31,19 @@ import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
-import { GROUPS } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
 import { setInboxCount } from "../state/inboxCount.js";
-import { Badge, Button, Chip, Empty, ErrorText, FailableAction } from "../ui/atoms.js";
+import { Avatar, Badge, Button, Chip, Empty, ErrorText, FailableAction, useToast } from "../ui/atoms.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
+import { ConfirmSheet, MenuSheet } from "../ui/Sheet.js";
 import { PhotoPost } from "./chatParts.js";
-import { excerpt } from "./chatText.js";
+import { excerpt, shortDate } from "./chatText.js";
+import { MessageActionsProvider } from "./messageRow.js";
 import { UnavailablePage } from "./parts.js";
 import { EntryCard, ProfileHead, ProfileSections, ScopeLine, sentStatusText, VisitorView } from "./profileParts.js";
+import { REPORT_KIND_LABELS, REPORT_REASON_LABELS, reportPath } from "./reportTarget.js";
 
 const entryPath = (entry: ProfileEntry) => pathTo("entry", { entryId: entry.id });
 
@@ -162,6 +173,8 @@ export function InboxItemPage() {
   const { navigate, back } = useRouter();
   const [busy, setBusy] = useState<Decision | null>(null);
   const [error, setError] = useState<{ action: Decision; text: string } | null>(null);
+  const [more, setMore] = useState(false);
+  const [toast, showToast] = useToast();
   const early = loadingOr("预览", inbox, reload, "没有这条内容");
   if (early || inbox.state !== "ok") return early;
   const entry = inbox.data.entries.find((candidate) => candidate.id === itemId);
@@ -184,10 +197,7 @@ export function InboxItemPage() {
   const failure = (action: Decision) => (error?.action === action ? error.text : null);
 
   return (
-    <Page
-      title="预览"
-      actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "entry", targetId: entry.id })} />}
-    >
+    <Page title="预览" actions={<NavAction icon="more" label="更多操作" onClick={() => setMore(true)} />}>
       <Section title="在你主页上会是这样">
         <EntryCard entry={entry} withSource />
       </Section>
@@ -204,7 +214,81 @@ export function InboxItemPage() {
           </Button>
         </FailableAction>
       </div>
+      {more ? <InboxMoreSheet entry={entry} onToast={showToast} onClose={() => setMore(false)} /> : null}
+      {toast}
     </Page>
+  );
+}
+
+/**
+ * G3 更多操作：不让这个人送到我主页（跨群；这条一起不收，对方看不出来）、不让（或让）这个群的朋友送到我主页、举报这条。
+ * 前两项点了就保存，失败在列表下方原位提示，面板不关。
+ */
+function InboxMoreSheet({
+  entry,
+  onToast,
+  onClose,
+}: {
+  entry: ProfileEntry;
+  onToast: (text: string) => void;
+  onClose: () => void;
+}) {
+  const { navigate, back } = useRouter();
+  const [privacy] = useLoad(fetchPrivacy, `privacy/inbox/${entry.id}`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const author = entry.author.nickname;
+  const groupName = entry.group.name;
+  const open =
+    privacy.state === "ok"
+      ? (privacy.data.groups.find((setting) => setting.group.id === entry.group.id)?.entriesOpen ?? true)
+      : true;
+
+  const refuse = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await setRefused(entry.author.id, true);
+    setBusy(false);
+    // 拒收以后这条也一起不收了，回到待收。
+    if (result.ok) back(pathTo("inbox"));
+    else setError(privacyFailureText(result, "保存"));
+  };
+  const toggleGroup = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await setGroupEntriesOpen(entry.group.id, !open);
+    setBusy(false);
+    if (!result.ok) {
+      setError(privacyFailureText(result, "保存"));
+      return;
+    }
+    onToast(result.data.entriesOpen ? `${groupName} 的朋友可以送到我主页了` : `${groupName} 的朋友不能再送到我主页`);
+    onClose();
+  };
+
+  return (
+    <MenuSheet
+      label="更多操作"
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      items={[
+        { key: "refuse", label: `不让 ${author} 送到我主页`, onClick: () => void refuse() },
+        {
+          key: "group",
+          label: open ? `不让 ${groupName} 的朋友送到我主页` : `让 ${groupName} 的朋友送到我主页`,
+          onClick: () => void toggleGroup(),
+        },
+        {
+          key: "report",
+          label: "举报这条",
+          tone: "danger",
+          onClick: () => navigate(reportPath(entry.group.id, { kind: "entry", id: entry.id, owner: null })),
+        },
+      ]}
+    />
   );
 }
 
@@ -227,6 +311,8 @@ export function EntryPage() {
   const [busy, setBusy] = useState<EntryAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changed, setChanged] = useState<OwnProfileEntry | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [toast, showToast] = useToast();
   const early = loadingOr("条目", profile, reload, "没有这个条目");
   if (early || profile.state !== "ok") return early;
   const loaded = profile.data.entries.find((candidate) => candidate.id === entryId);
@@ -262,10 +348,68 @@ export function EntryPage() {
           <Row title="从主页隐藏" disabled={busy !== null} onClick={() => void run("hide")} />
         )}
         <Row title="移除" tone="danger" disabled={busy !== null} onClick={() => void run("remove")} />
-        <Row title="举报" to={pathTo("report", { kind: "entry", targetId: entry.id })} />
+        {entry.photo ? (
+          <Row title="请求移除群里的原图…" tone="danger" disabled={busy !== null} onClick={() => setRemoving(true)} />
+        ) : null}
+        <Row title="举报" tone="danger" to={reportPath(entry.group.id, { kind: "entry", id: entry.id, owner: null })} />
       </List>
       {error ? <ErrorText>{error}</ErrorText> : null}
+      {removing && entry.photo ? (
+        <PhotoRemovalSheet
+          groupId={entry.group.id}
+          photoId={entry.photo.id}
+          onRemoved={() => back(pathTo("me"))}
+          onReported={() => {
+            setRemoving(false);
+            showToast("已举报");
+          }}
+          onClose={() => setRemoving(false)}
+        />
+      ) : null}
+      {toast}
     </Page>
+  );
+}
+
+/**
+ * 照片条目的“请求移除群里的原图…”（交互稿 v2 G4）：只从主页隐藏不会删群里的原图。
+ * 确认后才提交；被拍的人请求后原图立即下架（由它送来的这条也一起下架），失败在确认按钮上方原位提示。
+ */
+function PhotoRemovalSheet({
+  groupId,
+  photoId,
+  onRemoved,
+  onReported,
+  onClose,
+}: {
+  groupId: string;
+  photoId: string;
+  onRemoved: () => void;
+  onReported: () => void;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await requestPhotoRemoval(groupId, photoId);
+    setBusy(false);
+    if (!result.ok) setError(privacyFailureText(result, "请求"));
+    else if (result.data.status === "removed") onRemoved();
+    else onReported();
+  };
+  return (
+    <ConfirmSheet
+      title="请求移除群里的原图？"
+      confirm="请求移除"
+      busyText="正在请求"
+      busy={busy}
+      error={error}
+      onConfirm={() => void confirm()}
+      onClose={onClose}
+    />
   );
 }
 
@@ -355,11 +499,19 @@ export function PostsPage() {
     });
   };
 
+  // 撤回了的照片不再列出（I3）。
+  const withdrawn = (target: { id: string }) =>
+    setPosts((now) =>
+      now.state === "ok" ? { ...now, photos: now.photos.filter((photo) => photo.id !== target.id) } : now,
+    );
+
   return (
     <Page title="我发过的">
-      {posts.photos.map((photo) => (
-        <PhotoPost key={photo.id} photo={photo} group={photo.group} mine />
-      ))}
+      <MessageActionsProvider value={{ withdrawn }}>
+        {posts.photos.map((photo) => (
+          <PhotoPost key={photo.id} photo={photo} group={photo.group} mine />
+        ))}
+      </MessageActionsProvider>
       {posts.photos.length === 0 && !posts.next ? <Empty>没有照片</Empty> : null}
       {posts.next ? (
         <div className="actions">
@@ -485,28 +637,30 @@ function useHealth(): HealthState {
   return health;
 }
 
-/** I1 设置：投稿权限、可见范围、屏蔽、记录。 */
+/**
+ * I1 设置：不让谁送到我主页（跨群）、可见范围预览、屏蔽、记录。各群“让本群朋友把话送到我主页”的开关在各自的群设置里
+ * （所有者 FEY-C-24#63：权限按群设，不叫“投稿”）。以服务器为准，每次进来重读。
+ */
 export function SettingsPage() {
   const health = useHealth();
+  const [privacy] = useLoad(fetchPrivacy, "privacy");
+  const count = (list: (data: { refused: AuthorRef[]; blocked: AuthorRef[] }) => AuthorRef[]) =>
+    privacy.state === "ok" ? String(list(privacy.data).length) : undefined;
   return (
     <Page title="设置">
-      <Section title="投稿权限">
+      <Section title="送到我主页">
         <List>
-          {GROUPS.map((group) => (
-            <Row key={group.id} title={group.name} trailing="开" />
-          ))}
-          <Row title="不收投稿的人" trailing="0" to={pathTo("refused")} />
+          <Row title="不让 TA 送到我主页" trailing={count((data) => data.refused)} to={pathTo("refused")} />
         </List>
       </Section>
       <Section title="可见范围">
         <List>
-          <Row title="新成员能看到入群前的条目" trailing="关" />
           <Row title="可见范围预览" to={pathTo("preview")} />
         </List>
       </Section>
       <Section title="屏蔽">
         <List>
-          <Row title="已屏蔽的人" trailing="0" to={pathTo("blocked")} />
+          <Row title="已屏蔽的人" trailing={count((data) => data.blocked)} to={pathTo("blocked")} />
         </List>
       </Section>
       <Section title="记录">
@@ -533,27 +687,118 @@ export function SettingsPage() {
   );
 }
 
-/** 不收谁的投稿：在 G3 里拒收某人后出现在这里。 */
+/**
+ * 不收投稿的人、已屏蔽的人：一人一行，行尾“恢复”“取消屏蔽”点了就生效，成功后从列表去掉；
+ * 失败在那一行原位提示，可再点。
+ */
+function PeoplePage({
+  title,
+  empty,
+  pick,
+  action,
+  undo,
+}: {
+  title: string;
+  empty: string;
+  pick: (data: { refused: AuthorRef[]; blocked: AuthorRef[] }) => AuthorRef[];
+  action: string;
+  undo: (userId: string) => Promise<ApiResult<unknown>>;
+}) {
+  const [privacy, reload] = useLoad(fetchPrivacy, `privacy/${title}`);
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<{ id: string; text: string } | null>(null);
+  const early = loadingOr(title, privacy, reload, "没有读到");
+  if (early || privacy.state !== "ok") return early;
+  const people = pick(privacy.data).filter((person) => !gone.has(person.id));
+
+  const run = async (userId: string) => {
+    if (busy) return;
+    setBusy(userId);
+    setError(null);
+    const result = await undo(userId);
+    setBusy(null);
+    if (result.ok) setGone((now) => new Set([...now, userId]));
+    else setError({ id: userId, text: privacyFailureText(result, action) });
+  };
+
+  return (
+    <Page title={title}>
+      {people.length ? (
+        <List>
+          {people.map((person) => (
+            <Row
+              key={person.id}
+              leading={<Avatar name={person.nickname} />}
+              title={person.nickname}
+              detail={error?.id === person.id ? <ErrorText>{error.text}</ErrorText> : undefined}
+              trailing={
+                <RowAction disabled={busy !== null} onClick={() => void run(person.id)}>
+                  {action}
+                </RowAction>
+              }
+            />
+          ))}
+        </List>
+      ) : (
+        <Empty>{empty}</Empty>
+      )}
+    </Page>
+  );
+}
+
+/** 不收谁的投稿（G3 里拒收，跨群）：恢复以后他又能给我投稿。 */
 export function RefusedPage() {
   return (
-    <Page title="不收投稿的人">
-      <Empty>没有不收投稿的人</Empty>
-    </Page>
+    <PeoplePage
+      title="不让 TA 送到我主页"
+      empty="没有不让送到主页的人"
+      pick={(data) => data.refused}
+      action="恢复"
+      undo={(userId) => setRefused(userId, false)}
+    />
   );
 }
 
+/** 已屏蔽的人（成员主页 ⋯ 里屏蔽）：取消屏蔽后主页和投稿恢复。 */
 export function BlockedPage() {
   return (
-    <Page title="已屏蔽的人">
-      <Empty>没有屏蔽的人</Empty>
-    </Page>
+    <PeoplePage
+      title="已屏蔽的人"
+      empty="没有屏蔽的人"
+      pick={(data) => data.blocked}
+      action="取消屏蔽"
+      undo={(userId) => setBlocked(userId, false)}
+    />
   );
 }
 
+/** 我的举报：举报了什么、原因、在哪个群、哪天，处理进度（首版只有“已收到”）。被举报的人看不到。 */
 export function MyReportsPage() {
+  const [reports, reload] = useLoad(fetchMyReports, "reports");
+  const early = loadingOr("我的举报", reports, reload, "没有读到");
+  if (early || reports.state !== "ok") return early;
+  const list = reports.data.reports;
   return (
     <Page title="我的举报">
-      <Empty>没有举报</Empty>
+      {list.length ? (
+        <List>
+          {list.map((report) => (
+            <Row
+              key={report.id}
+              title={
+                report.excerpt
+                  ? `${REPORT_KIND_LABELS[report.targetKind]} “${excerpt(report.excerpt)}”`
+                  : REPORT_KIND_LABELS[report.targetKind]
+              }
+              detail={`${REPORT_REASON_LABELS[report.reason]} · ${report.group.name} · ${shortDate(report.createdAt)}`}
+              trailing="已收到"
+            />
+          ))}
+        </List>
+      ) : (
+        <Empty>没有举报</Empty>
+      )}
     </Page>
   );
 }

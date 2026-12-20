@@ -68,6 +68,7 @@ import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
 import { ReactionSheet } from "./reactionSheet.js";
+import { reportPath } from "./reportTarget.js";
 
 export { CAPTION_MS } from "../state/reactions.js";
 
@@ -591,9 +592,12 @@ export function ReactionsPage() {
                     <NavAction
                       icon="more"
                       label={`举报 ${entry.user.nickname} 的回应`}
-                      to={pathTo("report", {
+                      to={reportPath(groupId, {
                         kind: "reaction",
-                        targetId: `${targetType}-${targetId}-${entry.user.id}`,
+                        targetType: target.type,
+                        id: target.id,
+                        emoji: group.emoji,
+                        userId: entry.user.id,
                       })}
                     />
                   );

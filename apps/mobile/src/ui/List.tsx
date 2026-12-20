@@ -163,6 +163,38 @@ export function CheckRow({ title, leading, trailing, checked, disabled = false, 
   );
 }
 
+interface SwitchRowProps {
+  title: ReactNode;
+  /** 说明行；保存失败时放原位的失败原因。 */
+  detail?: ReactNode | undefined;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+/** 开关的一行（投稿权限）：整行是开关，点了就保存，读屏念“开关，已打开”。 */
+export function SwitchRow({ title, detail, checked, disabled = false, onChange }: SwitchRowProps) {
+  return (
+    <li>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        className="row"
+        data-ui="row"
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+      >
+        <span className="row__text">
+          <span className="row__title">{title}</span>
+          {detail ? <span className="row__detail">{detail}</span> : null}
+        </span>
+        <span className="switch" data-on={checked || undefined} aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
 interface RadioRowProps {
   name: string;
   title: ReactNode;
