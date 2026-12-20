@@ -3,8 +3,10 @@ import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import {
+  findGroup,
+  findMember,
   GROUPS,
-  groupById,
+  type Group,
   INVITE_CODE,
   ME_ID,
   MEMBERS,
@@ -19,7 +21,15 @@ import { Avatar, Button, ButtonLink, Chip, Empty, Field } from "../ui/atoms.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
-import { Composer, MessageBubble, PhotoCard, ProfileHead, ProfileSections } from "./parts.js";
+import { Composer, MessageBubble, MissingPage, PhotoCard, ProfileHead, ProfileSections } from "./parts.js";
+
+const NO_GROUP = "没有这个群";
+const NO_MEMBER = "没有这个成员";
+
+/** 地址里的群；不存在时为 undefined，页面显示 NO_GROUP 空状态。 */
+function useGroupParam(): Group | undefined {
+  return findGroup(useParam("groupId"));
+}
 
 /** B1 群聊列表。 */
 export function ChatsPage() {
@@ -93,7 +103,8 @@ const DEFAULT_GROUP_VIEW: GroupViewId = "timeline";
 
 /** B2 群聊时间线；D 组回应、E3 长按暗号、C3 发送中和 S 组各状态都在这一页上。 */
 export function GroupPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
+  if (!group) return <MissingPage title="群聊">{NO_GROUP}</MissingPage>;
   const view = GROUP_VIEWS[DEFAULT_GROUP_VIEW];
   return (
     <Page
@@ -116,7 +127,8 @@ export function GroupPage() {
 
 /** I4 群设置：暗号、成员、邀请、投稿开关、举报、退群。 */
 export function GroupSettingsPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
+  if (!group) return <MissingPage title="群设置">{NO_GROUP}</MissingPage>;
   const groupId = group.id;
   return (
     <Page title={group.name} subtitle="群设置">
@@ -138,7 +150,8 @@ export function GroupSettingsPage() {
 
 /** A2 邀请朋友：可选首条印象，限次和过期。 */
 export function GroupInvitePage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
+  if (!group) return <MissingPage title="邀请朋友">{NO_GROUP}</MissingPage>;
   return (
     <Page title="邀请朋友" subtitle={group.name}>
       <Field label="先写一句印象（可选）" placeholder="写给要邀请的朋友" />
@@ -155,7 +168,8 @@ export function GroupInvitePage() {
 
 /** A3 已发出的邀请：外部只露邀请人和群名，可撤销。 */
 export function GroupInvitesPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
+  if (!group) return <MissingPage title="已发出的邀请">{NO_GROUP}</MissingPage>;
   return (
     <Page title="已发出的邀请" subtitle={group.name}>
       <List>
@@ -167,7 +181,8 @@ export function GroupInvitesPage() {
 
 /** E1 本群暗号。 */
 export function GroupCodesPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
+  if (!group) return <MissingPage title="本群暗号">{NO_GROUP}</MissingPage>;
   const groupId = group.id;
   return (
     <Page
@@ -196,14 +211,19 @@ export function GroupCodesPage() {
 
 /** E2 新建暗号。 */
 export function GroupCodeNewPage() {
+  const group = useGroupParam();
+  if (!group) return <MissingPage title="新建暗号">{NO_GROUP}</MissingPage>;
   return <CodeForm title="新建暗号" />;
 }
 
 /** E2 修改暗号：改了不影响历史消息。 */
 export function GroupCodeEditPage() {
+  const group = useGroupParam();
   const codeId = useParam("codeId");
   const code = SECRET_CODES.find((candidate) => candidate.id === codeId);
-  return <CodeForm title="修改暗号" emoji={code?.emoji} meaning={code?.meaning} />;
+  if (!group) return <MissingPage title="修改暗号">{NO_GROUP}</MissingPage>;
+  if (!code) return <MissingPage title="修改暗号">没有这个暗号</MissingPage>;
+  return <CodeForm title="修改暗号" emoji={code.emoji} meaning={code.meaning} />;
 }
 
 function CodeForm({
@@ -228,7 +248,8 @@ function CodeForm({
 
 /** 群成员，点进同群访客视图。 */
 export function GroupMembersPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
+  if (!group) return <MissingPage title="成员">{NO_GROUP}</MissingPage>;
   return (
     <Page title="成员" subtitle={group.name}>
       <List>
@@ -248,8 +269,15 @@ export function GroupMembersPage() {
 
 /** H3 同群访客视图：只有该群条目、写一句、屏蔽、举报。 */
 export function MemberProfilePage() {
-  const group = groupById(useParam("groupId"));
-  const member = memberById(useParam("memberId"));
+  const group = useGroupParam();
+  const member = findMember(useParam("memberId"));
+  if (!group) return <MissingPage title="成员">{NO_GROUP}</MissingPage>;
+  if (!member)
+    return (
+      <MissingPage title="成员" subtitle={group.name}>
+        {NO_MEMBER}
+      </MissingPage>
+    );
   return (
     <Page
       title={member.name}
@@ -274,16 +302,17 @@ const COMMENTS = [
 
 /** B3 以照片为根的讨论、B4 定向回复、D6 评论单独挂表情、F1 长按自己的话。 */
 export function PhotoPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
   const photo = photoById(useParam("photoId"));
-  const groupId = group.id;
+  if (!group) return <MissingPage title="照片">{NO_GROUP}</MissingPage>;
   if (!photo) {
     return (
-      <Page title="照片" subtitle={group.name}>
-        <Empty>没有这张照片</Empty>
-      </Page>
+      <MissingPage title="照片" subtitle={group.name}>
+        没有这张照片
+      </MissingPage>
     );
   }
+  const groupId = group.id;
   const mine = photo.authorId === ME_ID;
   return (
     <Page
@@ -323,7 +352,16 @@ export function PhotoPage() {
 
 /** I3 撤回自己的内容，连带主页条目一起下架。 */
 export function PhotoWithdrawPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
+  const photo = photoById(useParam("photoId"));
+  if (!group) return <MissingPage title="撤回照片">{NO_GROUP}</MissingPage>;
+  if (!photo) {
+    return (
+      <MissingPage title="撤回照片" subtitle={group.name}>
+        没有这张照片
+      </MissingPage>
+    );
+  }
   return (
     <Page title="撤回照片" subtitle={group.name}>
       <p className="lead">撤回后，这张照片和由它送到主页的条目一起下架。</p>
@@ -341,8 +379,9 @@ const REACTION_GROUPS = [
 
 /** D4 回应名单：按表情分组，别人那行可举报这个回应。 */
 export function ReactionsPage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
   const messageId = useParam("messageId") ?? "";
+  if (!group) return <MissingPage title="回应">{NO_GROUP}</MissingPage>;
   return (
     <Page title="回应" subtitle={group.name}>
       {REACTION_GROUPS.map((reaction) => (
@@ -368,8 +407,9 @@ export function ReactionsPage() {
 
 /** F2 选朋友：只列同群且开放投稿的人。 */
 export function ContributePage() {
-  const group = groupById(useParam("groupId"));
+  const group = useGroupParam();
   const { location } = useRouter();
+  if (!group) return <MissingPage title="写进谁的主页">{NO_GROUP}</MissingPage>;
   const photo = new URLSearchParams(location.search).get("photo");
   const suffix = photo ? `?photo=${encodeURIComponent(photo)}` : "";
   return (
@@ -390,8 +430,15 @@ export function ContributePage() {
 
 /** F3 确认要送的内容：原话锁定，收下前只有双方能看到。 */
 export function ContributeToPage() {
-  const group = groupById(useParam("groupId"));
-  const member = memberById(useParam("memberId"));
+  const group = useGroupParam();
+  const member = findMember(useParam("memberId"));
+  if (!group) return <MissingPage title="写进谁的主页">{NO_GROUP}</MissingPage>;
+  if (!member)
+    return (
+      <MissingPage title="写进谁的主页" subtitle={group.name}>
+        {NO_MEMBER}
+      </MissingPage>
+    );
   return (
     <Page title={`写给 ${member.name}`} subtitle={group.name}>
       <Section title="原话">
