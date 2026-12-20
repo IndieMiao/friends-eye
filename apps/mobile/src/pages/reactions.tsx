@@ -37,6 +37,7 @@ import {
   loadMeId,
   markSuperSeen,
   type ReplayRequest,
+  refreshQuota,
   requestReplay,
   setQuota,
   takeReplay,
@@ -60,6 +61,7 @@ import {
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { type PressProps, pressProps } from "../ui/press.js";
+import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
@@ -229,12 +231,13 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
     noteAnimation(pending.emoji, done);
   });
 
-  // 失败恢复后按钮轻抖一下。
+  // 失败恢复后按钮轻抖一下；原位提示被输入条挡住时（最后一条）把这一行滚到看得见的地方。
   useEffect(() => {
     if (!failure) return;
     const chip = chips.current.get(failure.emoji);
     if (chip) failFx(chip);
-  }, [failure]);
+    reveal(fold.ref.current);
+  }, [failure, fold.ref]);
 
   // 名单里点了“重播”：回到这里以后取走。
   useEffect(() => {
@@ -337,7 +340,12 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
     noteAnimation(emoji, play());
     void sendSuper(emoji, meaning).then((result) => {
       if (result.ok) setQuota(result.data.quota);
-      else adjustQuota(result.error.error === "super_reaction_limit" ? "out" : 1);
+      else if (result.error.error === "super_reaction_limit") adjustQuota("out");
+      else {
+        // 没扣：先加回来，再以服务器为准重读一次（发出时次数可能还没读到，本地减一没生效）。
+        adjustQuota(1);
+        void refreshQuota();
+      }
     });
   };
 

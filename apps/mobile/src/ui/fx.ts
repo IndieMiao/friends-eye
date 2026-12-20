@@ -26,6 +26,16 @@ export const OUT_PILL_MS = 1600;
 /** 大表情放大 1 倍时字形宽度的一半（52px 的彩色表情字形约 60px 宽）。 */
 const BIG_HALF = 30;
 const MAX_BIG_SCALE = 2.2;
+/** 照片卡上发送人、盖章字离卡片左右边的距离，和两者之间、和大表情之间的空。 */
+const LABEL_INSET = 8;
+const LABEL_GAP = 6;
+/** 留白里大表情和下面第一个标签（发送人或盖章字）之间的空。 */
+const LABEL_TOP = 2;
+/** 留白里要叠发送人、盖章字时，大表情最小缩到几倍（单行文字消息上两样都有时约 0.7 倍）。 */
+const LABELLED_MIN_SCALE = 0.5;
+/** 盖章字盖下来时最大放大到几倍；停住时往左歪几度（绕左边中点转，右端会抬起来）。 */
+const STAMP_PEAK = 1.25;
+const STAMP_TILT = 6;
 
 // ---------- 小工具 ----------
 
@@ -403,6 +413,13 @@ interface Landing {
   y: number;
   /** 大表情最多放大到几倍：不进照片、文字、名字和头像，不越过这条内容的上下边（不掠过上一条的回应条）。 */
   maxScale: number;
+  /** 落在回应条那一行（照片卡）：发送人和盖章字也放在这一行里，不放到大表情下方。 */
+  row: boolean;
+  /** 这条内容的边界（上下各已放宽 8px）：发送人和盖章字不越过它。 */
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
 }
 
 function chipsOf(bar: HTMLElement): HTMLElement[] {
@@ -431,21 +448,90 @@ function landing(parts: BurstHost, target: HTMLElement | null): Landing {
     const y = Math.max(top + BIG_HALF, Math.min(bottom - BIG_HALF, (bubble.y + bubble.b) / 2));
     const side = Math.min(reach + 8, room - reach);
     const vertical = Math.min(y - top, bottom - y);
-    return { x, y, maxScale: Math.max(0.8, Math.min(MAX_BIG_SCALE, side / BIG_HALF, vertical / BIG_HALF)) };
+    return {
+      x,
+      y,
+      maxScale: Math.max(0.8, Math.min(MAX_BIG_SCALE, side / BIG_HALF, vertical / BIG_HALF)),
+      row: false,
+      left: host.x,
+      right: host.r,
+      top,
+      bottom,
+    };
   }
   // 回应条那一行：最后一个表情后面，评论数前面。
   const lastChip = chips.at(-1) ?? box(parts.bar);
+  const edges = { row: true, left: bubble.x + LABEL_INSET, right: bubble.r - LABEL_INSET, top, bottom };
   const comments = parts.host.querySelector(".card__comments");
   const limit = comments ? box(comments).x - 8 : bubble.r - 12;
   const free = limit - lastChip.r - 8;
   const vertical = lastChip.h / 2 + 12;
   if (free >= 40) {
     const scale = Math.max(0.8, Math.min(MAX_BIG_SCALE, free / (BIG_HALF * 2), vertical / BIG_HALF));
-    return { x: lastChip.r + 8 + BIG_HALF * scale, y: lastChip.cy, maxScale: scale };
+    return { x: lastChip.r + 8 + BIG_HALF * scale, y: lastChip.cy, maxScale: scale, ...edges };
   }
   // 这一行也放不下：就落在按下的那个表情上（盖住的是按钮，不是内容）。
   const own = target ? box(target) : lastChip;
-  return { x: own.cx, y: own.cy, maxScale: Math.min(1, vertical / BIG_HALF) };
+  return { x: own.cx, y: own.cy, maxScale: Math.min(1, vertical / BIG_HALF), ...edges };
+}
+
+type Spot = [x: number, y: number];
+
+/**
+ * 发送人和盖章字的位置（左上角），以及为它们让位后的大表情落点。
+ * - 落在留白里（文字消息、评论）：大表情、发送人、盖章字从上往下叠，整叠不越过这条内容的上下边（各放宽 8px）；
+ *   放不下时先把大表情往上挪、再缩小（最小 LABELLED_MIN_SCALE 倍）。
+ * - 落在回应条那一行（照片卡）：两者并排放在这一行里，垂直居中，先放大表情右边，放不下放左边，
+ *   都放不下就在卡片里居中（盖住的是按钮，不是内容）。
+ * 两种情况都按盖章字放到最大时的大小留位置，不越出这条内容的左右边，盖章字不盖住发送人。
+ */
+function placeLabels(
+  land: Landing,
+  who: HTMLElement | null,
+  stamp: HTMLElement | null,
+): { land: Landing; who: Spot | null; stamp: Spot | null } {
+  const whoWidth = who?.offsetWidth ?? 0;
+  const whoHeight = who?.offsetHeight ?? 0;
+  const stampWidth = (stamp?.offsetWidth ?? 0) * STAMP_PEAK;
+  const stampHeight = stamp?.offsetHeight ?? 0;
+  if (land.row) {
+    const bigHalf = BIG_HALF * land.maxScale;
+    const gap = who && stamp ? LABEL_GAP : 0;
+    const width = whoWidth + gap + stampWidth;
+    const afterBig = land.x + bigHalf + LABEL_GAP;
+    const beforeBig = land.x - bigHalf - LABEL_GAP - width;
+    const x =
+      afterBig + width <= land.right
+        ? afterBig
+        : beforeBig >= land.left
+          ? beforeBig
+          : Math.max(land.left, Math.min(land.right - width, land.x - width / 2));
+    return {
+      land,
+      who: who ? [x, land.y - whoHeight / 2] : null,
+      stamp: stamp ? [x + whoWidth + gap, land.y - stampHeight / 2] : null,
+    };
+  }
+  if (!who && !stamp) return { land, who: null, stamp: null };
+  // 大表情下面这一叠的高度：盖章字从中线往上下各长 (STAMP_PEAK - 1) / 2，歪过去以后右端再抬起 rise。
+  const rise = stampWidth * Math.sin((STAMP_TILT * Math.PI) / 180);
+  const whoBlock = who ? LABEL_TOP + whoHeight : 0;
+  const stampGap = (who ? LABEL_GAP : LABEL_TOP) + rise + (stampHeight * (STAMP_PEAK - 1)) / 2;
+  const stampBlock = stamp ? stampGap + stampHeight * (1 + (STAMP_PEAK - 1) / 2) : 0;
+  const below = whoBlock + stampBlock;
+  const bigHalf = Math.max(
+    BIG_HALF * LABELLED_MIN_SCALE,
+    Math.min(BIG_HALF * land.maxScale, (land.bottom - land.top - below) / 2),
+  );
+  const y = Math.max(land.top + bigHalf, Math.min(land.y, land.bottom - below - bigHalf));
+  const fitted = { ...land, y, maxScale: bigHalf / BIG_HALF };
+  const clampX = (width: number) => Math.max(land.left, Math.min(land.right - width, land.x - width / 2));
+  const whoY = y + bigHalf + LABEL_TOP;
+  return {
+    land: fitted,
+    who: who ? [clampX(whoWidth), whoY] : null,
+    stamp: stamp ? [clampX(stampWidth), y + bigHalf + whoBlock + stampGap] : null,
+  };
 }
 
 // ---------- 普通回应 ----------
@@ -861,7 +947,7 @@ const at = (x: number, y: number, scale = 1, rotate = 0, sx = 1, sy = 1) =>
  * 约 0.58 秒两道冲击波，24 个表情和 64 片彩纸从气泡四边炸开，气泡抖一下、外圈发光 1 秒；1.1–1.6 秒大表情回到按钮。
  */
 function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise<void> {
-  const land = landing(parts, options.chip?.() ?? null);
+  const landed = landing(parts, options.chip?.() ?? null);
   const colors = colorsOf(emoji);
   const k = (options.strength ?? 1) * lowEnd();
   const bubble = box(parts.bubble);
@@ -871,21 +957,13 @@ function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise
   big.className = "fx-big";
   big.textContent = emoji;
   root.append(big);
-  const viewport = document.documentElement.clientWidth;
-  // 别人发的：大表情下方写发送人。名字条不跟着大表情缩放，放在落点下方。
+  // 别人发的：写发送人；本群暗号：盖章字。两者都不跟着大表情缩放，位置见 placeLabels。
   let who: HTMLDivElement | null = null;
   if (options.who) {
     who = document.createElement("div");
     who.className = "fx-who";
     who.textContent = options.who;
     root.append(who);
-    const width = who.offsetWidth;
-    const x = Math.max(6, Math.min(viewport - width - 6, land.x - width / 2));
-    who.style.transform = `translate(${x}px, ${land.y + BIG_HALF * Math.min(land.maxScale, 1.25) + 2}px)`;
-    who.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], {
-      duration: BURST_MS,
-      fill: "forwards",
-    });
   }
   let stamp: HTMLDivElement | null = null;
   if (options.stamp) {
@@ -893,11 +971,17 @@ function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise
     stamp.className = "fx-stamp";
     stamp.textContent = `${options.stamp}！`;
     root.append(stamp);
-    const width = stamp.offsetWidth;
-    const x = Math.max(6, Math.min(viewport - width - 6, land.x - width / 2));
-    const below = land.y + BIG_HALF * Math.min(land.maxScale, 1.25) + (who ? who.offsetHeight + 6 : 4);
-    stamp.style.transform = `translate(${x}px, ${below}px)`;
   }
+  const { land, ...spots } = placeLabels(landed, who, stamp);
+  if (who && spots.who) {
+    who.style.transform = `translate(${spots.who[0]}px, ${spots.who[1]}px)`;
+    who.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], {
+      duration: BURST_MS,
+      fill: "forwards",
+    });
+  }
+  // 位置用 translate 属性：盖章字的 scale、rotate 动画只绕它自己转，不会把位置一起放大、转走。
+  if (stamp && spots.stamp) stamp.style.translate = `${spots.stamp[0]}px ${spots.stamp[1]}px`;
 
   const chipNow = options.chip?.();
   const back = chipNow ? box(chipNow) : { cx: land.x, cy: land.y };
@@ -927,14 +1011,15 @@ function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise
     ],
     { duration: BURST_MS, easing: "ease-in-out", fill: "forwards" },
   );
+  const tilt = `-${STAMP_TILT}deg`;
   stamp?.animate(
     [
       { opacity: 0, scale: "0.3", rotate: "-14deg" },
       { opacity: 0, offset: 0.34 },
-      { opacity: 1, scale: "1.25", rotate: "-6deg", offset: 0.42 },
-      { opacity: 1, scale: "1", rotate: "-6deg", offset: 0.5 },
-      { opacity: 1, scale: "1", rotate: "-6deg", offset: 0.82 },
-      { opacity: 0, scale: "1", rotate: "-6deg" },
+      { opacity: 1, scale: String(STAMP_PEAK), rotate: tilt, offset: 0.42 },
+      { opacity: 1, scale: "1", rotate: tilt, offset: 0.5 },
+      { opacity: 1, scale: "1", rotate: tilt, offset: 0.82 },
+      { opacity: 0, scale: "1", rotate: tilt },
     ],
     { duration: BURST_MS, fill: "forwards" },
   );

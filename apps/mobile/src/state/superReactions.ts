@@ -87,24 +87,38 @@ const SEEN_KEY = "fey.superSeen";
 /** 本机最多记这么多条，旧的先丢。 */
 export const SUPER_SEEN_LIMIT = 500;
 
-function readSeen(): string[] {
+/** 上次读到的原文和解析结果：原文没变就不再解析（回应条每次渲染都要查）。 */
+let seenCache: { raw: string | null; ids: string[]; set: ReadonlySet<string> } | null = null;
+
+function readSeen(): { ids: string[]; set: ReadonlySet<string> } {
+  let raw: string | null = null;
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+    raw = window.localStorage.getItem(SEEN_KEY);
   } catch {
-    return [];
+    // 读不到时当作都没看过。
   }
+  if (seenCache?.raw === raw) return seenCache;
+  let ids: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(raw ?? "[]");
+    if (Array.isArray(parsed)) ids = parsed.filter((id): id is string => typeof id === "string");
+  } catch {
+    // 坏数据当作都没看过。
+  }
+  seenCache = { raw, ids, set: new Set(ids) };
+  return seenCache;
 }
 
 /** 这条超级回应在这台手机上播过没有。 */
 export function isSuperSeen(id: string): boolean {
-  return readSeen().includes(id);
+  return readSeen().set.has(id);
 }
 
 /** 记下已经播过（或是自己发的），之后不再自动播。 */
 export function markSuperSeen(ids: readonly string[]): void {
   if (ids.length === 0) return;
-  const seen = readSeen().filter((id) => !ids.includes(id));
+  const marking = new Set(ids);
+  const seen = readSeen().ids.filter((id) => !marking.has(id));
   const next = [...seen, ...ids].slice(-SUPER_SEEN_LIMIT);
   try {
     window.localStorage.setItem(SEEN_KEY, JSON.stringify(next));
@@ -145,5 +159,6 @@ export function resetSuperReactionState(): void {
   loading = null;
   me = null;
   replay = null;
+  seenCache = null;
   emit();
 }

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import {
+  currentQuota,
   isSuperSeen,
   markSuperSeen,
   resetSuperReactionState,
@@ -159,6 +160,8 @@ describe("长按回应条上的表情发超级回应（FEY-C-26）", () => {
     const failed = await within(bar()).findByRole("alert");
     expect(failed.textContent).toBe("⚠ 超级回应没发出去");
     expect(laugh().textContent).toBe("😂 2");
+    // 没扣：次数还是服务器上的 4。
+    await waitFor(() => expect(currentQuota()?.remaining).toBe(4));
     expect(laugh().getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(within(bar()).getByRole("button", { name: "重试" }));
     await waitFor(() => expect(laugh().textContent).toBe("😂 3"));
@@ -252,5 +255,16 @@ describe("别人发的超级回应看过没有", () => {
     markSuperSeen(Array.from({ length: SUPER_SEEN_LIMIT }, (_, index) => `x${index}`));
     expect(isSuperSeen("a")).toBe(false);
     expect(isSuperSeen(`x${SUPER_SEEN_LIMIT - 1}`)).toBe(true);
+  });
+
+  it("本机记录被清掉或改掉时按新的算", () => {
+    markSuperSeen(["a"]);
+    expect(isSuperSeen("a")).toBe(true);
+    window.localStorage.clear();
+    expect(isSuperSeen("a")).toBe(false);
+    window.localStorage.setItem("fey.superSeen", JSON.stringify(["b"]));
+    expect(isSuperSeen("b")).toBe(true);
+    window.localStorage.setItem("fey.superSeen", "坏数据");
+    expect(isSuperSeen("b")).toBe(false);
   });
 });
