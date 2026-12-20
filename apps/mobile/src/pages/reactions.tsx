@@ -338,8 +338,8 @@ export function ReactionsPage() {
               <Row
                 key={group.emoji}
                 leading={<span className="emoji">{group.emoji}</span>}
-                title={group.codeword ? group.codeword.meaning : group.emoji}
-                trailing={group.count}
+                title={`${group.count} 人`}
+                detail={group.codeword?.meaning}
                 onClick={() => remove(group.emoji)}
               />
             ))}
