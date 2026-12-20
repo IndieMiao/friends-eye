@@ -80,6 +80,7 @@ describe("readConfig", () => {
       reactionsPerUserPerTarget: 20,
       superReactionsPerDay: 5,
       superReactionTimeZone: "Asia/Shanghai",
+      longPressHintLimit: 2,
     });
     const { reactions } = readConfig({
       FEY_CODEWORD_LIMIT: "3",
@@ -87,6 +88,7 @@ describe("readConfig", () => {
       FEY_REACTIONS_PER_USER_PER_TARGET: "5",
       FEY_SUPER_REACTIONS_PER_DAY: "2",
       FEY_SUPER_REACTION_TIME_ZONE: "America/New_York",
+      FEY_LONG_PRESS_HINT_LIMIT: "3",
     });
     expect(reactions).toEqual({
       codewordLimit: 3,
@@ -94,11 +96,13 @@ describe("readConfig", () => {
       reactionsPerUserPerTarget: 5,
       superReactionsPerDay: 2,
       superReactionTimeZone: "America/New_York",
+      longPressHintLimit: 3,
     });
     expect(() => readConfig({ FEY_CODEWORD_LIMIT: "0" })).toThrow(/FEY_CODEWORD_LIMIT/);
     expect(() => readConfig({ FEY_CODEWORD_EDITORS: "owner" })).toThrow(/FEY_CODEWORD_EDITORS/);
     expect(() => readConfig({ FEY_SUPER_REACTIONS_PER_DAY: "0" })).toThrow(/FEY_SUPER_REACTIONS_PER_DAY/);
     expect(() => readConfig({ FEY_SUPER_REACTION_TIME_ZONE: "Mars/Olympus" })).toThrow(/FEY_SUPER_REACTION_TIME_ZONE/);
+    expect(() => readConfig({ FEY_LONG_PRESS_HINT_LIMIT: "0" })).toThrow(/FEY_LONG_PRESS_HINT_LIMIT/);
   });
 
   it("拒绝非法端口", () => {

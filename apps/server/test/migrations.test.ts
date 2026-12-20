@@ -21,6 +21,7 @@ const TABLES = [
   "codewords",
   "entry_closures",
   "entry_refusals",
+  "gesture_settings",
   "group_codes",
   "group_pulls",
   "groups",

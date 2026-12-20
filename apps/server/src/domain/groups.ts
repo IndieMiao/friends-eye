@@ -19,6 +19,7 @@ import {
 } from "../db/schema.js";
 import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
 import { ApiFailure, forbidden } from "./errors.js";
+import { deleteGestures } from "./gestures.js";
 import { hashCode, newGroupCode, normalizeCode, randomId } from "./secrets.js";
 import { cleanLine } from "./text.js";
 
@@ -187,6 +188,7 @@ export function getWelcome(db: Db, groupId: string, userId: string): GroupWelcom
  * 立即 403 或不再列出——每个请求都现查成员关系，已登录的会话也一样。另外：
  * - 本人在这个群作为作者或本人的主页条目记成已移除，重新入群也不恢复；
  * - 本人在这个群发出、还没撤销的邀请一起撤销，拉人进群还没回复的也撤销（FEY-C-31）；本人这个群的投稿开关删掉。
+ * - 本人在这个群的手势设置（双击表情、新人长按提示，FEY-C-35）删掉，重新入群按新人算。
  * 本人在群里发过的内容留在群里，要撤回请在退群前撤回。
  */
 export function leaveGroup(db: Db, groupId: string, userId: string, now: Date): void {
@@ -217,6 +219,7 @@ export function leaveGroup(db: Db, groupId: string, userId: string, now: Date): 
       tx.delete(entryClosures)
         .where(and(eq(entryClosures.groupId, groupId), eq(entryClosures.userId, userId)))
         .run();
+      deleteGestures(tx, groupId, userId);
     },
     { behavior: "immediate" },
   );

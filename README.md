@@ -76,7 +76,7 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_PHOTO_DIR`       | 照片文件的存放目录（相对后端目录） | `data/photos`       |
 | `FEY_PHOTO_MAX_BYTES` | 上传照片的大小上限（字节），正整数 | `20971520`（20 MB） |
 
-表情回应、超级回应、本群暗号和通知（集中在 `packages/shared/src/config.ts`，接口清单见 `docs/plans/C-19.md`、`docs/plans/C-25.md`）：
+表情回应、超级回应、本群暗号和通知（集中在 `packages/shared/src/config.ts`，接口清单见 `docs/plans/C-19.md`、`docs/plans/C-25.md`，双击表情和新人提示见 `docs/plans/C-35.md`）：
 
 | 环境变量                            | 作用                                                          | 默认值          |
 | ----------------------------------- | ------------------------------------------------------------- | --------------- |
@@ -85,6 +85,7 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_REACTIONS_PER_USER_PER_TARGET` | 一个人在同一条内容上最多同时点几种表情，正整数                | `20`            |
 | `FEY_SUPER_REACTIONS_PER_DAY`       | 每人每天能发几次超级回应，正整数                              | `5`             |
 | `FEY_SUPER_REACTION_TIME_ZONE`      | 超级回应次数按哪个时区的 0 点恢复（IANA 时区名）              | `Asia/Shanghai` |
+| `FEY_LONG_PRESS_HINT_LIMIT`         | 新人“长按消息可以回应”提示在每个群最多显示几次，正整数        | `2`             |
 
 后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
 
