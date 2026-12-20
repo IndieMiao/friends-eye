@@ -98,6 +98,7 @@ function comment(
     photoId: "p1",
     author,
     text,
+    withdrawn: false,
     createdAt: T0,
     parentId: replyTo?.commentId ?? null,
     replyTo,
@@ -343,6 +344,53 @@ describe("B2 群聊时间线", () => {
     expect(heading().textContent).toBe("群聊");
     expect(page().textContent).toBe("没有这个群");
     expect(screen.queryByLabelText("发消息")).toBeNull();
+  });
+});
+
+describe("撤回了的内容只留一行占位（FEY-C-23，交互稿 I3）", () => {
+  it("时间线上撤回的消息、照片和被拍的人移除的照片只写一行，不带原文；讨论里撤回的评论也一样", async () => {
+    const withdrawn = (id: string, was: "text" | "photo", withdrawnBy: "author" | "subject"): TimelineItem => ({
+      kind: "withdrawn",
+      id,
+      groupId: "g1",
+      author: AZHE,
+      createdAt: T0,
+      was,
+      withdrawnBy,
+    });
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": {
+        body: {
+          items: [
+            withdrawn("w1", "text", "author"),
+            withdrawn("w2", "photo", "author"),
+            withdrawn("w3", "photo", "subject"),
+            textItem("i4", AQI, "我十点半才下班 😭", T0),
+          ],
+          hasMore: false,
+        },
+      },
+    });
+    openAt("/groups/g1");
+    await screen.findByText("我十点半才下班 😭");
+    expect(screen.getByText("阿哲撤回了一条消息")).toBeTruthy();
+    expect(screen.getByText("阿哲撤回了一张照片")).toBeTruthy();
+    expect(screen.getByText("一张照片已按被拍的人要求移除")).toBeTruthy();
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getAllByText("🙂＋")).toHaveLength(1);
+    cleanup();
+
+    const gone: PhotoComment = { ...C1, text: null, withdrawn: true };
+    fakeServer({
+      "GET /api/groups/g1/photos/p1": { body: { ...DISCUSSION, threads: [{ ...gone, replies: [] }] } },
+      "GET /api/me": ME,
+    });
+    openAt("/groups/g1/photos/p1");
+    await screen.findByText("阿哲撤回了一条评论");
+    expect(screen.queryByText(/47 家面馆/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "回复" })).toBeNull();
   });
 });
 

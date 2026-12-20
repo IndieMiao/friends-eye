@@ -27,9 +27,9 @@ export interface PageQuery {
 /** 同一毫秒发出的内容按插入顺序排：时间相同再比 rowid。 */
 export const messageRowid = sql<number>`${messages}.rowid`;
 
-/** 照片的评论和回复总数。 */
+/** 照片的评论和回复总数，撤回了的不算。 */
 export const photoCommentCount = (photoId: AnySQLiteColumn) =>
-  sql<number>`(select count(*) from ${photoComments} where ${photoComments.photoId} = ${photoId})`;
+  sql<number>`(select count(*) from ${photoComments} where ${photoComments.photoId} = ${photoId} and ${photoComments.withdrawnAt} is null)`;
 
 /** 时间线条目连同作者和照片一起查出来的一行。 */
 const timelineColumns = {
@@ -39,6 +39,8 @@ const timelineColumns = {
   text: messages.text,
   clientId: messages.clientId,
   createdAt: messages.createdAt,
+  withdrawnAt: messages.withdrawnAt,
+  withdrawReason: messages.withdrawReason,
   authorId: users.id,
   authorNickname: users.nickname,
   photoId: photos.id,
@@ -98,6 +100,10 @@ function reactionTargetOf(row: TimelineRow) {
 function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): TimelineItem {
   const author: AuthorRef = { id: row.authorId, nickname: row.authorNickname };
   const base = { id: row.id, groupId: row.groupId, author, createdAt: row.createdAt.toISOString() };
+  // 撤回了的只留占位：不带原文、照片和回应（FEY-C-23）。
+  if (row.withdrawnAt !== null) {
+    return { ...base, kind: "withdrawn", was: row.kind, withdrawnBy: row.withdrawReason ?? "author" };
+  }
   if (row.kind === "photo") {
     if (row.photoId === null) throw new Error(`照片消息 ${row.id} 缺少照片`);
     return {
@@ -126,7 +132,7 @@ function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): Timeline
 
 /** 查出若干行并带上回应条；userId 用来标出哪些表情是我点的。 */
 function toTimelineItems(q: Q, rows: TimelineRow[], userId: string): TimelineItem[] {
-  const reactionsOf = loadReactions(q, userId, rows.map(reactionTargetOf));
+  const reactionsOf = loadReactions(q, userId, rows.filter((row) => row.withdrawnAt === null).map(reactionTargetOf));
   return rows.map((row) => toTimelineItem(row, reactionsOf));
 }
 
@@ -206,7 +212,7 @@ function messageCursor(db: Db, groupId: string, messageId: string, joinedAt: Dat
 }
 
 /**
- * 读群时间线。只返回入群之后发的条目；一页内按时间从早到晚。
+ * 读群时间线。只返回入群之后发的条目；一页内按时间从早到晚。撤回了的留一条占位，翻页游标照常可用。
  * 不带游标读最新一页，before 往前翻，after 取之后新发的。
  */
 export function listTimeline(db: Db, groupId: string, userId: string, query: PageQuery): TimelineResponse {

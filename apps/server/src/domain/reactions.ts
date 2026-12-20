@@ -39,8 +39,8 @@ interface ResolvedTarget extends ReactionTarget {
 }
 
 /**
- * 找到地址里这个群里、当前用户看得到的一条内容。内容不存在、不在这个群、不是成员、
- * 内容发在他入群之前，一律 403，和照片接口一样不暴露内容是否存在。评论跟着照片走。
+ * 找到地址里这个群里、当前用户看得到的一条内容。内容不存在或已撤回、不在这个群、不是成员、
+ * 内容发在他入群之前，一律 403，和照片接口一样不暴露内容是否存在。评论跟着照片走：照片撤回了，评论也读不到。
  */
 export function resolveTarget(q: Q, groupId: string, target: ReactionTarget, userId: string): ResolvedTarget {
   if (target.type === "photo") {
@@ -56,7 +56,7 @@ export function resolveTarget(q: Q, groupId: string, target: ReactionTarget, use
         createdAt: messages.createdAt,
       })
       .from(messages)
-      .where(eq(messages.id, target.id))
+      .where(and(eq(messages.id, target.id), isNull(messages.withdrawnAt)))
       .get();
     if (!row || row.groupId !== groupId) throw forbidden();
     if (!canSeeGroupContent(joinedAtOf(q, groupId, userId), row.createdAt)) throw forbidden();
@@ -67,7 +67,8 @@ export function resolveTarget(q: Q, groupId: string, target: ReactionTarget, use
     .select({ authorId: photoComments.authorId, groupId: photos.groupId, photoCreatedAt: photos.createdAt })
     .from(photoComments)
     .innerJoin(photos, eq(photos.id, photoComments.photoId))
-    .where(eq(photoComments.id, target.id))
+    .innerJoin(messages, eq(messages.photoId, photos.id))
+    .where(and(eq(photoComments.id, target.id), isNull(photoComments.withdrawnAt), isNull(messages.withdrawnAt)))
     .get();
   if (!row || row.groupId !== groupId) throw forbidden();
   if (!canSeeGroupContent(joinedAtOf(q, groupId, userId), row.photoCreatedAt)) throw forbidden();

@@ -6,14 +6,14 @@ import {
   type PhotoThread,
   type ReactionSummary,
 } from "@friends-eye/shared";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { photoComments, users } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { invalidInput } from "./errors.js";
 import { notifyMentions, notifyReply } from "./notifications.js";
 import { checkVisiblePhoto, requireVisiblePhoto } from "./photos.js";
-import { loadReactions } from "./reaction-summary.js";
+import { emptyReactions, loadReactions } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
 import type { Created } from "./timeline.js";
@@ -27,6 +27,8 @@ interface CommentRow {
   rootId: string | null;
   text: string;
   createdAt: Date;
+  withdrawnAt: Date | null;
+  withdrawReason: "author" | "parent" | null;
   authorId: string;
   authorNickname: string;
 }
@@ -40,6 +42,8 @@ function commentSelect(q: Q) {
       rootId: photoComments.rootId,
       text: photoComments.text,
       createdAt: photoComments.createdAt,
+      withdrawnAt: photoComments.withdrawnAt,
+      withdrawReason: photoComments.withdrawReason,
       authorId: users.id,
       authorNickname: users.nickname,
     })
@@ -51,34 +55,39 @@ function authorOf(row: CommentRow): AuthorRef {
   return { id: row.authorId, nickname: row.authorNickname };
 }
 
+/** 撤回了的评论只留占位：不带原文和回应。 */
 function toComment(row: CommentRow, parent: CommentRow | undefined, reactions: ReactionSummary): PhotoComment {
+  const withdrawn = row.withdrawnAt !== null;
   return {
     id: row.id,
     photoId: row.photoId,
     author: authorOf(row),
-    text: row.text,
+    text: withdrawn ? null : row.text,
+    withdrawn,
     createdAt: row.createdAt.toISOString(),
     parentId: row.parentId,
     replyTo: parent ? { commentId: parent.id, author: authorOf(parent) } : null,
-    reactions,
+    reactions: withdrawn ? emptyReactions() : reactions,
   };
 }
 
 /**
  * 以照片为根的讨论：照片本身，加上全部直接评论；每条直接评论下平铺它的全部回复（含回复的回复），
  * 每条回复写明回的是哪一条评论、谁写的。
+ * 作者撤回的评论留一条占位；因为它回复的那条被撤回而跟着下架的（parent）不列（FEY-C-23）。
  */
 export function getPhotoDiscussion(db: Db, groupId: string, photoId: string, userId: string): PhotoDiscussionResponse {
   const photo = requireVisiblePhoto(db, groupId, photoId, userId);
-  const rows = commentSelect(db)
+  const all = commentSelect(db)
     .where(eq(photoComments.photoId, photoId))
     .orderBy(asc(photoComments.createdAt), asc(commentRowid))
     .all();
+  const rows = all.filter((row) => row.withdrawReason !== "parent");
   const byId = new Map(rows.map((row) => [row.id, row]));
   const reactionsOf = loadReactions(
     db,
     userId,
-    rows.map((row) => ({ type: "comment" as const, id: row.id })),
+    rows.filter((row) => row.withdrawnAt === null).map((row) => ({ type: "comment" as const, id: row.id })),
   );
   const threads: PhotoThread[] = [];
   const threadById = new Map<string, PhotoThread>();
@@ -97,7 +106,7 @@ export function getPhotoDiscussion(db: Db, groupId: string, photoId: string, use
   return { photo, threads };
 }
 
-function getComment(q: Q, commentId: string, userId: string): PhotoComment {
+export function getComment(q: Q, commentId: string, userId: string): PhotoComment {
   const row = commentSelect(q).where(eq(photoComments.id, commentId)).get();
   if (!row) throw new Error(`找不到评论 ${commentId}`);
   const parent = row.parentId === null ? undefined : commentSelect(q).where(eq(photoComments.id, row.parentId)).get();
@@ -143,8 +152,15 @@ export function addPhotoComment(
         const parent = tx
           .select({ id: photoComments.id, rootId: photoComments.rootId, authorId: photoComments.authorId })
           .from(photoComments)
-          .where(and(eq(photoComments.id, input.replyTo), eq(photoComments.photoId, photoId)))
+          .where(
+            and(
+              eq(photoComments.id, input.replyTo),
+              eq(photoComments.photoId, photoId),
+              isNull(photoComments.withdrawnAt),
+            ),
+          )
           .get();
+        // 撤回了的评论不能再回复。
         if (!parent) throw invalidInput("要回复的评论不在这张照片下");
         parentId = parent.id;
         rootId = parent.rootId ?? parent.id;

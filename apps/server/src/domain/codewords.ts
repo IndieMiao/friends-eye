@@ -12,7 +12,7 @@ import type { Db } from "../db/index.js";
 import { codewords, codewordVersions, groups, reactions, users } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { ApiFailure, forbidden } from "./errors.js";
-import { isActiveReaction } from "./reaction-summary.js";
+import { isActiveReaction, reactionTargetLive } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { cleanEmoji, cleanLine, cleanText } from "./text.js";
 import { requireJoinedAt } from "./visibility.js";
@@ -63,14 +63,14 @@ function codewordSelect(q: Q) {
 
 type CodewordRow = Awaited<ReturnType<ReturnType<typeof codewordSelect>["all"]>>[number];
 
-/** 一批暗号（各个版本合计）现在挂着的回应数。 */
+/** 一批暗号（各个版本合计）现在挂着的回应数；内容撤回了的不算。 */
 function useCounts(q: Q, codewordIds: string[]): Map<string, number> {
   if (codewordIds.length === 0) return new Map();
   const rows = q
     .select({ codewordId: codewordVersions.codewordId, n: count() })
     .from(reactions)
     .innerJoin(codewordVersions, eq(codewordVersions.id, reactions.codewordVersionId))
-    .where(and(inArray(codewordVersions.codewordId, codewordIds), isActiveReaction))
+    .where(and(inArray(codewordVersions.codewordId, codewordIds), isActiveReaction, reactionTargetLive))
     .groupBy(codewordVersions.codewordId)
     .all();
   return new Map(rows.map((row) => [row.codewordId, row.n]));

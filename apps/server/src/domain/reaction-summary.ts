@@ -6,7 +6,7 @@ import type {
   ReactionTargetType,
 } from "@friends-eye/shared";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { codewordVersions, reactionClosures, reactions, users } from "../db/schema.js";
+import { codewordVersions, messages, photoComments, reactionClosures, reactions, users } from "../db/schema.js";
 import type { Q } from "./accounts.js";
 
 /** 同一毫秒点的表情按写入顺序排。 */
@@ -14,6 +14,17 @@ export const reactionRowid = sql<number>`${reactions}.rowid`;
 
 /** 还挂着的回应：没撤回、没被作者移除。 */
 export const isActiveReaction = and(isNull(reactions.withdrawnAt), isNull(reactions.removedAt));
+
+/**
+ * 回应挂着的内容还在：消息、照片（发它的那条消息）、评论和评论所在的照片都没撤回（FEY-C-23）。
+ * 内容撤回后回应行不动，只是跟着内容一起读不到、不再计数。
+ */
+export const reactionTargetLive = sql`(case ${reactions.targetType}
+  when 'message' then exists (select 1 from ${messages} where ${messages.id} = ${reactions.targetId} and ${messages.withdrawnAt} is null)
+  when 'photo' then exists (select 1 from ${messages} where ${messages.photoId} = ${reactions.targetId} and ${messages.withdrawnAt} is null)
+  else exists (select 1 from ${photoComments} join ${messages} on ${messages.photoId} = ${photoComments.photoId}
+    where ${photoComments.id} = ${reactions.targetId} and ${photoComments.withdrawnAt} is null and ${messages.withdrawnAt} is null)
+  end)`;
 
 export interface ReactionRow {
   targetId: string;
