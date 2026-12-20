@@ -20,6 +20,14 @@ export function postTime(iso: string, now: Date = new Date()): string {
   return `${date.getFullYear()}年${day}`;
 }
 
+/** 署名里的日期：今年写“12/20”，往年带上年份“2025/12/20”。 */
+export function shortDate(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const day = `${date.getMonth() + 1}/${date.getDate()}`;
+  return date.getFullYear() === now.getFullYear() ? day : `${date.getFullYear()}/${day}`;
+}
+
 /** 定向回复引用条里原话的开头。 */
 export function excerpt(text: string, length = 20): string {
   const flat = text.replace(/\s+/g, " ").trim();

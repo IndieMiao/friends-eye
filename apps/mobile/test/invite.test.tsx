@@ -103,11 +103,14 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(screen.getByText(`“${accepted.impression}”`)).toBeTruthy();
     expect(screen.getByText("阿哲 · 深夜食堂")).toBeTruthy();
     // 可见范围写明是这个群的人。
-    expect(await screen.findByText("收下后 深夜食堂 的 6 人可见")).toBeTruthy();
+    expect(await screen.findByText("👁 收下后 深夜食堂 的 6 人可见")).toBeTruthy();
 
     // 收下点了就提交；失败原位提示，留在这一步可重试。
     fireEvent.click(button("收下"));
-    expect((await screen.findByRole("alert")).textContent).toBe("没收下，网络连不上");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("没收下，网络连不上");
+    // 提示紧挨在出错的“收下”上方，不在“先跳过”下面。
+    expect(alert.nextElementSibling).toBe(button("收下"));
     expect(heading().textContent).toBe("阿哲写给你");
     fireEvent.click(button("收下"));
 
@@ -305,6 +308,7 @@ describe("建群（A1）", () => {
         },
       ],
       "GET /api/groups/g9": GROUP,
+      "GET /api/groups/g9/invites": { body: { invites: [] } },
     });
     openAt("/groups/new");
     await screen.findByLabelText("昵称");
@@ -323,12 +327,15 @@ describe("建群（A1）", () => {
     });
     fireEvent.click(screen.getByLabelText("我已保存恢复码"));
     fireEvent.click(button("继续"));
+    // 建好了去 P6 邀请朋友：从通讯录挑人（或填名字）、生成一份邀请链接、我发出的。
     expect(window.location.pathname).toBe("/groups/g9/invite");
-    await waitFor(() => expect(heading().textContent).toBe("邀请到 深夜食堂"));
+    expect(await screen.findByText("没有发出的邀请")).toBeTruthy();
+    expect(heading().textContent).toBe("邀请朋友");
+    expect(screen.getByRole("link", { name: "生成一份邀请链接" })).toBeTruthy();
   });
 });
 
-describe("邀请朋友（A2）", () => {
+describe("生成一份邀请链接（A2）", () => {
   it("写一句印象后生成链接和内测码，可以复制", async () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText }, share: undefined });
@@ -344,7 +351,7 @@ describe("邀请朋友（A2）", () => {
         },
       },
     });
-    openAt("/groups/g9/invite");
+    openAt("/groups/g9/invite/link");
     await waitFor(() => expect(heading().textContent).toBe("邀请到 深夜食堂"));
     expect(screen.getByText("1 次")).toBeTruthy();
     expect(screen.getByText("3 天")).toBeTruthy();
@@ -367,6 +374,7 @@ describe("邀请朋友（A2）", () => {
       fireEvent.click(button("复制链接和内测码"));
     });
     expect(writeText).toHaveBeenLastCalledWith(`${link}\n内测码 ABC234`);
+    expect(screen.getByRole("link", { name: "我发出的" }).getAttribute("href")).toBe("/groups/g9/invite");
   });
 
   it("“不写了，直接邀请”不带印象", async () => {
@@ -377,7 +385,7 @@ describe("邀请朋友（A2）", () => {
         body: { invite: { id: "v1" }, token: "t", linkPath: "/i/t", code: "ABC234" },
       },
     });
-    openAt("/groups/g9/invite");
+    openAt("/groups/g9/invite/link");
     await waitFor(() => expect(heading().textContent).toBe("邀请到 深夜食堂"));
     type("给 TA 写第一句印象（可选）", "写了一半");
     fireEvent.click(button("不写了，直接邀请"));
@@ -387,10 +395,18 @@ describe("邀请朋友（A2）", () => {
 
   it.each([
     ["/groups/zzz/invite", "邀请朋友"],
-    ["/groups/zzz/invites", "邀请"],
+    ["/groups/zzz/invite/link", "邀请朋友"],
+    ["/groups/zzz/invite/contacts", "邀请朋友"],
+    ["/groups/zzz/pull", "拉好友进群"],
   ])("群不存在或不是成员时 %s 只显示没有这个群，可以返回", async (path, title) => {
     const forbidden: Reply = { status: 403, body: { error: "forbidden", message: "无权访问" } };
-    fakeServer({ "GET /api/groups/zzz": forbidden, "GET /api/me": ME, "GET /api/groups/zzz/invites": forbidden });
+    fakeServer({
+      "GET /api/groups/zzz": forbidden,
+      "GET /api/me": ME,
+      "GET /api/groups/zzz/invites": forbidden,
+      "GET /api/friends": { body: { total: 0, groups: [] } },
+      "GET /api/groups/zzz/pull-candidates": forbidden,
+    });
     const { container } = openAt(path);
     expect(await screen.findByText("没有这个群")).toBeTruthy();
     expect(heading().textContent).toBe(title);
@@ -416,8 +432,8 @@ function invite(overrides: Partial<InviteSummary>): InviteSummary {
   };
 }
 
-describe("已发出的邀请（A3）", () => {
-  it("显示外部看到的样子（邀请卡）和状态；撤销以服务器返回为准，失败原位重试", async () => {
+describe("我发出的（A3 合并进 P6）", () => {
+  it("显示每份邀请的状态；撤销以服务器返回为准，失败原位重试", async () => {
     fakeServer({
       "GET /api/groups/g9": GROUP,
       "GET /api/me": ME,
@@ -431,12 +447,10 @@ describe("已发出的邀请（A3）", () => {
         { body: invite({ id: "v1", status: "revoked", impression: "每次聚餐都是她找的店" }) },
       ],
     });
-    openAt("/groups/g9/invites");
+    openAt("/groups/g9/invite");
     await screen.findByText("“每次聚餐都是她找的店”");
     expect(screen.getByText("剩 1 次 · 2 天 23 小时后过期")).toBeTruthy();
     expect(screen.getByText("已过期")).toBeTruthy();
-    await screen.findByText("阿哲");
-    expect(screen.queryByText("外部看到的样子")).toBeNull();
     expect(screen.getAllByRole("button", { name: "撤销" })).toHaveLength(1);
 
     fireEvent.click(button("撤销"));
@@ -452,7 +466,7 @@ describe("已发出的邀请（A3）", () => {
       "GET /api/me": ME,
       "GET /api/groups/g9/invites": { body: { invites: [] } },
     });
-    openAt("/groups/g9/invites");
+    openAt("/groups/g9/invite");
     expect(await screen.findByText("没有发出的邀请")).toBeTruthy();
   });
 });

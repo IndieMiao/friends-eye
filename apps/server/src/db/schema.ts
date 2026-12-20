@@ -462,6 +462,35 @@ export const reactionRemovals = sqliteTable(
 );
 
 /**
+ * 我在某个群的消息手势设置（FEY-C-35）：双击用的表情、新人长按提示。每人每群一行，没有这一行就是全默认。
+ * 选的双击表情是本群暗号时记下暗号编号：暗号被删了就回到默认，暗号换了表情就跟着换。退群时删掉这一行。
+ */
+export const gestureSettings = sqliteTable(
+  "gesture_settings",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    /** 选的双击表情；没选过或回到默认为空。 */
+    quickEmoji: text("quick_emoji"),
+    /** 选的时候这个表情是本群暗号：那个暗号。 */
+    quickCodewordId: text("quick_codeword_id").references(() => codewords.id),
+    /** 新人长按提示已经显示过几次，不超过配置的上限。 */
+    hintShown: integer("hint_shown").notNull().default(0),
+    /** 用长按回应过；之后不再提示。 */
+    hintUsed: integer("hint_used", { mode: "boolean" }).notNull().default(false),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.groupId, t.userId] }),
+    check("gesture_settings_codeword_has_emoji", sql`${t.quickCodewordId} is null or ${t.quickEmoji} is not null`),
+  ],
+);
+
+/**
  * 应用内通知。同一条内容收到的回应在未读期间合并成一条（reactions），
  * 有人评论或回复我（reply）、提到我（mention）各自一条。
  * reactions 通知的回应者和表情在读取时按 [created_at, read_at] 这段时间现算，撤回的不算。

@@ -131,6 +131,19 @@ describe("深色主题与设计变量", () => {
         expect(contrast(get(text), get(background)), `${text} / ${background}`).toBeGreaterThanOrEqual(4.5);
       }
     }
+    // 可见范围预览页换了整页底色，导航栏的半透明色叠在它上面
+    const previewBg = get("color-bg-preview");
+    const previewOverlay = parseColor(colors.get("color-overlay-preview") ?? "", previewBg);
+    for (const text of texts) {
+      for (const [name, background] of [
+        ["color-bg-preview", previewBg],
+        ["color-overlay-preview", previewOverlay],
+      ] as const) {
+        expect(contrast(get(text), background), `${text} / ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // 角标：深色字在危险色底上
+    expect(contrast(get("color-on-accent"), get("color-danger"))).toBeGreaterThanOrEqual(4.5);
     // 次级以上文字在按下态和选中底色上也要达标；三级文字只用于不会被按下的位置和图标
     for (const text of ["color-text", "color-text-secondary", "color-accent", "color-danger"]) {
       for (const background of ["color-surface-pressed", "color-accent-soft"]) {
@@ -186,6 +199,16 @@ describe("深色主题与设计变量", () => {
     const bg = parseColor(colors.get("color-bg") ?? "", [0, 0, 0]);
     const pressed = parseColor(colors.get("color-surface-pressed") ?? "", bg);
     expect(contrast(parseColor(colors.get("color-text-tertiary") ?? "", bg), pressed)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("角标只占一行：两位数和 99+ 按内容变宽，不竖着叠", () => {
+    const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
+    const badge = rules.find((rule) => rule.selectors.includes(".badge"));
+    expect(badge?.body).toMatch(/white-space:\s*nowrap/);
+    expect(badge?.body).toMatch(/min-width:\s*var\(--badge-size\)/);
+    // 入口栏里的角标只定左边和上边，不限宽度
+    const placed = rules.find((rule) => rule.selectors.includes(".tabbar__icon .badge"));
+    expect(placed?.body).not.toMatch(/(?<![-\w])(width|right):/);
   });
 
   it("页面不写内联样式", () => {

@@ -31,10 +31,21 @@ interface ChipProps {
   press?: PressProps | undefined;
   /** 可点的胶囊的按钮元素（播表情动效时要找到它）。 */
   ref?: Ref<HTMLButtonElement> | undefined;
+  /** 传了就是可去掉的一项（填名字邀请的名单），胶囊带“✕”，点了去掉；removeLabel 给读屏用。 */
+  onRemove?: () => void;
+  removeLabel?: string;
 }
 
-/** 胶囊；传 to 或 onClick 时可点，点按区扩到 44×44。 */
-export function Chip({ children, to, onClick, selected, label, press, ref }: ChipProps) {
+/** 胶囊；传 to、onClick 或 onRemove 时可点，点按区扩到 44×44。 */
+export function Chip({ children, to, onClick, selected, label, press, ref, onRemove, removeLabel }: ChipProps) {
+  if (onRemove) {
+    return (
+      <button type="button" className="chip tap-target" aria-label={removeLabel} onClick={onRemove}>
+        {children}
+        <span aria-hidden="true">✕</span>
+      </button>
+    );
+  }
   if (to) {
     return (
       <Link to={to} className="chip tap-target" aria-label={label}>
@@ -85,13 +96,26 @@ export function ButtonLink({
   );
 }
 
+/** 角标（待收条数），超过 99 写 99+。 */
+export function Badge({ count }: { count: number }) {
+  return <span className="badge">{count > 99 ? "99+" : count}</span>;
+}
+
 /** 空状态：只写最短的事实。 */
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
-/** 引用块：朋友写的原话，可带署名。 */
-export function Quote({ children, by }: { children: ReactNode; by?: string | undefined }) {
+/** 引用块：朋友写的原话，可带署名，或者一行出处（“🔒 你在 深夜食堂 的评论 · 不可改”）。 */
+export function Quote({
+  children,
+  by,
+  note,
+}: {
+  children: ReactNode;
+  by?: string | undefined;
+  note?: string | undefined;
+}) {
   return (
     <blockquote className="quote">
       <p className="quote__text">{children}</p>
@@ -101,6 +125,7 @@ export function Quote({ children, by }: { children: ReactNode; by?: string | und
           <span>{by}</span>
         </footer>
       ) : null}
+      {note ? <footer className="quote__note">{note}</footer> : null}
     </blockquote>
   );
 }
@@ -108,6 +133,32 @@ export function Quote({ children, by }: { children: ReactNode; by?: string | und
 /** 只显示一次的码（恢复码等），大字居中。 */
 export function CodeBlock({ children }: { children: string }) {
   return <p className="code-block">{children}</p>;
+}
+
+/** 页面里的一张卡片：标题、说明和一组按钮（进群后的邀请提示、别人拉我进群）。muted 时标题变灰（已失效）。 */
+export function Card({
+  title,
+  detail,
+  muted = false,
+  children,
+}: {
+  title: ReactNode;
+  detail?: ReactNode;
+  muted?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="card" data-ui="card" data-muted={muted || undefined}>
+      <p className="card__title">{title}</p>
+      {detail ? <p className="card__detail">{detail}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+/** 居中的一行事实（时间线开头的“某人 拉你进了群”）。 */
+export function Note({ children }: { children: ReactNode }) {
+  return <p className="note">{children}</p>;
 }
 
 /** 失败原因，放在出错的按钮或那一行旁边。 */
@@ -119,8 +170,23 @@ export function ErrorText({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * 一个按钮连同它的失败原因：原因紧挨在按钮上方（交互稿 v2 S2），几个按钮叠放时也看得出是哪个出的错。
+ * 放在 .actions 里，一个按钮一个。
+ */
+export function FailableAction({ error, children }: { error: string | null | undefined; children: ReactNode }) {
+  return (
+    <div className="actions__item">
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      {children}
+    </div>
+  );
+}
+
 interface FieldProps {
   label: string;
+  /** 标签只给读屏用，不显示（旁边已有说明它的胶囊或小标题时）。 */
+  hideLabel?: boolean;
   value?: string | undefined;
   placeholder?: string | undefined;
   /** 不传时只展示，不可编辑（框架占位页用）。 */
@@ -132,11 +198,14 @@ interface FieldProps {
   autoComplete?: string | undefined;
   autoCapitalize?: "off" | "characters" | undefined;
   inputMode?: "text" | "numeric" | undefined;
+  /** 输入框右边的按钮（如“添加”）。 */
+  action?: ReactNode;
 }
 
-/** 表单字段：标签 + 输入框。 */
+/** 表单字段：标签 + 输入框，可带右侧按钮。 */
 export function Field({
   label,
+  hideLabel = false,
   value,
   placeholder,
   onChange,
@@ -146,6 +215,7 @@ export function Field({
   autoComplete,
   autoCapitalize,
   inputMode,
+  action,
 }: FieldProps) {
   const id = useId();
   const common = {
@@ -165,10 +235,19 @@ export function Field({
   };
   return (
     <div className="field">
-      <label className="field__label" htmlFor={id}>
+      <label className={hideLabel ? "visually-hidden" : "field__label"} htmlFor={id}>
         {label}
       </label>
-      {multiline ? <textarea {...common} rows={3} /> : <input {...common} inputMode={inputMode} />}
+      {multiline ? (
+        <textarea {...common} rows={3} />
+      ) : action ? (
+        <span className="field__bar">
+          <input {...common} inputMode={inputMode} />
+          {action}
+        </span>
+      ) : (
+        <input {...common} inputMode={inputMode} />
+      )}
     </div>
   );
 }

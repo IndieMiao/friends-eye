@@ -9,8 +9,10 @@ import {
   MemberProfilePage,
   PhotoWithdrawPage,
 } from "./chats.js";
+import { ContactInvitePage } from "./contactInvite.js";
+import { FriendsPage, PullPage } from "./friends.js";
 import { ChatsPage, GroupPage, PhotoPage } from "./groupChat.js";
-import { GroupInvitePage, GroupInvitesPage, GroupNewPage } from "./groupInvite.js";
+import { GroupInviteLinkPage, GroupInvitePage, GroupNewPage } from "./groupInvite.js";
 import { InvitePage } from "./invite.js";
 import {
   BlockedPage,
@@ -38,7 +40,9 @@ export const PAGES: Record<RouteId, ComponentType> = {
   group: GroupPage,
   groupSettings: GroupSettingsPage,
   groupInvite: GroupInvitePage,
-  groupInvites: GroupInvitesPage,
+  groupInviteLink: GroupInviteLinkPage,
+  groupContactInvite: ContactInvitePage,
+  groupPull: PullPage,
   groupCodes: GroupCodesPage,
   groupCodeNew: GroupCodeNewPage,
   groupCodeEdit: GroupCodeEditPage,
@@ -53,6 +57,7 @@ export const PAGES: Record<RouteId, ComponentType> = {
   camera: CameraPage,
   compose: ComposePage,
   me: MePage,
+  friends: FriendsPage,
   inbox: InboxPage,
   inboxItem: InboxItemPage,
   entry: EntryPage,

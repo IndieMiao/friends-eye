@@ -18,11 +18,12 @@ interface RowProps {
   trailing?: ReactNode | undefined;
   /** 有 to 时整行可点，右侧带箭头。 */
   to?: string | undefined;
-  /** 有 onClick 时整行是按钮（就地操作，不跳页，如从主页隐藏、移除）；再传 selected 是切换按钮。和 to 二选一。 */
+  /** 有 onClick 时整行是按钮（就地操作，不跳页，如从主页隐藏、移除、展开其余几人）；再传 selected 是切换按钮。和 to 二选一。 */
   onClick?: (() => void) | undefined;
   selected?: boolean | undefined;
   disabled?: boolean;
-  tone?: "default" | "danger";
+  /** danger 用于危险操作；accent 用于页内操作行（展开其余几人）。 */
+  tone?: "default" | "danger" | "accent";
   /** 整行是按钮时再绑长按手势（表情面板里的暗号长按发超级回应）。 */
   press?: PressProps | undefined;
 }
@@ -86,15 +87,33 @@ export function Row({
 
 interface RowActionProps {
   children: ReactNode;
-  onClick: () => void;
+  onClick?: (() => void) | undefined;
+  /** 打开系统应用的地址（如 sms:），给了就是链接。 */
+  href?: string | undefined;
+  /** 按钮文字说不清对象时（如“✕”）给读屏用的名字。 */
+  label?: string | undefined;
   tone?: "default" | "danger";
   disabled?: boolean;
 }
 
-/** 行尾的文字按钮（撤销、复制等），放进 Row 的 trailing；整行不能再传 to。 */
-export function RowAction({ children, onClick, tone = "default", disabled = false }: RowActionProps) {
+/** 行尾的文字按钮（撤销、复制、发短信等），放进 Row 的 trailing，可以并排放几个；整行不能再传 to。 */
+export function RowAction({ children, onClick, href, label, tone = "default", disabled = false }: RowActionProps) {
+  if (href) {
+    return (
+      <a className="row__action" data-tone={tone} href={href} aria-label={label} onClick={onClick}>
+        {children}
+      </a>
+    );
+  }
   return (
-    <button type="button" className="row__action" data-tone={tone} disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      className="row__action"
+      data-tone={tone}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {children}
     </button>
   );
@@ -102,24 +121,31 @@ export function RowAction({ children, onClick, tone = "default", disabled = fals
 
 interface CheckRowProps {
   title: ReactNode;
+  leading?: ReactNode | undefined;
+  /** 行尾的状态文字（如“已邀请”）。 */
+  trailing?: ReactNode | undefined;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }
 
-/** 带勾选框的一行，整行都可以点。 */
-export function CheckRow({ title, checked, onChange }: CheckRowProps) {
+/** 带勾选框的一行，整行都可以点；disabled 时置灰不能勾。 */
+export function CheckRow({ title, leading, trailing, checked, disabled = false, onChange }: CheckRowProps) {
   return (
     <li>
-      <label className="row" data-ui="row">
+      <label className="row" data-ui="row" data-disabled={disabled || undefined}>
         <input
           type="checkbox"
           className="row__check"
           checked={checked}
+          disabled={disabled}
           onChange={(event) => onChange(event.currentTarget.checked)}
         />
+        {leading ? <span className="row__leading">{leading}</span> : null}
         <span className="row__text">
           <span className="row__title">{title}</span>
         </span>
+        {trailing ? <span className="row__trailing">{trailing}</span> : null}
       </label>
     </li>
   );
