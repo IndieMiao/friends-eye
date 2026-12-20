@@ -10,7 +10,7 @@ import { useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
 import { fetchDiscussion, fetchTimeline, newClientId } from "../api/chat.js";
 import type { ApiResult } from "../api/client.js";
-import { entryFailureText, fetchEntryRecipients, sendEntry } from "../api/profile.js";
+import { entryFailureText, fetchEntryRecipients, fetchMemberProfile, sendEntry } from "../api/profile.js";
 import { fetchCodewords } from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
@@ -19,7 +19,7 @@ import { pathTo } from "../app/routes.js";
 import { findGroup, type Group, photoById } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
 import { draftKeys, useDraft, writeDraft } from "../state/drafts.js";
-import { Avatar, Button, ButtonLink, Empty, ErrorText, Field, Quote } from "../ui/atoms.js";
+import { Avatar, Button, ButtonLink, Chip, Empty, FailableAction, Field, Quote } from "../ui/atoms.js";
 import { List, RadioRow, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
@@ -303,7 +303,10 @@ async function findSource(
     const item = timeline.data.items.find((candidate) => candidate.id === source.messageId);
     if (item) {
       const mine = item.kind === "text" && item.author.id === meId;
-      return { ok: true, data: mine ? { text: item.text, photo: null, kind: "message", leftOut: [] } : null };
+      return {
+        ok: true,
+        data: mine ? { text: item.text, photo: null, kind: "message", label: "消息", leftOut: [] } : null,
+      };
     }
     before = timeline.data.items[0]?.id;
     if (!timeline.data.hasMore || !before) break;
@@ -316,6 +319,8 @@ interface Original {
   text: string | null;
   photo: PhotoFeedItem | null;
   kind: "message" | "comment" | "photo";
+  /** 锁定说明里写的出处：“你在 深夜食堂 的评论 · 不可改”。 */
+  label: "消息" | "评论" | "回复" | "照片";
   /** 所在讨论里别人的内容：照片原图、回复，都不会带上（只在有时才列出，交互稿 v2 F3 注 2）。 */
   leftOut: string[];
 }
@@ -331,7 +336,7 @@ function findOriginal(
     const others = new Set(
       data.threads.flatMap((thread) => [thread, ...thread.replies]).filter((comment) => comment.author.id !== meId),
     );
-    return { text: photo.caption, photo, kind: "photo", leftOut: others.size ? ["照片下的评论"] : [] };
+    return { text: photo.caption, photo, kind: "photo", label: "照片", leftOut: others.size ? ["照片下的评论"] : [] };
   }
   for (const thread of data.threads) {
     const all = [thread, ...thread.replies];
@@ -346,7 +351,13 @@ function findOriginal(
     // 自己的是直接评论时，别人的都是回复；自己的是回复时，别人的里还有那条评论。
     const label = thread.id === comment.id ? "回复" : "评论";
     for (const name of repliers) leftOut.push(`${name}的${label}`);
-    return { text: comment.text, photo: null, kind: "comment", leftOut };
+    return {
+      text: comment.text,
+      photo: null,
+      kind: "comment",
+      label: thread.id === comment.id ? "评论" : "回复",
+      leftOut,
+    };
   }
   return null;
 }
@@ -372,8 +383,23 @@ interface EntryDraft {
 const EMPTY_ENTRY: EntryDraft = { text: "", tag: "", clientId: null };
 const isEmptyEntry = (draft: EntryDraft) => draft.text.trim() === "" && draft.tag.trim() === "";
 
+/** 原话锁定只读的说明（交互稿 v2 F3）：“🔒 你在 深夜食堂 的评论 · 不可改”。 */
+const lockNote = (groupName: string, label: Original["label"]) => `🔒 你在 ${groupName} 的${label} · 不可改`;
+
 /**
- * F3 确认要送的内容：原话锁定只读（或直接写一句）、配一个标签（可选）、“收下前只有你们两人能看到”。
+ * 对方主页上已有的标签（这个群里自己看得到的），F3 配标签时做成胶囊直接选。
+ * 还在读时为 null；读不到就是空的，只有“＋ 新标签”。
+ */
+function useExistingTags(groupId: string, userId: string): string[] | null {
+  const [profile] = useLoad(() => fetchMemberProfile(groupId, userId), `tags/${groupId}/${userId}`);
+  if (profile.state === "loading") return null;
+  if (profile.state === "error") return [];
+  return [...new Set(profile.data.entries.flatMap((entry) => (entry.tag ? [entry.tag] : [])))];
+}
+
+/**
+ * F3 确认要送的内容：原话锁定只读（或直接写一句）、配一个标签（可选：已有标签胶囊或“＋ 新标签”）、
+ * “收下前只有你们两人能看到”。
  * 点了就提交；失败在按钮旁原位提示，内容不丢，可重试；写了一半离开保留草稿（只存在本机）。
  */
 function ContributeForm({
@@ -394,8 +420,24 @@ function ContributeForm({
   );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const existingTags = useExistingTags(target.groupId, target.recipient.id);
+  const [adding, setAdding] = useState(false);
   const name = target.recipient.nickname;
   const ready = source !== null || draft.text.trim() !== "";
+  // 草稿里的标签不是已有标签时，是上次写到一半的新标签：输入框展开着。
+  // 标签还没读回来时先不判定，免得已有标签的草稿让输入框闪一下。
+  const customTag = existingTags !== null && draft.tag !== "" && !existingTags.includes(draft.tag);
+  const writingTag = adding || customTag;
+  const pickTag = (tag: string) => {
+    setAdding(false);
+    setDraft({ ...draft, tag: draft.tag === tag ? "" : tag });
+  };
+  const toggleNewTag = () => {
+    // 标签还在读时不知道草稿里的是不是新标签，先不动，免得把写到一半的新标签清掉。
+    if (existingTags === null) return;
+    setAdding(!writingTag);
+    setDraft({ ...draft, tag: "" });
+  };
 
   const send = async () => {
     if (!ready || sending) return;
@@ -427,9 +469,12 @@ function ContributeForm({
       {original ? (
         <Section title="你的原话">
           {original.photo ? (
-            <PhotoPost photo={original.photo} linked={false} mine gestures={false} />
+            <>
+              <PhotoPost photo={original.photo} linked={false} mine gestures={false} />
+              <p className="muted">{lockNote(target.groupName, original.label)}</p>
+            </>
           ) : (
-            <Quote by={`${target.me.nickname} · ${target.groupName}`}>“{original.text}”</Quote>
+            <Quote note={lockNote(target.groupName, original.label)}>“{original.text}”</Quote>
           )}
           {original.leftOut.length ? <p className="muted">不会带上：{original.leftOut.join(" · ")}</p> : null}
         </Section>
@@ -442,19 +487,34 @@ function ContributeForm({
           maxLength={PROFILE_STORY_MAX_LENGTH}
         />
       )}
-      <Field
-        label="配一个标签（可选）"
-        value={draft.tag}
-        onChange={(tag) => setDraft({ ...draft, tag })}
-        placeholder="比如：🍜 人形美食地图"
-        maxLength={PROFILE_TAG_MAX_LENGTH}
-      />
-      <p className="scope">{name} 收下前，只有你们两人能看到</p>
+      <Section title="配一个标签（可选）">
+        <div className="chips">
+          {(existingTags ?? []).map((tag) => (
+            <Chip key={tag} selected={draft.tag === tag} onClick={() => pickTag(tag)}>
+              {tag}
+            </Chip>
+          ))}
+          <Chip selected={writingTag} onClick={toggleNewTag}>
+            ＋ 新标签
+          </Chip>
+        </div>
+        {writingTag ? (
+          <Field
+            label="新标签"
+            hideLabel
+            value={draft.tag}
+            onChange={(tag) => setDraft({ ...draft, tag })}
+            maxLength={PROFILE_TAG_MAX_LENGTH}
+          />
+        ) : null}
+      </Section>
+      <p className="scope">🔒 {name} 收下前，只有你们两人能看到</p>
       <div className="actions">
-        <Button disabled={!ready || sending} onClick={() => void send()}>
-          {sending ? "正在送出" : `送给 ${name}`}
-        </Button>
-        {error ? <ErrorText>{error}</ErrorText> : null}
+        <FailableAction error={error}>
+          <Button disabled={!ready || sending} onClick={() => void send()}>
+            {sending ? "正在送出" : `送给 ${name}`}
+          </Button>
+        </FailableAction>
       </div>
     </Page>
   );

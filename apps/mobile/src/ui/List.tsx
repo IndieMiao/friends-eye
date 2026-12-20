@@ -87,15 +87,26 @@ interface RowActionProps {
   href?: string | undefined;
   /** 按钮文字说不清对象时（如“✕”）给读屏用的名字。 */
   label?: string | undefined;
+  /** 只有一个图形（✕）时传 icon：点按区补足 44×44，必须同时给 label。 */
+  icon?: boolean;
   tone?: "default" | "danger";
   disabled?: boolean;
 }
 
 /** 行尾的文字按钮（撤销、复制、发短信等），放进 Row 的 trailing，可以并排放几个；整行不能再传 to。 */
-export function RowAction({ children, onClick, href, label, tone = "default", disabled = false }: RowActionProps) {
+export function RowAction({
+  children,
+  onClick,
+  href,
+  label,
+  icon = false,
+  tone = "default",
+  disabled = false,
+}: RowActionProps) {
+  const shape = icon ? "icon" : undefined;
   if (href) {
     return (
-      <a className="row__action" data-tone={tone} href={href} aria-label={label} onClick={onClick}>
+      <a className="row__action" data-tone={tone} data-shape={shape} href={href} aria-label={label} onClick={onClick}>
         {children}
       </a>
     );
@@ -105,6 +116,7 @@ export function RowAction({ children, onClick, href, label, tone = "default", di
       type="button"
       className="row__action"
       data-tone={tone}
+      data-shape={shape}
       aria-label={label}
       disabled={disabled}
       onClick={onClick}

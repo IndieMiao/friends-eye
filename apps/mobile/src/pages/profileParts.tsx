@@ -8,7 +8,7 @@ import { useLoad } from "../api/useLoad.js";
 import { Link } from "../router/Router.js";
 import { Avatar, Button, Chip, Empty, PhotoImage } from "../ui/atoms.js";
 import { Section } from "../ui/Section.js";
-import { postTime } from "./chatText.js";
+import { postTime, shortDate } from "./chatText.js";
 
 /*
  * “关于我”和朋友投稿的共用部件（交互稿 v2 F、G、H 组）。
@@ -27,11 +27,12 @@ export function ProfileHead({ name }: { name: string }) {
 
 const SOURCE_LABEL = { message: "群消息", comment: "照片评论", photo: "照片" } as const;
 
-/** “阿哲 · 深夜食堂”；withSource 时写明出处：“阿哲 · 来自 深夜食堂 的照片评论”。 */
+/** “阿哲 · 深夜食堂”；withSource 时写明出处和送出日期：“阿哲 · 来自 深夜食堂 的照片评论 · 12/20”。 */
 export function entryByline(entry: ProfileEntry, withSource = false): string {
   if (!withSource) return `${entry.author.nickname} · ${entry.group.name}`;
   const where = entry.source ? `来自 ${entry.group.name} 的${SOURCE_LABEL[entry.source.kind]}` : entry.group.name;
-  return `${entry.author.nickname} · ${where}`;
+  const date = shortDate(entry.createdAt);
+  return date ? `${entry.author.nickname} · ${where} · ${date}` : `${entry.author.nickname} · ${where}`;
 }
 
 /** 条目里朋友的原话：文字加引号，照片条目是照片和配文。 */
@@ -57,7 +58,7 @@ interface EntryCardProps {
   entry: ProfileEntry;
   /** 整张卡片可点（待收进预览、私人视图进管理）。 */
   to?: string | undefined;
-  /** 署名行写明出处（预览时）。 */
+  /** 署名行写明出处和日期（预览时）。 */
   withSource?: boolean;
   /** 署名行末尾显示送出时间（待收）。 */
   withTime?: boolean;
@@ -192,13 +193,21 @@ export function sentStatusText(recipient: string, status: SentEntryStatus): stri
   }
 }
 
-/** 某个群的访客视图（H2 预览、H3 同群访客）：只有这个群里、本人已收下没隐藏的条目。 */
-export function VisitorView({ groupId, userId }: { groupId: string; userId: string }) {
+/** 某个群的访客视图（H2 预览、H3 同群访客）：只有这个群里、本人已收下没隐藏的条目。本人预览时小标题写“我”。 */
+export function VisitorView({
+  groupId,
+  userId,
+  pronoun = "TA",
+}: {
+  groupId: string;
+  userId: string;
+  pronoun?: "我" | "TA";
+}) {
   const [view, reload] = useLoad(() => fetchMemberProfile(groupId, userId), `visitor/${groupId}/${userId}`);
   if (view.state === "loading") return null;
   if (view.state === "error") return <UnavailableBody failure={view.failure} retry={reload} />;
   const { entries } = view.data;
-  return entries.length ? <ProfileSections entries={entries} pronoun="TA" /> : <Empty>主页上没有内容</Empty>;
+  return entries.length ? <ProfileSections entries={entries} pronoun={pronoun} /> : <Empty>主页上没有内容</Empty>;
 }
 
 export function UnavailableBody({ failure, retry }: { failure: ApiFailure; retry: () => void }) {
@@ -219,7 +228,7 @@ export function UnavailableBody({ failure, retry }: { failure: ApiFailure; retry
 
 /**
  * 可见范围（交互稿 v2 A5、G2）：就是投稿来源群，不能扩大。
- * “深夜食堂 的 6 人可见 · 404 宿舍、周三羽毛球看不到”；A5 只写“收下后 深夜食堂 的 6 人可见”。
+ * “👁 深夜食堂 的 6 人可见 · 404 宿舍、周三羽毛球看不到”；A5 只写“👁 收下后 深夜食堂 的 6 人可见”。
  */
 export function ScopeLine({
   groupId,
@@ -237,6 +246,6 @@ export function ScopeLine({
     others && mine.state === "ok"
       ? mine.data.groups.filter((candidate) => candidate.id !== groupId).map((candidate) => candidate.name)
       : [];
-  const head = `${prefix}${group.data.name} 的 ${group.data.members.length} 人可见`;
+  const head = `👁 ${prefix}${group.data.name} 的 ${group.data.members.length} 人可见`;
   return <p className="scope">{elsewhere.length ? `${head} · ${elsewhere.join("、")}看不到` : head}</p>;
 }

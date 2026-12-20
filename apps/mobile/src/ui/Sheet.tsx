@@ -1,13 +1,20 @@
-import { type PointerEvent, type ReactNode, useEffect, useRef } from "react";
+import { type PointerEvent, type ReactNode, type TouchEvent, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useBackClose } from "../router/Router.js";
 
 /** 从把手往下拖超过这么多（像素）松手就关上；往上拖同样距离展开。 */
 export const SHEET_DRAG_CLOSE_PX = 80;
 
+/** 从面板顶部往下滑超过这么多（px）就关闭；面板里已经往下滚过时不算，先滚回顶部。 */
+export const SHEET_SWIPE_CLOSE_PX = 64;
+
 interface SheetProps {
-  /** 读屏念的面板名。 */
-  label: string;
+  /** 读屏念的面板名；有 title 时可省略，用标题。 */
+  label?: string;
+  /** 面板标题（进群后的“邀请几位朋友”）。 */
+  title?: ReactNode;
+  /** 标题下面的一句正文。 */
+  detail?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   /** 面板的 data-ui，页面样式按它区分是哪种面板。 */
@@ -21,14 +28,25 @@ interface SheetProps {
 }
 
 /**
- * 从底部弹出的面板（表情面板、长按消息的操作面板等）：点面板外面、按 Esc、按系统返回、
- * 从把手往下拖都会关闭；内容超高时面板里滚动。
+ * 从底部弹出的面板（表情面板、长按消息的操作面板、进群后的邀请提示）：点面板外面、按 Esc、按系统返回、
+ * 从把手往下拖都会关闭，按内容高的面板在顶部往下滑也会关闭；内容超高时面板里滚动。
  */
-export function Sheet({ label, onClose, children, ui = "sheet", scrim = "dim", size = "auto", onExpand }: SheetProps) {
+export function Sheet({
+  label,
+  title,
+  detail,
+  onClose,
+  children,
+  ui = "sheet",
+  scrim = "dim",
+  size = "auto",
+  onExpand,
+}: SheetProps) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
   const drag = useRef<{ id: number; y: number } | null>(null);
+  const swipeFrom = useRef<number | null>(null);
   useBackClose(onClose);
 
   useEffect(() => {
@@ -53,8 +71,21 @@ export function Sheet({ label, onClose, children, ui = "sheet", scrim = "dim", s
     drag.current = null;
     if (!start || start.id !== event.pointerId) return;
     const moved = event.clientY - start.y;
-    if (moved > SHEET_DRAG_CLOSE_PX) onClose();
+    if (moved > SHEET_DRAG_CLOSE_PX) close.current();
     else if (moved < -SHEET_DRAG_CLOSE_PX) onExpand?.();
+  };
+
+  // 固定高的面板（全部表情）里面自己滚动，整块下滑会和滚动抢，只从把手拖。
+  const swipe = size === "auto";
+  const onTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    const atTop = (panel.current?.scrollTop ?? 0) <= 0;
+    swipeFrom.current = swipe && atTop && event.touches.length === 1 ? (event.touches[0]?.clientY ?? null) : null;
+  };
+  const onTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const from = swipeFrom.current;
+    swipeFrom.current = null;
+    const to = event.changedTouches[0]?.clientY;
+    if (from !== null && to !== undefined && to - from > SHEET_SWIPE_CLOSE_PX) close.current();
   };
 
   return createPortal(
@@ -64,10 +95,12 @@ export function Sheet({ label, onClose, children, ui = "sheet", scrim = "dim", s
         className="sheet__panel"
         role="dialog"
         aria-modal="true"
-        aria-label={label}
+        aria-label={label ?? (typeof title === "string" ? title : undefined)}
         tabIndex={-1}
         data-size={size}
         ref={panel}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
       >
         <span
           className="sheet__handle"
@@ -80,6 +113,12 @@ export function Sheet({ label, onClose, children, ui = "sheet", scrim = "dim", s
         >
           <span className="sheet__grabber" />
         </span>
+        {title || detail ? (
+          <div className="sheet__head">
+            {title ? <h2 className="sheet__title">{title}</h2> : null}
+            {detail ? <p className="sheet__detail">{detail}</p> : null}
+          </div>
+        ) : null}
         {children}
       </div>
     </div>,

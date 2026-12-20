@@ -101,13 +101,26 @@ export function ButtonLink({
   );
 }
 
+/** 角标（待收条数），超过 99 写 99+。 */
+export function Badge({ count }: { count: number }) {
+  return <span className="badge">{count > 99 ? "99+" : count}</span>;
+}
+
 /** 空状态：只写最短的事实。 */
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
-/** 引用块：朋友写的原话，可带署名。 */
-export function Quote({ children, by }: { children: ReactNode; by?: string | undefined }) {
+/** 引用块：朋友写的原话，可带署名，或者一行出处（“🔒 你在 深夜食堂 的评论 · 不可改”）。 */
+export function Quote({
+  children,
+  by,
+  note,
+}: {
+  children: ReactNode;
+  by?: string | undefined;
+  note?: string | undefined;
+}) {
   return (
     <blockquote className="quote">
       <p className="quote__text">{children}</p>
@@ -117,6 +130,7 @@ export function Quote({ children, by }: { children: ReactNode; by?: string | und
           <span>{by}</span>
         </footer>
       ) : null}
+      {note ? <footer className="quote__note">{note}</footer> : null}
     </blockquote>
   );
 }
@@ -161,8 +175,23 @@ export function ErrorText({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * 一个按钮连同它的失败原因：原因紧挨在按钮上方（交互稿 v2 S2），几个按钮叠放时也看得出是哪个出的错。
+ * 放在 .actions 里，一个按钮一个。
+ */
+export function FailableAction({ error, children }: { error: string | null | undefined; children: ReactNode }) {
+  return (
+    <div className="actions__item">
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      {children}
+    </div>
+  );
+}
+
 interface FieldProps {
   label: string;
+  /** 标签只给读屏用，不显示（旁边已有说明它的胶囊或小标题时）。 */
+  hideLabel?: boolean;
   value?: string | undefined;
   placeholder?: string | undefined;
   /** 不传时只展示，不可编辑（框架占位页用）。 */
@@ -181,6 +210,7 @@ interface FieldProps {
 /** 表单字段：标签 + 输入框，可带右侧按钮。 */
 export function Field({
   label,
+  hideLabel = false,
   value,
   placeholder,
   onChange,
@@ -210,7 +240,7 @@ export function Field({
   };
   return (
     <div className="field">
-      <label className="field__label" htmlFor={id}>
+      <label className={hideLabel ? "visually-hidden" : "field__label"} htmlFor={id}>
         {label}
       </label>
       {multiline ? (

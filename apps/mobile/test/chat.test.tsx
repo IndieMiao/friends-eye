@@ -9,7 +9,7 @@ import type {
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
-import { postTime } from "../src/pages/chatText.js";
+import { postTime, shortDate } from "../src/pages/chatText.js";
 import { releasePhoto } from "../src/state/compose.js";
 import { draftKeys, writeDraft } from "../src/state/drafts.js";
 import { resetGroupReactions } from "../src/state/groupReactions.js";
@@ -617,10 +617,9 @@ describe("B5 照片流", () => {
     await screen.findByText("404 宿舍");
     expect(screen.getAllByRole("article")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "更早的照片" })).toBeNull();
-    expect(server.calls.map((call) => call.url).filter((url) => url.startsWith("/api/photos"))).toEqual([
-      "/api/photos",
-      "/api/photos?before=p1",
-    ]);
+    // 入口栏另外读一次待收条数（角标），不算照片流的请求。
+    const feed = server.calls.map((call) => call.url).filter((url) => url.startsWith("/api/photos"));
+    expect(feed).toEqual(["/api/photos", "/api/photos?before=p1"]);
   });
 
   it("没登录、没照片时只写事实", async () => {
@@ -656,5 +655,16 @@ describe("postTime", () => {
     [new Date(2025, 0, 2, 9, 0), "2025年1月2日"],
   ])("%s → %s", (date, text) => {
     expect(postTime(date.toISOString(), now)).toBe(text);
+  });
+});
+
+describe("shortDate", () => {
+  const now = new Date(2026, 11, 20, 22, 0);
+  it.each([
+    [new Date(2026, 11, 20, 21, 10), "12/20"],
+    [new Date(2026, 0, 3, 9, 0), "1/3"],
+    [new Date(2025, 11, 31, 23, 0), "2025/12/31"],
+  ])("%s → %s", (date, text) => {
+    expect(shortDate(date.toISOString(), now)).toBe(text);
   });
 });

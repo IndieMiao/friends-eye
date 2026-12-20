@@ -7,6 +7,7 @@ export type IconName =
   | "me"
   | "back"
   | "chevron"
+  | "down"
   | "plus"
   | "more"
   | "settings"
@@ -45,6 +46,7 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   back: <path d="M15 4.5 7.5 12l7.5 7.5" />,
   chevron: <path d="m9.5 6 6 6-6 6" />,
+  down: <path d="m6 9.5 6 6 6-6" />,
   plus: <path d="M12 5v14M5 12h14" />,
   more: (
     <>

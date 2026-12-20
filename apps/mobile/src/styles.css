@@ -97,6 +97,7 @@ a {
 }
 
 .navbar__title {
+  position: relative;
   min-width: 0;
   text-align: center;
 }
@@ -119,6 +120,54 @@ a {
   font-size: var(--font-size-caption);
   line-height: var(--line-height-tight);
   color: var(--color-text-secondary);
+}
+
+/* 标题即下拉（可见范围预览“以 某群 成员看 ▾”）：系统下拉框透明地盖在标题上，点标题就弹出系统选择器。
+   标题太长时省略群名，▾ 始终露出来。 */
+.navbar__picked {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.navbar__picked span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.navbar__picked .icon {
+  width: var(--font-size-title);
+  height: var(--font-size-title);
+}
+
+.navbar__select {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: var(--tap-min);
+  transform: translateY(-50%);
+  opacity: 0;
+  font-size: var(--font-size-input);
+  cursor: pointer;
+}
+
+.navbar__title:has(.navbar__select:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-width);
+  border-radius: var(--radius-s);
+}
+
+/* 可见范围预览：整页底色和导航栏换成预览色，和本人视图区分开 */
+html:has(.page[data-tone="preview"]),
+html:has(.page[data-tone="preview"]) body {
+  background: var(--color-bg-preview);
+}
+
+.navbar[data-tone="preview"] {
+  background: var(--color-overlay-preview);
 }
 
 .icon-button {
@@ -172,6 +221,36 @@ a {
 .tabbar__item[aria-current="page"] {
   color: var(--color-accent);
   font-weight: var(--font-weight-medium);
+}
+
+/* 角标：待收条数 */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--badge-size);
+  height: var(--badge-size);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+  /* 两位数和 99+ 也只占一行，按内容变宽 */
+  white-space: nowrap;
+}
+
+.tabbar__icon {
+  position: relative;
+  display: flex;
+}
+
+.tabbar__icon .badge {
+  position: absolute;
+  top: calc(var(--space-1) * -1);
+  left: calc(100% - var(--space-2));
 }
 
 /* 页面内容 */
@@ -335,6 +414,20 @@ a.row__action {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
+}
+
+/* 只有图形的行尾按钮（✕）：点按区补足 44×44 */
+.row__action[data-shape="icon"] {
+  min-width: var(--tap-min);
+  padding: 0;
+  justify-content: center;
+}
+
+/* 行尾有两个按钮时状态文字可以换行，窄屏下不截断 */
+.row:has(.row__action + .row__action) .row__detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 /* 并排的几个行尾按钮：只有最后一个往外伸，点按区不重叠 */
@@ -565,6 +658,13 @@ label.button {
   gap: var(--space-3);
 }
 
+/* 按钮和它上方的失败原因挨在一起 */
+.actions__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 /* 并排的两个按钮，各占一半 */
 .actions--row {
   flex-direction: row;
@@ -655,6 +755,12 @@ textarea.field__input {
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-3);
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.quote__note {
+  margin-top: var(--space-2);
   font-size: var(--font-size-footnote);
   color: var(--color-text-secondary);
 }
@@ -923,6 +1029,23 @@ button.message__body {
   height: var(--space-1);
   border-radius: var(--radius-full);
   background: var(--color-border);
+}
+
+.sheet__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sheet__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.sheet__detail {
+  margin: 0;
 }
 
 /* 表情网格：每格不小于 44，放不下就少一列 */
