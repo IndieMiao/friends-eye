@@ -185,7 +185,9 @@ export function sendTextMessage(
           createdAt: now,
         })
         .run();
-      notifyMentions(tx, { groupId, actorId: user.id, target: { type: "message", id } }, input.mentions, now);
+      notifyMentions(tx, { groupId, actorId: user.id, target: { type: "message", id } }, input.mentions, now, {
+        visibleFrom: now,
+      });
       return { value: getTimelineItem(tx, id, user.id), created: true };
     },
     { behavior: "immediate" },

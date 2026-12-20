@@ -3,7 +3,9 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ReactionSettings } from "../src/config.js";
 import {
+  accept,
   buildTestApp,
+  createInvite,
   join,
   type Member,
   type SeededGroup,
@@ -269,6 +271,8 @@ describe("权限", () => {
     tick(t);
     const newcomer = await join(t, group.groupId, owner.cookie, "阿青");
     const outsider = await seedGroup(t, "404 宿舍", "小鹿");
+    const invite = await createInvite(t, outsider.groupId, outsider.owner.cookie);
+    expect((await accept(t, { token: invite.token, code: invite.code }, friend.cookie)).statusCode).toBe(200);
 
     for (const [type, id] of [
       ["message", messageId],
@@ -279,8 +283,10 @@ describe("权限", () => {
         expect((await react(cookie, type, id, "🔥")).statusCode).toBe(403);
         expect((await roster(cookie, type, id)).statusCode).toBe(403);
       }
-      // 内容存在，但地址里的群不对：同时在两个群的人也是 403。
-      expect((await react(outsider.owner.cookie, type, id, "🔥", outsider.groupId)).statusCode).toBe(403);
+      // 内容存在，但地址里的群不对：同时在两个群的人（小满）用另一个群的地址也是 403。
+      expect((await react(friend.cookie, type, id, "🔥", outsider.groupId)).statusCode).toBe(403);
+      expect((await roster(friend.cookie, type, id, outsider.groupId)).statusCode).toBe(403);
+      expect((await roster(friend.cookie, type, id)).statusCode).toBe(200);
     }
     expect((await react(friend.cookie, "message", "00000000-0000-4000-8000-000000000000", "🔥")).statusCode).toBe(403);
 
@@ -304,6 +310,7 @@ describe("作者管理自己内容的回应", () => {
   it("作者能关闭回应，非作者不能；关闭后不显示、不能再点，重新打开后恢复", async () => {
     const messageId = await textMessage(owner.cookie, "今天谁生日来着");
     await react(friend.cookie, "message", messageId, "🎂");
+    await react(third.cookie, "message", messageId, "🎂");
 
     const denied = await setClosed(friend.cookie, "message", messageId, true);
     expect(denied.statusCode).toBe(403);
@@ -323,8 +330,13 @@ describe("作者管理自己内容的回应", () => {
     expect((await setClosed(owner.cookie, "message", messageId, true)).statusCode).toBe(200);
 
     await react(third.cookie, "message", messageId, "🎉").then((r) => expect(r.statusCode).toBe(409));
+    // 重新打开后，关闭前还挂着的回应照旧显示（小满关闭期间撤回了，只剩阿琪的）。
     const reopened = await setClosed(owner.cookie, "message", messageId, false);
-    expect(reopened.json().reactions).toEqual({ closed: false, counts: [] });
+    expect(reopened.json().reactions).toEqual({
+      closed: false,
+      counts: [{ emoji: "🎂", count: 1, mine: false, codeword: null }],
+    });
+    expect((await roster(friend.cookie, "message", messageId)).json().groups[0].users).toHaveLength(1);
     expect((await react(third.cookie, "message", messageId, "🎉")).statusCode).toBe(201);
   });
 
@@ -492,6 +504,12 @@ describe("本群暗号", () => {
     expect(list.groups[0].codeword).toEqual(oldMeaning);
     expect(list.groups[0].users.map((u: { codeword: unknown }) => u.codeword)).toEqual([oldMeaning, newMeaning]);
 
+    // 第一个按旧含义点的人撤回了，这条消息上的暗号仍显示原意。
+    await withdraw(friend.cookie, "message", before, "🥢");
+    expect((await timeline(owner.cookie)).json().items[0].reactions.counts).toEqual([
+      { emoji: "🥢", count: 1, mine: false, codeword: oldMeaning },
+    ]);
+
     // 改之后的新消息用新含义。
     const after = await textMessage(owner.cookie, "周六呢？");
     expect((await react(friend.cookie, "message", after, "🥢")).json().reactions.counts[0].codeword).toEqual(
@@ -610,6 +628,7 @@ describe("通知", () => {
     await react(friend.cookie, "message", messageId, "🔥");
     const first = (await notifications(owner.cookie)).json();
     expect(first.unreadCount).toBe(1);
+    tick(t);
 
     const read = await t.app.inject({
       method: "POST",
@@ -665,6 +684,7 @@ describe("通知", () => {
       notifications: [],
       unreadCount: 0,
       hasMore: false,
+      nextCursor: null,
     });
 
     const ids: string[] = [];
@@ -677,12 +697,13 @@ describe("通知", () => {
     const page1 = (await notifications(owner.cookie, "?limit=2")).json();
     expect(page1.hasMore).toBe(true);
     expect(page1.notifications.map((n: { excerpt: string }) => n.excerpt)).toEqual(["第2条", "第1条"]);
-    const page2 = (await notifications(owner.cookie, `?limit=2&before=${page1.notifications[1].id}`)).json();
+    const page2 = (await notifications(owner.cookie, `?limit=2&before=${page1.nextCursor}`)).json();
     expect(page2.hasMore).toBe(false);
+    expect(page2.nextCursor).toBeNull();
     expect(page2.notifications.map((n: { excerpt: string }) => n.excerpt)).toEqual(["第0条"]);
 
-    // 别人的通知编号不能当游标，也标不成已读。
-    expect((await notifications(friend.cookie, `?before=${page1.notifications[0].id}`)).statusCode).toBe(400);
+    // 游标格式不对是 400；别人的通知标不成已读。
+    expect((await notifications(owner.cookie, `?before=${page1.notifications[0].id}`)).statusCode).toBe(400);
     const markOthers = await t.app.inject({
       method: "POST",
       url: "/api/notifications/read",
@@ -702,5 +723,87 @@ describe("通知", () => {
     await comment(friend.cookie, photoId, "好看");
     const list = (await notifications(owner.cookie)).json().notifications;
     expect(list.map((n: { kind: string; excerpt: string }) => [n.kind, n.excerpt])).toEqual([["reply", "好看"]]);
+  });
+
+  it("提到入群晚于照片的人不通知：评论跟着照片走，他们看不到", async () => {
+    const { photoId } = await photo(owner.cookie, "入群前的照片");
+    tick(t);
+    const newcomer = await join(t, group.groupId, owner.cookie, "阿青");
+    tick(t);
+    await comment(friend.cookie, photoId, "只有老成员看得到的评论", { mentions: [newcomer.userId, third.userId] });
+    expect((await notifications(newcomer.cookie)).json()).toMatchObject({ notifications: [], unreadCount: 0 });
+    expect((await notifications(third.cookie)).json().notifications).toHaveLength(1);
+
+    // 入群后发的消息里提到新人，照常通知。
+    await t.app.inject({
+      method: "POST",
+      url: `/api/groups/${group.groupId}/messages`,
+      headers: { cookie: friend.cookie },
+      payload: { text: "@阿青 欢迎", mentions: [newcomer.userId] },
+    });
+    const list = (await notifications(newcomer.cookie)).json();
+    expect(list.notifications.map((n: { kind: string; excerpt: string }) => [n.kind, n.excerpt])).toEqual([
+      ["mention", "@阿青 欢迎"],
+    ]);
+  });
+
+  it("回复某人时又提到同一个人，只收到一条回复通知", async () => {
+    const { photoId } = await photo(owner.cookie);
+    const commentId = await comment(friend.cookie, photoId, "这家开到两点");
+    await comment(third.cookie, photoId, "@小满 真的？", { replyTo: commentId, mentions: [friend.userId] });
+    const kinds = (await notifications(friend.cookie)).json().notifications.map((n: { kind: string }) => n.kind);
+    expect(kinds).toEqual(["reply"]);
+  });
+
+  it("读掉的同一毫秒里点的回应只算在下一条通知里", async () => {
+    const messageId = await textMessage(owner.cookie, "x");
+    await react(friend.cookie, "message", messageId, "🔥");
+    tick(t);
+    await t.app.inject({
+      method: "POST",
+      url: "/api/notifications/read",
+      headers: { cookie: owner.cookie },
+      payload: {},
+    });
+    await react(third.cookie, "message", messageId, "😂");
+    const list = (await notifications(owner.cookie)).json().notifications;
+    expect(list.map((n: { read: boolean; emojis: string[] }) => [n.read, n.emojis])).toEqual([
+      [false, ["😂"]],
+      [true, ["🔥"]],
+    ]);
+  });
+
+  it("显示不出来的通知跳过后接着往下取，凑满一页；翻页位置不受后来的合并和删除影响", async () => {
+    const messages: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      tick(t);
+      const id = await textMessage(owner.cookie, `第${i}条`);
+      messages.push(id);
+      await react(friend.cookie, "message", id, "🔥");
+    }
+    await t.app.inject({
+      method: "POST",
+      url: "/api/notifications/read",
+      headers: { cookie: owner.cookie },
+      payload: {},
+    });
+    // 最新的三条通知里的回应都撤回了：已读的通知不删，但显示不出来。
+    for (const id of messages.slice(2)) await withdraw(friend.cookie, "message", id, "🔥");
+
+    const page1 = (await notifications(owner.cookie, "?limit=1")).json();
+    expect(page1.notifications.map((n: { excerpt: string }) => n.excerpt)).toEqual(["第1条"]);
+    expect(page1.hasMore).toBe(true);
+    const page2 = (await notifications(owner.cookie, `?limit=1&before=${page1.nextCursor}`)).json();
+    expect(page2.notifications.map((n: { excerpt: string }) => n.excerpt)).toEqual(["第0条"]);
+    expect(page2).toMatchObject({ hasMore: false, nextCursor: null, unreadCount: 0 });
+
+    // 第 1 条又收到新回应，另起一条未读通知排到最前；拿着旧游标往下翻不会重复，也不会报错。
+    tick(t);
+    await react(third.cookie, "message", messages[1] as string, "😂");
+    const again = (await notifications(owner.cookie, `?limit=1&before=${page1.nextCursor}`)).json();
+    expect(again.notifications.map((n: { excerpt: string }) => n.excerpt)).toEqual(["第0条"]);
+    const top = (await notifications(owner.cookie, "?limit=1")).json();
+    expect(top.notifications[0]).toMatchObject({ excerpt: "第1条", read: false, emojis: ["😂"] });
+    expect(top.unreadCount).toBe(1);
   });
 });

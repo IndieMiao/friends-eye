@@ -24,7 +24,7 @@ export function registerNotificationRoutes(app: FastifyInstance, ctx: RouteConte
         querystring: {
           type: "object",
           properties: {
-            before: idField,
+            before: { type: "string", pattern: "^[0-9]{1,15}\\.[0-9]{1,15}$" },
             limit: { type: "integer", minimum: 1, maximum: REACTION_DEFAULTS.notificationPageSizeLimit },
           },
           additionalProperties: false,

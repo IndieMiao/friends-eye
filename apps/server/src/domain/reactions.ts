@@ -23,7 +23,7 @@ import { checkVisiblePhoto } from "./photos.js";
 import {
   activeReactionRows,
   closedTargets,
-  firstSeenOrder,
+  emojiHistory,
   groupByEmoji,
   isActiveReaction,
   loadReactions,
@@ -258,7 +258,7 @@ export function getReactionRoster(
   const resolved = resolveTarget(db, groupId, target, userId);
   const closed = closedTargets(db, target.type, [target.id]).size > 0;
   const rows = closed ? [] : activeReactionRows(db, target.type, [target.id]);
-  const groups = groupByEmoji(rows, userId, firstSeenOrder(db, target.type, [target.id])).map(
+  const groups = groupByEmoji(rows, userId, emojiHistory(db, target.type, [target.id])).map(
     ({ rows: groupRows, ...count }) => ({
       ...count,
       users: groupRows.map((row) => ({

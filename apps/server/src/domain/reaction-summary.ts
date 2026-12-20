@@ -5,7 +5,7 @@ import type {
   ReactionTarget,
   ReactionTargetType,
 } from "@friends-eye/shared";
-import { and, asc, eq, inArray, isNull, min, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { codewordVersions, reactionClosures, reactions, users } from "../db/schema.js";
 import type { Q } from "./accounts.js";
 
@@ -51,31 +51,56 @@ export function activeReactionRows(q: Q, type: ReactionTargetType, targetIds: st
       userId: row.userId,
       nickname: row.nickname,
       createdAt: row.createdAt,
-      codeword:
-        row.versionId === null || row.codewordId === null || row.meaning === null
-          ? null
-          : {
-              codewordId: row.codewordId,
-              versionId: row.versionId,
-              meaning: row.meaning,
-              description: row.description,
-            },
+      codeword: toMeaning(row),
     }));
 }
 
+/** 一个表情在一条内容上的来历：第一次出现的先后，第一次按暗号点下时那一版的含义。 */
+export interface EmojiHistory {
+  first: number;
+  codeword: CodewordMeaning | null;
+}
+
+function toMeaning(row: {
+  codewordId: string | null;
+  versionId: string | null;
+  meaning: string | null;
+  description: string | null;
+}): CodewordMeaning | null {
+  return row.versionId === null || row.codewordId === null || row.meaning === null
+    ? null
+    : { codewordId: row.codewordId, versionId: row.versionId, meaning: row.meaning, description: row.description };
+}
+
 /**
- * 每个表情在每条内容上第一次出现的先后（撤回过的也算，被作者移除的不算）。
- * 回应条按它排：有人撤回后，别人还挂着的同一个表情不会挪位置。
+ * 每个表情在每条内容上的来历（撤回过的也算，被作者移除的不算）。回应条按第一次出现的先后排，
+ * 暗号含义取第一次按暗号点下的那一版：有人撤回后，别人还挂着的同一个表情不挪位置、含义也不变。
  */
-export function firstSeenOrder(q: Q, type: ReactionTargetType, targetIds: string[]): Map<string, number> {
-  if (targetIds.length === 0) return new Map();
+export function emojiHistory(q: Q, type: ReactionTargetType, targetIds: string[]): Map<string, EmojiHistory> {
+  const history = new Map<string, EmojiHistory>();
+  if (targetIds.length === 0) return history;
   const rows = q
-    .select({ targetId: reactions.targetId, emoji: reactions.emoji, first: min(reactionRowid) })
+    .select({
+      targetId: reactions.targetId,
+      emoji: reactions.emoji,
+      rowid: reactionRowid,
+      codewordId: codewordVersions.codewordId,
+      versionId: codewordVersions.id,
+      meaning: codewordVersions.meaning,
+      description: codewordVersions.description,
+    })
     .from(reactions)
+    .leftJoin(codewordVersions, eq(codewordVersions.id, reactions.codewordVersionId))
     .where(and(eq(reactions.targetType, type), inArray(reactions.targetId, targetIds), isNull(reactions.removedAt)))
-    .groupBy(reactions.targetId, reactions.emoji)
+    .orderBy(asc(reactionRowid))
     .all();
-  return new Map(rows.map((row) => [orderKey(row.targetId, row.emoji), Number(row.first)]));
+  for (const row of rows) {
+    const key = orderKey(row.targetId, row.emoji);
+    const seen = history.get(key);
+    if (!seen) history.set(key, { first: Number(row.rowid), codeword: toMeaning(row) });
+    else if (seen.codeword === null) seen.codeword = toMeaning(row);
+  }
+  return history;
 }
 
 export const orderKey = (targetId: string, emoji: string) => `${targetId}\u0000${emoji}`;
@@ -92,13 +117,13 @@ export function closedTargets(q: Q, type: ReactionTargetType, targetIds: string[
 }
 
 /**
- * 把一条内容上的回应按表情归组，按每个表情第一次出现的先后排（order 见 firstSeenOrder）。
+ * 把一条内容上的回应按表情归组，按每个表情第一次出现的先后排（见 emojiHistory）。
  * 暗号的含义取这个表情在这条内容上第一次按暗号点下时的那一版：暗号后来改了，这条内容上显示的仍是原意。
  */
 export function groupByEmoji<T extends ReactionRow>(
   rows: T[],
   userId: string,
-  order: Map<string, number>,
+  history: Map<string, EmojiHistory>,
 ): Array<ReactionCount & { rows: T[] }> {
   const groups = new Map<string, ReactionCount & { rows: T[] }>();
   for (const row of rows) {
@@ -110,10 +135,13 @@ export function groupByEmoji<T extends ReactionRow>(
     group.count += 1;
     group.rows.push(row);
     if (row.userId === userId) group.mine = true;
-    if (group.codeword === null && row.codeword !== null) group.codeword = row.codeword;
+    if (group.codeword === null) {
+      group.codeword = history.get(orderKey(row.targetId, row.emoji))?.codeword ?? row.codeword;
+    }
   }
   // 写入顺序（rowid）就是点的先后；同一毫秒点的也分得开。
-  const rank = (emoji: string, targetId: string) => order.get(orderKey(targetId, emoji)) ?? Number.MAX_SAFE_INTEGER;
+  const rank = (emoji: string, targetId: string) =>
+    history.get(orderKey(targetId, emoji))?.first ?? Number.MAX_SAFE_INTEGER;
   return [...groups.values()].sort(
     (a, b) => rank(a.emoji, a.rows[0]?.targetId ?? "") - rank(b.emoji, b.rows[0]?.targetId ?? ""),
   );
@@ -137,7 +165,7 @@ export function loadReactions(q: Q, userId: string, targets: ReactionTarget[]): 
   for (const [type, ids] of byType) {
     const unique = [...new Set(ids)];
     const closed = closedTargets(q, type, unique);
-    const order = firstSeenOrder(q, type, unique);
+    const history = emojiHistory(q, type, unique);
     for (const id of closed) summaries.set(key(type, id), { closed: true, counts: [] });
     const rowsByTarget = new Map<string, ReactionRow[]>();
     for (const row of activeReactionRows(q, type, unique)) {
@@ -147,7 +175,7 @@ export function loadReactions(q: Q, userId: string, targets: ReactionTarget[]): 
       rowsByTarget.set(row.targetId, list);
     }
     for (const [targetId, rows] of rowsByTarget) {
-      const counts = groupByEmoji(rows, userId, order).map(({ rows: _rows, ...count }) => count);
+      const counts = groupByEmoji(rows, userId, history).map(({ rows: _rows, ...count }) => count);
       summaries.set(key(type, targetId), { closed: false, counts });
     }
   }

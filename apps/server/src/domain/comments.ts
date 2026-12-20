@@ -165,7 +165,11 @@ export function addPhotoComment(
         .run();
       const target = { type: "comment" as const, id };
       const notified = notifyReply(tx, { groupId, actorId: user.id, target }, repliedTo, now);
-      notifyMentions(tx, { groupId, actorId: user.id, target }, input.mentions, now, notified);
+      // 评论跟着照片走：入群晚于照片的人看不到这条评论，提到也不通知。
+      notifyMentions(tx, { groupId, actorId: user.id, target }, input.mentions, now, {
+        visibleFrom: photo.createdAt,
+        skip: notified,
+      });
       return { value: getComment(tx, id, user.id), created: true };
     },
     { behavior: "immediate" },

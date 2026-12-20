@@ -162,7 +162,7 @@ export interface NotificationItem {
 }
 
 export interface NotificationQuery {
-  /** 通知编号，往前翻更早的。 */
+  /** 上一页返回的 nextCursor，往前翻更早的。 */
   before?: string;
   limit?: number;
 }
@@ -171,6 +171,8 @@ export interface NotificationListResponse {
   notifications: NotificationItem[];
   unreadCount: number;
   hasMore: boolean;
+  /** 还有更早的时，下一页的 before；没有时为 null。 */
+  nextCursor: string | null;
 }
 
 export interface MarkNotificationsReadRequest {
