@@ -1,0 +1,29 @@
+{
+  "name": "friends-eye",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.7.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @friends-eye/shared build && concurrently -k -n server,mobile -c blue,magenta \"pnpm --filter @friends-eye/server dev\" \"pnpm --filter @friends-eye/mobile dev\"",
+    "build": "tsc -b && pnpm --filter \"./apps/*\" build",
+    "test": "vitest run",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "check:deps": "depcruise apps packages e2e --config .dependency-cruiser.cjs",
+    "e2e": "playwright test -c e2e",
+    "e2e:install": "playwright install --with-deps chromium webkit"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@playwright/test": "1.66.1",
+    "@types/node": "^24.19.5",
+    "concurrently": "10.1.0",
+    "dependency-cruiser": "18.9.1",
+    "jsdom": "31.3.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
