@@ -17,11 +17,14 @@ interface RowProps {
   trailing?: ReactNode | undefined;
   /** 有 to 时整行可点，右侧带箭头。 */
   to?: string | undefined;
+  /** 整行是一个操作按钮（从主页隐藏、移除等），点了立即执行；和 to 二选一。 */
+  onClick?: (() => void) | undefined;
+  disabled?: boolean;
   tone?: "default" | "danger";
 }
 
 /** 列表行：左侧头像或图标，中间标题和说明，右侧数值或箭头。 */
-export function Row({ title, detail, leading, trailing, to, tone = "default" }: RowProps) {
+export function Row({ title, detail, leading, trailing, to, onClick, disabled = false, tone = "default" }: RowProps) {
   const body = (
     <>
       {leading ? <span className="row__leading">{leading}</span> : null}
@@ -43,6 +46,10 @@ export function Row({ title, detail, leading, trailing, to, tone = "default" }: 
         <Link to={to} className="row" data-ui="row" data-tone={tone}>
           {body}
         </Link>
+      ) : onClick ? (
+        <button type="button" className="row" data-ui="row" data-tone={tone} disabled={disabled} onClick={onClick}>
+          {body}
+        </button>
       ) : (
         <div className="row" data-ui="row" data-tone={tone}>
           {body}
@@ -100,19 +107,28 @@ interface RadioRowProps {
   leading?: ReactNode | undefined;
   checked: boolean;
   onChange: () => void;
+  /** 不能选（写进朋友主页时没开放投稿的人），整行置灰。 */
+  disabled?: boolean;
 }
 
-/** 单选的一行，整行都可以点（发照片选群）。 */
-export function RadioRow({ name, title, detail, leading, checked, onChange }: RadioRowProps) {
+/** 单选的一行，整行都可以点（发照片选群、写进谁的主页）。 */
+export function RadioRow({ name, title, detail, leading, checked, onChange, disabled = false }: RadioRowProps) {
   return (
     <li>
-      <label className="row" data-ui="row">
+      <label className="row" data-ui="row" data-disabled={disabled || undefined}>
         {leading ? <span className="row__leading">{leading}</span> : null}
         <span className="row__text">
           <span className="row__title">{title}</span>
           {detail ? <span className="row__detail">{detail}</span> : null}
         </span>
-        <input type="radio" className="row__check" name={name} checked={checked} onChange={onChange} />
+        <input
+          type="radio"
+          className="row__check"
+          name={name}
+          checked={checked}
+          disabled={disabled}
+          onChange={onChange}
+        />
       </label>
     </li>
   );

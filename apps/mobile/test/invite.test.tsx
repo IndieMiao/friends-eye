@@ -49,6 +49,7 @@ describe("打开邀请链接（A4–A6）", () => {
       group: { id: "g9", name: "深夜食堂" },
       inviterNickname: "阿哲",
       impression: "每次聚餐都是她找的店，从来没踩过雷。",
+      impressionEntryId: "e-imp",
       recoveryCode: "ABCDEFGH23456789",
     };
     const server = fakeServer({
@@ -58,6 +59,9 @@ describe("打开邀请链接（A4–A6）", () => {
         { status: 400, body: { error: "wrong_code", message: "内测码不对", attemptsLeft: 4 } },
         { body: accepted },
       ],
+      "GET /api/groups/g9": GROUP,
+      "GET /api/groups": { body: { groups: [{ id: "g9", name: "深夜食堂" }] } },
+      "POST /api/me/profile/inbox/e-imp/accept": ["network", { body: { id: "e-imp", hidden: false } }],
     });
     openAt("/i/tok123");
 
@@ -98,17 +102,22 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(leaveIsGuarded()).toBe(false);
     expect(screen.getByText(`“${accepted.impression}”`)).toBeTruthy();
     expect(screen.getByText("阿哲 · 深夜食堂")).toBeTruthy();
-    // 收下还没写入后端，不能声称谁能看到。
-    expect(screen.queryByText(/可见/)).toBeNull();
+    // 可见范围写明是这个群的人。
+    expect(await screen.findByText("收下后 深夜食堂 的 6 人可见")).toBeTruthy();
+
+    // 收下点了就提交；失败原位提示，留在这一步可重试。
+    fireEvent.click(button("收下"));
+    expect((await screen.findByRole("alert")).textContent).toBe("没收下，网络连不上");
+    expect(heading().textContent).toBe("阿哲写给你");
     fireEvent.click(button("收下"));
 
-    expect(heading().textContent).toBe("已加入 深夜食堂");
-    expect(screen.queryByText(/主页/)).toBeNull();
-    expect(server.calls.map((call) => call.key)).toEqual([
-      "POST /api/invites/preview",
-      "GET /api/me",
+    await waitFor(() => expect(heading().textContent).toBe("已加入 深夜食堂"));
+    expect(screen.getByText("已收下，放在你的主页")).toBeTruthy();
+    expect(server.calls.filter((call) => call.key.endsWith("/accept")).map((call) => call.key)).toEqual([
       "POST /api/invites/accept",
       "POST /api/invites/accept",
+      "POST /api/me/profile/inbox/e-imp/accept",
+      "POST /api/me/profile/inbox/e-imp/accept",
     ]);
     fireEvent.click(button("进群看看"));
     expect(window.location.pathname).toBe("/groups/g9");
@@ -164,6 +173,35 @@ describe("打开邀请链接（A4–A6）", () => {
   });
 
   it("有印象的老账号加入后直接看印象，先跳过也进群", async () => {
+    const server = fakeServer({
+      "POST /api/invites/preview": PREVIEW,
+      "GET /api/me": ME,
+      "POST /api/invites/accept": {
+        body: {
+          user: { id: "u1", nickname: "阿哲" },
+          group: { id: "g9", name: "深夜食堂" },
+          inviterNickname: "老周",
+          impression: "最会挑店",
+          impressionEntryId: "e-imp",
+        },
+      },
+      "GET /api/groups/g9": GROUP,
+      "GET /api/groups": { body: { groups: [{ id: "g9", name: "深夜食堂" }] } },
+    });
+    openAt("/i/tok123");
+    await waitFor(() => expect(screen.queryByLabelText("昵称")).toBeNull());
+    type("内测码", "ABC234");
+    await waitFor(() => expect(button("加入").disabled).toBe(false));
+    fireEvent.click(button("加入"));
+    await waitFor(() => expect(heading().textContent).toBe("老周写给你"));
+    // 跳过不调接口：印象留在待收，以后在 关于我 › 待收 处理；A6 不说已放进主页。
+    fireEvent.click(button("先跳过"));
+    expect(heading().textContent).toBe("已加入 深夜食堂");
+    expect(screen.queryByText(/主页/)).toBeNull();
+    expect(server.calls.some((call) => call.key.includes("/api/me/profile"))).toBe(false);
+  });
+
+  it("印象没送成（邀请人已退群、不收他的投稿）时只能继续，不提供收下", async () => {
     fakeServer({
       "POST /api/invites/preview": PREVIEW,
       "GET /api/me": ME,
@@ -173,6 +211,7 @@ describe("打开邀请链接（A4–A6）", () => {
           group: { id: "g9", name: "深夜食堂" },
           inviterNickname: "老周",
           impression: "最会挑店",
+          impressionEntryId: null,
         },
       },
     });
@@ -182,8 +221,11 @@ describe("打开邀请链接（A4–A6）", () => {
     await waitFor(() => expect(button("加入").disabled).toBe(false));
     fireEvent.click(button("加入"));
     await waitFor(() => expect(heading().textContent).toBe("老周写给你"));
-    fireEvent.click(button("先跳过"));
+    expect(screen.queryByRole("button", { name: "收下" })).toBeNull();
+    expect(screen.queryByText(/可见/)).toBeNull();
+    fireEvent.click(button("继续"));
     expect(heading().textContent).toBe("已加入 深夜食堂");
+    expect(screen.queryByText(/主页/)).toBeNull();
   });
 
   it("打开后邀请被撤销：提交时原位提示已失效；网络失败可重试", async () => {

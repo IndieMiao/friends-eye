@@ -340,6 +340,26 @@ label.row {
   cursor: pointer;
 }
 
+/* 整行是操作按钮：外观同普通行，左对齐 */
+button.row {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.row:active {
+  background: var(--color-surface-pressed);
+}
+
+button.row:disabled,
+label.row[data-disabled] {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
 .row__check {
   flex: none;
   width: var(--icon-size);
@@ -439,6 +459,11 @@ label.row {
   object-fit: cover;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
+}
+
+/* 主页“朋友镜头里的我”：缩略图统一裁成照片占位的比例 */
+.grid__item .photo {
+  aspect-ratio: var(--photo-aspect);
 }
 
 .chips {
@@ -742,6 +767,12 @@ textarea.field__input {
   gap: var(--space-3);
 }
 
+/* 自己送到朋友主页的评论下面：送给谁、对方收没收（只有作者看得到） */
+.comment__note {
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
 .comment__reply-to {
   color: var(--color-accent);
 }
@@ -875,9 +906,20 @@ textarea.field__input {
 }
 
 .grid__item {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   min-width: 0;
+  color: var(--color-text);
   text-decoration: none;
+}
+
+.grid__label {
+  overflow: hidden;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 只给读屏和复制用，不显示 */

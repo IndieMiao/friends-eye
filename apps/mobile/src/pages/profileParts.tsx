@@ -1,0 +1,242 @@
+import type { ProfileEntry, SentEntryStatus } from "@friends-eye/shared";
+import type { ReactNode } from "react";
+import { fetchGroup } from "../api/account.js";
+import { fetchMyGroups, photoSrc } from "../api/chat.js";
+import type { ApiFailure } from "../api/client.js";
+import { fetchMemberProfile } from "../api/profile.js";
+import { useLoad } from "../api/useLoad.js";
+import { Link } from "../router/Router.js";
+import { Avatar, Button, Chip, Empty, PhotoImage } from "../ui/atoms.js";
+import { Section } from "../ui/Section.js";
+import { postTime } from "./chatText.js";
+
+/*
+ * “关于我”和朋友投稿的共用部件（交互稿 v2 F、G、H 组）。
+ * 主页只显示朋友送来、本人收下的条目；这里没有本人自填简介或标签的入口。
+ */
+
+/** 主页头部：头像和名字。 */
+export function ProfileHead({ name }: { name: string }) {
+  return (
+    <div className="profile-head">
+      <Avatar name={name} size="l" />
+      <p className="profile-head__name">{name}</p>
+    </div>
+  );
+}
+
+const SOURCE_LABEL = { message: "群消息", comment: "照片评论", photo: "照片" } as const;
+
+/** “阿哲 · 深夜食堂”；withSource 时写明出处：“阿哲 · 来自 深夜食堂 的照片评论”。 */
+export function entryByline(entry: ProfileEntry, withSource = false): string {
+  if (!withSource) return `${entry.author.nickname} · ${entry.group.name}`;
+  const where = entry.source ? `来自 ${entry.group.name} 的${SOURCE_LABEL[entry.source.kind]}` : entry.group.name;
+  return `${entry.author.nickname} · ${where}`;
+}
+
+/** 条目里朋友的原话：文字加引号，照片条目是照片和配文。 */
+function EntryBody({ entry }: { entry: ProfileEntry }) {
+  if (entry.photo) {
+    const label = entry.text ? `${entry.author.nickname} 的照片：${entry.text}` : `${entry.author.nickname} 的照片`;
+    return (
+      <>
+        <PhotoImage
+          src={photoSrc(entry.group.id, entry.photo.id, "thumb")}
+          width={entry.photo.thumb.width}
+          height={entry.photo.thumb.height}
+          alt={label}
+        />
+        {entry.text ? <p className="card__caption">{entry.text}</p> : null}
+      </>
+    );
+  }
+  return <p className="card__caption">“{entry.text}”</p>;
+}
+
+interface EntryCardProps {
+  entry: ProfileEntry;
+  /** 整张卡片可点（待收进预览、私人视图进管理）。 */
+  to?: string | undefined;
+  /** 署名行写明出处（预览时）。 */
+  withSource?: boolean;
+  /** 署名行末尾显示送出时间（待收）。 */
+  withTime?: boolean;
+  /** 卡片底部的附加内容（作者看到的投稿状态等）。 */
+  foot?: ReactNode;
+}
+
+/** 一条主页条目：标签、原话或照片、署名。待收、预览、私人视图、访客视图都用它。 */
+export function EntryCard({ entry, to, withSource = false, withTime = false, foot }: EntryCardProps) {
+  const body = (
+    <>
+      {entry.tag ? (
+        <div className="chips">
+          <Chip>{entry.tag}</Chip>
+        </div>
+      ) : null}
+      <EntryBody entry={entry} />
+      <div className="card__meta">
+        <Avatar name={entry.author.nickname} size="s" />
+        <span className="card__author">{entryByline(entry, withSource)}</span>
+        {withTime ? <span className="card__time">{postTime(entry.createdAt)}</span> : null}
+      </div>
+    </>
+  );
+  return (
+    <article className="card" data-ui="entry-card" data-entry-id={entry.id}>
+      {to ? (
+        <Link to={to} className="card__link">
+          {body}
+        </Link>
+      ) : (
+        body
+      )}
+      {foot}
+    </article>
+  );
+}
+
+interface ProfileSectionsProps {
+  entries: readonly ProfileEntry[];
+  /** 本人看到“我”，访客看到“TA”。 */
+  pronoun: "我" | "TA";
+  /** 本人视图里条目可点进 G4 管理。 */
+  linkTo?: ((entry: ProfileEntry) => string) | undefined;
+}
+
+/**
+ * 主页四个区（交互稿 v2 H1、H3）：朋友给的标签、朋友镜头里的照片、他们怎么说（送来的原话）、一起经历的事（直接写的）。
+ * 一条带标签的原话同时出现在标签区和它自己的区里。没有内容的区不显示。
+ */
+export function ProfileSections({ entries, pronoun, linkTo }: ProfileSectionsProps) {
+  const tagged = entries.filter((entry) => entry.tag);
+  const photos = entries.filter((entry) => entry.kind === "photo");
+  const quotes = entries.filter((entry) => entry.kind === "quote");
+  const stories = entries.filter((entry) => entry.kind === "story");
+  return (
+    <>
+      {tagged.length ? (
+        <Section title={`朋友给${pronoun}的标签`}>
+          <div className="chips">
+            {tagged.map((entry) =>
+              linkTo ? (
+                <Chip key={entry.id} to={linkTo(entry)}>
+                  {entry.tag}
+                </Chip>
+              ) : (
+                <Chip key={entry.id}>{entry.tag}</Chip>
+              ),
+            )}
+          </div>
+        </Section>
+      ) : null}
+      {photos.length ? (
+        <Section title={`朋友镜头里的${pronoun}`}>
+          <div className="grid">
+            {photos.map((entry) => (
+              <LensItem key={entry.id} entry={entry} to={linkTo?.(entry)} />
+            ))}
+          </div>
+        </Section>
+      ) : null}
+      {[
+        { title: "他们怎么说", items: quotes },
+        { title: "一起经历的事", items: stories },
+      ].map((block) =>
+        block.items.length ? (
+          <Section key={block.title} title={block.title}>
+            {block.items.map((entry) => (
+              <EntryCard key={entry.id} entry={entry} to={linkTo?.(entry)} />
+            ))}
+          </Section>
+        ) : null,
+      )}
+    </>
+  );
+}
+
+function LensItem({ entry, to }: { entry: ProfileEntry; to?: string | undefined }) {
+  if (!entry.photo) return null;
+  const caption = entry.text ? `${entry.text} · ${entry.author.nickname}` : entry.author.nickname;
+  const body = (
+    <>
+      <PhotoImage
+        src={photoSrc(entry.group.id, entry.photo.id, "thumb")}
+        width={entry.photo.thumb.width}
+        height={entry.photo.thumb.height}
+        alt={`${entry.author.nickname} 的照片`}
+      />
+      <span className="grid__label">{caption}</span>
+    </>
+  );
+  return to ? (
+    <Link to={to} className="grid__item" data-entry-id={entry.id}>
+      {body}
+    </Link>
+  ) : (
+    <div className="grid__item" data-entry-id={entry.id}>
+      {body}
+    </div>
+  );
+}
+
+/** 作者看到的投稿状态（交互稿 v2 F4）：对方不收也一直是“等对方收下”，隐藏和移除不区分。 */
+export function sentStatusText(recipient: string, status: SentEntryStatus): string {
+  switch (status) {
+    case "waiting":
+      return `已送给 ${recipient} · 等对方收下`;
+    case "shown":
+      return `已送给 ${recipient} · 在主页上`;
+    case "not_shown":
+      return `已送给 ${recipient} · 没在主页上`;
+  }
+}
+
+/** 某个群的访客视图（H2 预览、H3 同群访客）：只有这个群里、本人已收下没隐藏的条目。 */
+export function VisitorView({ groupId, userId }: { groupId: string; userId: string }) {
+  const [view, reload] = useLoad(() => fetchMemberProfile(groupId, userId), `visitor/${groupId}/${userId}`);
+  if (view.state === "loading") return null;
+  if (view.state === "error") return <UnavailableBody failure={view.failure} retry={reload} />;
+  const { entries } = view.data;
+  return entries.length ? <ProfileSections entries={entries} pronoun="TA" /> : <Empty>主页上没有内容</Empty>;
+}
+
+export function UnavailableBody({ failure, retry }: { failure: ApiFailure; retry: () => void }) {
+  const network = failure.error.error === "network";
+  return (
+    <>
+      <Empty>{network ? "网络连不上" : "没有读到"}</Empty>
+      {network ? (
+        <div className="actions">
+          <Button variant="secondary" onClick={retry}>
+            重试
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * 可见范围（交互稿 v2 A5、G2）：就是投稿来源群，不能扩大。
+ * “深夜食堂 的 6 人可见 · 404 宿舍、周三羽毛球看不到”；A5 只写“收下后 深夜食堂 的 6 人可见”。
+ */
+export function ScopeLine({
+  groupId,
+  prefix = "",
+  others = true,
+}: {
+  groupId: string;
+  prefix?: string;
+  others?: boolean;
+}) {
+  const [group] = useLoad(() => fetchGroup(groupId), `scope/${groupId}`);
+  const [mine] = useLoad(fetchMyGroups, "groups");
+  if (group.state !== "ok") return null;
+  const elsewhere =
+    others && mine.state === "ok"
+      ? mine.data.groups.filter((candidate) => candidate.id !== groupId).map((candidate) => candidate.name)
+      : [];
+  const head = `${prefix}${group.data.name} 的 ${group.data.members.length} 人可见`;
+  return <p className="scope">{elsewhere.length ? `${head} · ${elsewhere.join("、")}看不到` : head}</p>;
+}
