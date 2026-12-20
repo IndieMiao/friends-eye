@@ -10,6 +10,7 @@ const T0 = "2026-12-20T13:10:00.000Z";
 const ME = { id: "u2", nickname: "阿哲" };
 const XIONG = { id: "u5", nickname: "大熊" };
 const NONE = { closed: false, counts: [] as unknown[] };
+const QUOTA = { limit: 5, used: 0, remaining: 5, day: "2026-12-20", resetsAt: "2099-01-01T00:00:00.000Z" };
 
 const PHOTO = {
   id: "p1",
@@ -65,15 +66,18 @@ async function mockApi(page: Page): Promise<Call[]> {
         return json({ codewords: [], limit: 6, editableBy: "member", canEdit: true });
       if (path === "/api/groups/g1/gestures")
         return json({ quickReaction: null, longPressHint: { shown: 2, limit: 2, used: false, show: false } });
+      if (path === "/api/me/super-reactions") return json(QUOTA);
       if (path.startsWith("/api/groups/g1/reactions/") && request.method() === "POST") {
-        const [, , , , type, id] = path.split("/");
+        const [, , , , , type, id] = path.split("/");
         const mine = !path.endsWith("/withdraw");
+        const supers = path.endsWith("/super") ? [{ id: "s1", user: ME, sentAt: T0 }] : [];
         return json({
           target: { type, id },
           reactions: {
             closed: false,
-            counts: mine ? [{ emoji: body?.emoji, count: 1, mine: true, codeword: null, supers: [] }] : [],
+            counts: mine ? [{ emoji: body?.emoji, count: 1, mine: true, codeword: null, supers }] : [],
           },
+          ...(supers.length ? { quota: { ...QUOTA, used: 1, remaining: 4 } } : {}),
         });
       }
       if (path.startsWith("/api/groups/g1/reactions/"))
@@ -195,4 +199,41 @@ test("真实触摸长按后松手：面板留着，松手补发的点按不关�
   await expect(page).toHaveURL(/\/groups\/g1$/);
   await expect(page.getByText("已复制")).toHaveCount(0);
   expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+});
+
+test("真实触摸在面板里按住表情蓄满松手：关面板发一次超级回应，补发的点按不落到时间线上", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "只有 Chromium 能用 CDP 派发真实触摸");
+  const { calls, bubble } = await openChat(page);
+  const cdp = await page.context().newCDPSession(page);
+  const hold = async (target: Locator, ms: number) => {
+    const box = await target.boundingBox();
+    if (!box) throw new Error("看不到要按的地方");
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await page.waitForTimeout(ms);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(800);
+  };
+  const supers = () => calls.filter((call) => call.method === "POST").map((call) => call.path);
+
+  // 长按面板的快捷表情
+  await hold(bubble, 650);
+  const sheet = page.getByRole("dialog", { name: "操作" });
+  await expect(sheet).toBeVisible();
+  await hold(sheet.locator('.emoji-grid[data-variant="quick"] .emoji-key').first(), 1200);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/groups\/g1$/);
+  expect(supers()).toEqual(["/api/groups/g1/reactions/message/m2/super"]);
+
+  // 全部表情面板的“常用”
+  await page.locator(".message", { has: bubble }).getByRole("button", { name: "添加回应" }).click();
+  const all = page.getByRole("dialog", { name: "全部表情" });
+  await expect(all).toBeVisible();
+  await hold(all.locator('[data-section="recent"] .emoji-key').first(), 1200);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/groups\/g1$/);
+  expect(supers()).toEqual(["/api/groups/g1/reactions/message/m2/super", "/api/groups/g1/reactions/message/m2/super"]);
 });

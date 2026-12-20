@@ -36,8 +36,9 @@ export const GESTURE = {
 /**
  * 长按成立后松手，浏览器会在手指位置补发一次 mousedown/mouseup/click。面板是按着的时候弹出来的，
  * 这次 click 会落在面板的遮罩或操作项上，把面板关掉或者执行操作项。松手后一小段时间里的第一次 click 在捕获阶段吞掉。
+ * 反过来也一样：面板里长按发出超级回应时面板先关掉，补发的 click 会落到面板后面的时间线上。
  */
-function swallowNextClick(): void {
+export function swallowNextClick(): void {
   const until = performance.now() + GESTURE.swallowClickMs;
   const stop = () => {
     window.removeEventListener("click", onClick, true);

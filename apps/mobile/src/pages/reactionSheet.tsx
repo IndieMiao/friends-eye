@@ -8,6 +8,7 @@ import { noteEmojiUsed, RECENT_EMOJI_COUNT, recentEmojis, usedEmojis } from "../
 import { useSuperQuota } from "../state/superReactions.js";
 import { Empty, RetryState, SearchField, TextAction } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
+import { swallowNextClick } from "../ui/gestures.js";
 import { Icon, type IconName } from "../ui/Icon.js";
 import { List, Row } from "../ui/List.js";
 import type { PressProps } from "../ui/press.js";
@@ -149,6 +150,7 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
   };
 
   // 面板里的表情长按蓄力，蓄满松手发超级回应（FEY-C-16 第 3 节）：发出前关面板，在回应条那里播。
+  // 面板关掉后松手补发的 click 会落到后面的时间线上（进讨论页、点上回应），先吞掉。
   const fx = scope.fx.current;
   const pressFor =
     canReact && fx
@@ -157,6 +159,7 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
             touched.current = true;
             noteEmojiUsed(emoji);
             if (start === "actions") void noteHint(groupId, "used");
+            swallowNextClick();
             onClose();
           })
       : undefined;
