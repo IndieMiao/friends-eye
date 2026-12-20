@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/index.js";
-import { runMigrations } from "../src/db/migrate.js";
+import { defaultMigrationsFolder, runMigrations } from "../src/db/migrate.js";
 
 const dirs: string[] = [];
 function tempDbPath(): string {
@@ -93,6 +93,63 @@ describe("数据库迁移", () => {
         .run("g1", "h", 1, 2, 0, 0),
     ).toThrow(/CHECK/);
     handle.close();
+  });
+});
+
+/** 只含第一个迁移（FEY-C-8 账号与邀请）的迁移目录，用来造出群聊上线前的旧库。 */
+function accountOnlyMigrations(): string {
+  const dir = mkdtempSync(join(tmpdir(), "fey-migrate-c8-"));
+  dirs.push(dir);
+  cpSync(defaultMigrationsFolder(), dir, { recursive: true });
+  const journalPath = join(dir, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: Array<{ tag: string }> };
+  journal.entries = journal.entries.filter((entry) => entry.tag === "0000_account_invites");
+  writeFileSync(journalPath, JSON.stringify(journal));
+  return dir;
+}
+
+describe("群聊和照片的迁移", () => {
+  it("在已有 C-8 账号、群、邀请数据的库上升级，原有数据不动，新表可用", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, accountOnlyMigrations());
+    old.close();
+    expect(tableNames(path)).toEqual([
+      "__drizzle_migrations",
+      "group_codes",
+      "groups",
+      "invites",
+      "memberships",
+      "sessions",
+      "transfer_codes",
+      "users",
+    ]);
+
+    const seed = new Database(path);
+    seed
+      .prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1)")
+      .run();
+    seed.prepare("insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1)").run();
+    seed.prepare("insert into memberships (group_id, user_id, joined_at) values ('g1','u1',1)").run();
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(check.prepare("select id, nickname from users").all()).toEqual([{ id: "u1", nickname: "测试甲" }]);
+    expect(check.prepare("select group_id, user_id from memberships").all()).toEqual([
+      { group_id: "g1", user_id: "u1" },
+    ]);
+    check
+      .prepare(
+        "insert into messages (id, group_id, author_id, kind, text, created_at) values ('m1','g1','u1','text','你好',2)",
+      )
+      .run();
+    expect(check.prepare("select count(*) as n from messages").get()).toEqual({ n: 1 });
+    check.close();
   });
 });
 
