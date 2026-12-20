@@ -9,11 +9,12 @@ import { useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
 import { fetchDiscussion, newClientId } from "../api/chat.js";
 import { entryFailureText, fetchEntryRecipients, fetchMemberProfile, sendEntry } from "../api/profile.js";
+import { fetchCodewords } from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
-import { findGroup, type Group, ME_ID, memberById, photoById, SECRET_CODES } from "../placeholder/data.js";
+import { findGroup, type Group, photoById } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
 import { draftKeys, useDraft, writeDraft } from "../state/drafts.js";
 import { Avatar, Button, ButtonLink, Chip, Empty, ErrorText, Field, Quote } from "../ui/atoms.js";
@@ -32,17 +33,22 @@ function useGroupParam(): Group | undefined {
   return findGroup(useParam("groupId"));
 }
 
-/** I4 群设置：暗号、成员、邀请、投稿开关、举报、退群。群名和人数读后端，其余各项由对应功能卡接上。 */
+/** I4 群设置：暗号、成员、邀请、投稿开关、举报、退群。群名、人数和暗号数读后端，其余各项由对应功能卡接上。 */
 export function GroupSettingsPage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
+  const [codewords] = useLoad(() => fetchCodewords(groupId), `codewords:${groupId}`);
   if (group.state === "error")
     return <UnavailablePage title="群设置" failure={group.failure} retry={reload} missing={NO_GROUP} />;
   if (group.state === "loading") return <Page title="群设置">{null}</Page>;
   return (
     <Page title={group.data.name} subtitle="群设置">
       <List>
-        <Row title="本群暗号" trailing={SECRET_CODES.length} to={pathTo("groupCodes", { groupId })} />
+        <Row
+          title="本群暗号"
+          trailing={codewords.state === "ok" ? codewords.data.codewords.length : undefined}
+          to={pathTo("groupCodes", { groupId })}
+        />
         <Row title="成员" trailing={group.data.members.length} to={pathTo("groupMembers", { groupId })} />
         <Row title="邀请朋友" to={pathTo("groupInvite", { groupId })} />
       </List>
@@ -53,73 +59,6 @@ export function GroupSettingsPage() {
         <Row title="举报" to={pathTo("report", { kind: "group", targetId: groupId })} />
         <Row title="退出群" tone="danger" />
       </List>
-    </Page>
-  );
-}
-
-/** E1 本群暗号。 */
-export function GroupCodesPage() {
-  const group = useGroupParam();
-  if (!group) return <MissingPage title="本群暗号">{NO_GROUP}</MissingPage>;
-  const groupId = group.id;
-  return (
-    <Page
-      title="本群暗号"
-      subtitle={group.name}
-      actions={<NavAction icon="plus" label="新建暗号" to={pathTo("groupCodeNew", { groupId })} />}
-    >
-      {SECRET_CODES.length ? (
-        <List>
-          {SECRET_CODES.map((code) => (
-            <Row
-              key={code.id}
-              leading={<span className="emoji">{code.emoji}</span>}
-              title={code.meaning}
-              detail={`${memberById(code.setterId).name} 设 · 用过 ${code.uses} 次`}
-              to={pathTo("groupCodeEdit", { groupId, codeId: code.id })}
-            />
-          ))}
-        </List>
-      ) : (
-        <Empty>没有暗号</Empty>
-      )}
-    </Page>
-  );
-}
-
-/** E2 新建暗号。 */
-export function GroupCodeNewPage() {
-  const group = useGroupParam();
-  if (!group) return <MissingPage title="新建暗号">{NO_GROUP}</MissingPage>;
-  return <CodeForm title="新建暗号" />;
-}
-
-/** E2 修改暗号：改了不影响历史消息。 */
-export function GroupCodeEditPage() {
-  const group = useGroupParam();
-  const codeId = useParam("codeId");
-  const code = SECRET_CODES.find((candidate) => candidate.id === codeId);
-  if (!group) return <MissingPage title="修改暗号">{NO_GROUP}</MissingPage>;
-  if (!code) return <MissingPage title="修改暗号">没有这个暗号</MissingPage>;
-  return <CodeForm title="修改暗号" emoji={code.emoji} meaning={code.meaning} />;
-}
-
-function CodeForm({
-  title,
-  emoji,
-  meaning,
-}: {
-  title: string;
-  emoji?: string | undefined;
-  meaning?: string | undefined;
-}) {
-  return (
-    <Page title={title}>
-      <Field label="表情" value={emoji ?? ""} placeholder="选一个表情" />
-      <Field label="含义" value={meaning ?? ""} placeholder="比如：算我一个" />
-      <div className="actions">
-        <Button disabled>保存</Button>
-      </div>
     </Page>
   );
 }
@@ -208,39 +147,6 @@ export function PhotoWithdrawPage() {
       <div className="actions">
         <Button disabled>撤回</Button>
       </div>
-    </Page>
-  );
-}
-
-const REACTION_GROUPS = [
-  { emoji: "🥢", memberIds: ["m2", "m3", "m4"] },
-  { emoji: "🔥", memberIds: ["m1", "m3"] },
-];
-
-/** D4 回应名单：按表情分组，别人那行可举报这个回应。 */
-export function ReactionsPage() {
-  const group = useGroupParam();
-  const messageId = useParam("messageId") ?? "";
-  if (!group) return <MissingPage title="回应">{NO_GROUP}</MissingPage>;
-  return (
-    <Page title="回应" subtitle={group.name}>
-      {REACTION_GROUPS.map((reaction) => (
-        <Section key={reaction.emoji} title={`${reaction.emoji} ${reaction.memberIds.length}`}>
-          <List>
-            {reaction.memberIds.map((id) => {
-              const member = memberById(id);
-              return (
-                <Row
-                  key={id}
-                  leading={<Avatar name={member.name} size="s" />}
-                  title={id === ME_ID ? `${member.name}（我）` : member.name}
-                  to={id === ME_ID ? undefined : pathTo("report", { kind: "reaction", targetId: `${messageId}-${id}` })}
-                />
-              );
-            })}
-          </List>
-        </Section>
-      ))}
     </Page>
   );
 }

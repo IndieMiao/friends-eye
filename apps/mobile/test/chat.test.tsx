@@ -25,7 +25,7 @@ const FORBIDDEN: Reply = { status: 403, body: { error: "forbidden", message: "�
 const SIGNED_OUT: Reply = { status: 401, body: { error: "unauthorized", message: "请先登录" } };
 
 const T0 = "2026-12-20T13:10:00.000Z";
-/** 表情回应由 C-20 接上，这里的内容都还没有回应。 */
+/** 这里的内容都还没有回应；回应条见 reactions.test.tsx。 */
 const NO_REACTIONS = { closed: false, counts: [] };
 
 function groupDetail(id: string, name: string, size: number): Reply {
@@ -227,10 +227,10 @@ describe("B2 群聊时间线", () => {
     const comments = within(card).getByRole("link", { name: "💬 2 条评论" });
     expect(comments.getAttribute("href")).toBe("/groups/g1/photos/p1");
     expect(within(card).queryByText(/她每次都说/)).toBeNull();
-    // 自己发的靠右、不带名字；别人的带名字。每条下面都有 🙂＋。
+    // 自己发的靠右、不带名字；别人的带名字。没有回应的内容下面什么都没有，不显示 🙂＋（FEY-C-27）。
     expect(screen.getByText("那就十点半，等你").closest(".message")?.hasAttribute("data-mine")).toBe(true);
     expect(screen.getByText("阿琪")).toBeTruthy();
-    expect(screen.getAllByText("🙂＋")).toHaveLength(3);
+    expect(screen.queryByText("🙂＋")).toBeNull();
     // 顺序：从早到晚
     const order = Array.from(page().querySelectorAll(".card, .message__body")).map((node) => node.textContent);
     expect(order.at(-2)).toBe("我十点半才下班 😭");
@@ -379,7 +379,7 @@ describe("撤回了的内容只留一行占位（FEY-C-23，交互稿 I3）", ()
     expect(screen.getByText("阿哲撤回了一张照片")).toBeTruthy();
     expect(screen.getByText("一张照片已按被拍的人要求移除")).toBeTruthy();
     expect(screen.queryByRole("article")).toBeNull();
-    expect(screen.getAllByText("🙂＋")).toHaveLength(1);
+    expect(screen.queryByText("🙂＋")).toBeNull();
     cleanup();
 
     const gone: PhotoComment = { ...C1, text: null, withdrawn: true };

@@ -31,8 +31,8 @@ export interface RouteDef {
 
 /**
  * 页面路由表。先匹配先用，所以 `/groups/new` 要排在 `/groups/:groupId` 前面。
- * 交互稿里 D 组（表情回应）、E3（长按暗号）、C3（发送中）和 S 组（状态与保存）是群聊页上的状态或浮层，
- * 由群聊时间线承载，不单独占路由。
+ * 交互稿里 D 组（表情回应和表情面板）、E3（暗号含义）、C3（发送中）和 S 组（状态与保存）是群聊页上的状态或浮层，
+ * 由群聊时间线承载，不单独占路由；只有 D4 回应名单单独一页。
  */
 export const ROUTES = [
   // 照片
@@ -74,7 +74,7 @@ export const ROUTES = [
   },
   {
     id: "reactions",
-    path: "/groups/:groupId/messages/:messageId/reactions",
+    path: "/groups/:groupId/reactions/:targetType/:targetId",
     screens: ["D4"],
     parent: "/groups/:groupId",
   },

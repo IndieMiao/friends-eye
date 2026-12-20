@@ -31,11 +31,12 @@ import { Composer } from "../ui/Composer.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
-import { PendingPhotoPost, PendingTextBubble, PhotoPost, ReactionSlot, TextBubble } from "./chatParts.js";
+import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
 import { contributeSearch } from "./chats.js";
 import { excerpt, postTime } from "./chatText.js";
 import { UnavailablePage } from "./parts.js";
 import { sentStatusText } from "./profileParts.js";
+import { ReactionBar } from "./reactions.js";
 
 /** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
 export const CHAT_POLL_MS = 15_000;
@@ -310,7 +311,7 @@ export const GROUP_VIEWS = {
 type GroupViewId = keyof typeof GROUP_VIEWS;
 const DEFAULT_GROUP_VIEW: GroupViewId = "timeline";
 
-/** B2 群聊页：D 组回应、E3 长按暗号、C3 发送中和 S 组各状态都在这一页上。没发出去的消息离开后保留草稿。 */
+/** B2 群聊页：D 组回应、E3 暗号含义、C3 发送中和 S 组各状态都在这一页上。没发出去的消息离开后保留草稿。 */
 export function GroupPage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reloadGroup] = useLoad(() => fetchGroup(groupId), groupId);
@@ -476,6 +477,7 @@ export function PhotoPage() {
               line.kind === "comment" ? (
                 <CommentItem
                   key={line.comment.id}
+                  groupId={groupId}
                   comment={line.comment}
                   reply={line.reply}
                   mine={line.comment.author.id === meId}
@@ -533,6 +535,7 @@ function WithdrawnLine({ id, text }: { id: string; text: string }) {
 }
 
 function CommentItem({
+  groupId,
   comment,
   reply,
   mine,
@@ -541,6 +544,7 @@ function CommentItem({
   targeted,
   onReply,
 }: {
+  groupId: string;
   comment: PhotoComment;
   reply: boolean;
   mine: boolean;
@@ -572,7 +576,7 @@ function CommentItem({
         <CommentHead name={name} replyTo={comment.replyTo?.author.nickname} time={postTime(comment.createdAt)} />
         <p className="message__body">{comment.text}</p>
         <div className="comment__foot">
-          <ReactionSlot />
+          <ReactionBar groupId={groupId} target={{ type: "comment", id: comment.id }} summary={comment.reactions} />
           <TextAction onClick={onReply}>回复</TextAction>
           {mine ? <TextAction onClick={() => navigate(contributeTo)}>写进朋友主页</TextAction> : null}
         </div>

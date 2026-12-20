@@ -24,6 +24,8 @@
   --color-image-a: #1d2128;
   --color-image-b: #252a33;
   --color-overlay: rgba(15, 17, 21, 0.86);
+  /* 底部面板弹出时压暗后面的页面 */
+  --color-scrim: rgba(0, 0, 0, 0.6);
   /* 可见范围预览（H2）的整页底色和导航栏，和本人视图区分开 */
   --color-bg-preview: #1c150e;
   --color-overlay-preview: rgba(28, 21, 14, 0.86);
@@ -74,6 +76,7 @@
   --photo-aspect: 4 / 3;
   --viewfinder-aspect: 3 / 4;
   --photo-max-height: 480px;
+  --sheet-max-height: 80dvh;
   --border-width: 1px;
   --focus-ring-width: 2px;
   --blur-bar: 12px;

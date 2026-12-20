@@ -21,16 +21,18 @@ export function PhotoBox({ label }: { label: string }) {
 interface ChipProps {
   children: ReactNode;
   to?: string;
-  /** 传了就是可点的切换按钮，selected 表示当前选中。 */
+  /** 传了就是可点的按钮；再传 selected 是切换按钮，表示当前选中。 */
   onClick?: () => void;
   selected?: boolean;
+  /** 只有图形、读屏念不出意思时（🙂＋、+3）写明做什么。 */
+  label?: string;
 }
 
 /** 胶囊；传 to 或 onClick 时可点，点按区扩到 44×44。 */
-export function Chip({ children, to, onClick, selected }: ChipProps) {
+export function Chip({ children, to, onClick, selected, label }: ChipProps) {
   if (to) {
     return (
-      <Link to={to} className="chip tap-target">
+      <Link to={to} className="chip tap-target" aria-label={label}>
         {children}
       </Link>
     );
@@ -42,6 +44,7 @@ export function Chip({ children, to, onClick, selected }: ChipProps) {
         className="chip tap-target"
         data-selected={selected}
         aria-pressed={selected}
+        aria-label={label}
         onClick={onClick}
       >
         {children}
@@ -266,6 +269,25 @@ export function TextAction({
     <button type="button" className="text-action tap-target" data-tone={tone} onClick={onClick}>
       {children}
     </button>
+  );
+}
+
+/** 操作没成功时在那一处原位提示：⚠ 原因，能重试时带“重试”。 */
+export function RetryState({ text, onRetry }: { text: string; onRetry?: (() => void) | undefined }) {
+  return (
+    <span className="send-state">
+      <ErrorText>⚠ {text}</ErrorText>
+      {onRetry ? <TextAction onClick={onRetry}>重试</TextAction> : null}
+    </span>
+  );
+}
+
+/** 点一下弹出的一行字幕（暗号的含义等），浮在底部入口栏或输入条上方，过一会儿自己消失。 */
+export function Caption({ children }: { children: ReactNode }) {
+  return (
+    <p className="caption" role="status">
+      {children}
+    </p>
   );
 }
 
