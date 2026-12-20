@@ -16,7 +16,7 @@ const PAGES = [
   "/groups/g1/members/m2",
   "/groups/g1/photos/p1",
   "/groups/g1/photos/p1/withdraw",
-  "/groups/g1/messages/p1/reactions",
+  "/groups/g1/reactions/photo/p1",
   "/groups/g1/contribute",
   "/groups/g1/contribute/m2",
   "/i/t1",
