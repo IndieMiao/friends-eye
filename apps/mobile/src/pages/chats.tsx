@@ -8,7 +8,7 @@ import {
 } from "@friends-eye/shared";
 import { useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
-import { fetchDiscussion, fetchTimeline, newClientId } from "../api/chat.js";
+import { fetchDiscussion, findTimelineItem, newClientId } from "../api/chat.js";
 import type { ApiResult } from "../api/client.js";
 import { fetchPrivacy, leaveGroup, privacyFailureText, setBlocked } from "../api/privacy.js";
 import {
@@ -25,8 +25,8 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { draftKeys, useDraft, writeDraft } from "../state/drafts.js";
-import { Avatar, Button, ButtonLink, Chip, Empty, FailableAction, Field, Quote } from "../ui/atoms.js";
-import { List, RadioRow, Row } from "../ui/List.js";
+import { Avatar, Button, ButtonLink, Chip, Empty, ErrorText, FailableAction, Field, Quote } from "../ui/atoms.js";
+import { List, RadioRow, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { ConfirmSheet, MenuSheet } from "../ui/Sheet.js";
@@ -53,7 +53,7 @@ export function GroupSettingsPage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
   const [codewords] = useLoad(() => fetchCodewords(groupId), `codewords:${groupId}`);
-  const [privacy] = useLoad(fetchPrivacy, `privacy/${groupId}`);
+  const [privacy, reloadPrivacy] = useLoad(fetchPrivacy, `privacy/${groupId}`);
   const [leaving, setLeaving] = useState(false);
   if (group.state === "error")
     return <UnavailablePage title="群设置" failure={group.failure} retry={reload} missing={NO_GROUP} />;
@@ -78,6 +78,14 @@ export function GroupSettingsPage() {
             groupId={groupId}
             title="允许本群朋友给我投稿"
             open={setting.entriesOpen}
+          />
+        </List>
+      ) : privacy.state === "error" ? (
+        <List>
+          <Row
+            title="允许本群朋友给我投稿"
+            detail={<ErrorText>{privacy.failure.error.error === "network" ? "网络连不上" : "没有读到"}</ErrorText>}
+            trailing={<RowAction onClick={reloadPrivacy}>重试</RowAction>}
           />
         </List>
       ) : null}
@@ -403,9 +411,6 @@ function SourcedForm({ target, source }: { target: ContributeTarget; source: Con
   return <ContributeForm target={target} source={source} original={original.data} />;
 }
 
-/** 往前最多翻几页时间线找要送的那条消息。 */
-const MESSAGE_SEARCH_PAGES = 10;
-
 async function findSource(
   groupId: string,
   source: ContributeSource,
@@ -415,23 +420,17 @@ async function findSource(
     const discussion = await fetchDiscussion(groupId, source.photoId);
     return discussion.ok ? { ok: true, data: findOriginal(discussion.data, source, meId) } : discussion;
   }
-  // 没有单独读一条消息的接口：从最新的往前翻时间线找。
-  let before: string | undefined;
-  for (let page = 0; page < MESSAGE_SEARCH_PAGES; page += 1) {
-    const timeline = await fetchTimeline(groupId, before ? { before } : {});
-    if (!timeline.ok) return timeline;
-    const item = timeline.data.items.find((candidate) => candidate.id === source.messageId);
-    if (item) {
-      const mine = item.kind === "text" && item.author.id === meId;
-      return {
-        ok: true,
-        data: mine ? { text: item.text, photo: null, kind: "message", label: "消息", leftOut: [] } : null,
-      };
-    }
-    before = timeline.data.items[0]?.id;
-    if (!timeline.data.hasMore || !before) break;
-  }
-  return { ok: true, data: null };
+  const found = await findTimelineItem(groupId, source.messageId);
+  if (!found.ok) return found;
+  const item = found.data;
+  const mine = item?.kind === "text" && item.author.id === meId;
+  return {
+    ok: true,
+    data:
+      mine && item.kind === "text"
+        ? { text: item.text, photo: null, kind: "message", label: "消息", leftOut: [] }
+        : null,
+  };
 }
 
 interface Original {

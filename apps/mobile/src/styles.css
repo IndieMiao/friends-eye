@@ -792,6 +792,19 @@ textarea.field__input {
   margin: 0;
 }
 
+/* 引用块里的照片缩略图：占一半宽，裁成照片占位的比例，下面接配文和署名 */
+.quote__image {
+  width: 50%;
+}
+
+.quote__image .photo {
+  aspect-ratio: var(--photo-aspect);
+}
+
+.quote__image + .quote__text {
+  margin-top: var(--space-3);
+}
+
 .quote__by {
   display: flex;
   align-items: center;

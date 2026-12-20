@@ -294,7 +294,7 @@ function InboxMoreSheet({
           key: "report",
           label: "举报这条",
           tone: "danger",
-          onClick: () => navigate(reportPath(entry.group.id, { kind: "entry", id: entry.id, tag: entry.tag })),
+          onClick: () => navigate(reportPath(entry.group.id, { kind: "entry", id: entry.id, owner: null })),
         },
       ]}
     />
@@ -360,11 +360,7 @@ export function EntryPage() {
         {entry.photo ? (
           <Row title="请求移除群里的原图…" tone="danger" disabled={busy !== null} onClick={() => setRemoving(true)} />
         ) : null}
-        <Row
-          title="举报"
-          tone="danger"
-          to={reportPath(entry.group.id, { kind: "entry", id: entry.id, tag: entry.tag })}
-        />
+        <Row title="举报" tone="danger" to={reportPath(entry.group.id, { kind: "entry", id: entry.id, owner: null })} />
       </List>
       {error ? <ErrorText>{error}</ErrorText> : null}
       {removing && entry.photo ? (

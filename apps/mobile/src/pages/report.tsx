@@ -1,4 +1,7 @@
 import {
+  type PhotoInfo,
+  type PhotoSize,
+  type ProfileEntry,
   REPORT_NOTE_MAX_LENGTH,
   type ReactionTarget,
   type ReportReason,
@@ -6,16 +9,18 @@ import {
 } from "@friends-eye/shared";
 import { useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
-import { fetchDiscussion } from "../api/chat.js";
+import { fetchDiscussion, findTimelineItem, photoSrc } from "../api/chat.js";
 import type { ApiResult } from "../api/client.js";
+import { fetchWelcome } from "../api/friends.js";
 import { createReport, privacyFailureText, requestPhotoRemoval } from "../api/privacy.js";
+import { fetchInbox, fetchMemberProfile, fetchMyProfile } from "../api/profile.js";
 import { fetchRoster } from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
-import { Button, Chip, FailableAction, Field } from "../ui/atoms.js";
+import { Button, Chip, FailableAction, Field, PhotoImage, Quote } from "../ui/atoms.js";
 import { List, RadioRow } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
 import { ConfirmSheet } from "../ui/Sheet.js";
@@ -66,8 +71,75 @@ async function reactionOptions(
   };
 }
 
-/** 按预选的对象列出“举报什么？”的几项，第一项或和预选相同的那项先选上。 */
-async function loadOptions(groupId: string, spec: ReportSpec): Promise<ApiResult<ReportOption[]>> {
+/** 举报页最上面认出要举报的那样东西：照片给缩略图，文字给原话，带上是谁的。 */
+interface ReportPreview {
+  text: string | null;
+  by: string;
+  photo: { groupId: string; id: string; thumb: PhotoSize } | null;
+}
+
+interface ReportData {
+  options: ReportOption[];
+  preview: ReportPreview | null;
+  /** 我是这张照片的被拍的人（照片送到了我的主页或待收）：选“未经同意拍我”时另给“请求移除群里的原图”。 */
+  subject: boolean;
+}
+
+const photoPreview = (photo: PhotoInfo): ReportPreview => ({
+  text: photo.caption,
+  by: photo.author.nickname,
+  photo: { groupId: photo.groupId, id: photo.id, thumb: photo.thumb },
+});
+
+const entryPreview = (entry: ProfileEntry): ReportPreview => ({
+  text: entry.text,
+  by: entry.author.nickname,
+  photo: entry.photo ? { groupId: entry.group.id, id: entry.photo.id, thumb: entry.photo.thumb } : null,
+});
+
+/** 回应挂着的那条内容；评论没有单独读的接口（不知道在哪张照片下），不显示。读不到也不挡举报。 */
+async function targetPreview(groupId: string, target: ReactionTarget): Promise<ReportPreview | null> {
+  if (target.type === "photo") {
+    const discussion = await fetchDiscussion(groupId, target.id);
+    return discussion.ok ? photoPreview(discussion.data.photo) : null;
+  }
+  if (target.type !== "message") return null;
+  const found = await findTimelineItem(groupId, target.id);
+  if (!found.ok || !found.data) return null;
+  const item = found.data;
+  if (item.kind === "text") return { text: item.text, by: item.author.nickname, photo: null };
+  return item.kind === "photo" ? photoPreview(item.photo) : null;
+}
+
+/** 照片送到了我的主页（含已隐藏）或待收里：我就是被拍的人（同后端的判断，不收、移除了的看不到）。 */
+async function isSubject(photoId: string): Promise<boolean> {
+  const [profile, inbox] = await Promise.all([fetchMyProfile(), fetchInbox()]);
+  const hit = (entries: readonly ProfileEntry[]) => entries.some((entry) => entry.photo?.id === photoId);
+  return (profile.ok && hit(profile.data.entries)) || (inbox.ok && hit(inbox.data.entries));
+}
+
+/** 主页上的一条：别人主页上的从他的访客视图找，自己的从自己的主页和待收里找。 */
+async function findEntry(groupId: string, id: string, owner: string | null): Promise<ApiResult<ProfileEntry | null>> {
+  if (owner) {
+    const view = await fetchMemberProfile(groupId, owner);
+    return view.ok ? { ok: true, data: view.data.entries.find((entry) => entry.id === id) ?? null } : view;
+  }
+  const [profile, inbox] = await Promise.all([fetchMyProfile(), fetchInbox()]);
+  if (!profile.ok) return profile;
+  const own = profile.data.entries.find((entry) => entry.id === id);
+  return {
+    ok: true,
+    data: own ?? (inbox.ok ? inbox.data.entries.find((entry) => entry.id === id) : undefined) ?? null,
+  };
+}
+
+const only = (options: ReportOption[], preview: ReportPreview | null = null): ApiResult<ReportData> => ({
+  ok: true,
+  data: { options, preview, subject: false },
+});
+
+/** 按预选的对象列出“举报什么？”的几项（第一项或和预选相同的那项先选上），和认出这样东西的预览。 */
+async function loadReport(groupId: string, spec: ReportSpec): Promise<ApiResult<ReportData>> {
   const me = await fetchMe();
   if (!me.ok) return me;
   const meId = me.data.id;
@@ -77,51 +149,74 @@ async function loadOptions(groupId: string, spec: ReportSpec): Promise<ApiResult
       const discussion = await fetchDiscussion(groupId, spec.id);
       if (!discussion.ok) return discussion;
       const { photo } = discussion.data;
-      const reactions = await reactionOptions(groupId, { type: "photo", id: photo.id }, meId);
+      const [reactions, subject] = await Promise.all([
+        reactionOptions(groupId, { type: "photo", id: photo.id }, meId),
+        isSubject(photo.id),
+      ]);
       if (!reactions.ok) return reactions;
-      return {
-        ok: true,
-        data: [
-          option("这张照片", { kind: "photo", id: photo.id }),
-          ...(photo.caption ? [option(`配文 “${excerpt(photo.caption)}”`, { kind: "caption", id: photo.id })] : []),
-          ...reactions.data,
-        ],
-      };
+      const options = [
+        option("这张照片", { kind: "photo", id: photo.id }),
+        ...(photo.caption ? [option(`配文 “${excerpt(photo.caption)}”`, { kind: "caption", id: photo.id })] : []),
+        ...reactions.data,
+      ];
+      return { ok: true, data: { options, preview: photoPreview(photo), subject } };
     }
     case "message":
     case "comment": {
-      const reactions = await reactionOptions(groupId, { type: spec.kind, id: spec.id }, meId);
+      const target: ReactionTarget = { type: spec.kind, id: spec.id };
+      const [reactions, preview] = await Promise.all([
+        reactionOptions(groupId, target, meId),
+        targetPreview(groupId, target),
+      ]);
       if (!reactions.ok) return reactions;
       const label = spec.kind === "message" ? "这条消息" : "这条评论";
-      return { ok: true, data: [option(label, reportInput(spec)), ...reactions.data] };
+      return only([option(label, reportInput(spec)), ...reactions.data], preview);
     }
-    case "reaction":
-      return reactionOptions(groupId, { type: spec.targetType, id: spec.id }, meId);
-    case "entry":
-      return {
-        ok: true,
-        data: [
+    case "reaction": {
+      const target: ReactionTarget = { type: spec.targetType, id: spec.id };
+      const [reactions, preview] = await Promise.all([
+        reactionOptions(groupId, target, meId),
+        targetPreview(groupId, target),
+      ]);
+      return reactions.ok ? only(reactions.data, preview) : reactions;
+    }
+    case "entry": {
+      const found = await findEntry(groupId, spec.id, spec.owner);
+      if (!found.ok) return found;
+      const entry = found.data;
+      return only(
+        [
           option("这条", { kind: "entry", id: spec.id }),
-          ...(spec.tag ? [option(`标签 “${spec.tag}”`, { kind: "tag", id: spec.id })] : []),
+          ...(entry?.tag ? [option(`标签 “${entry.tag}”`, { kind: "tag", id: spec.id })] : []),
         ],
-      };
+        entry ? entryPreview(entry) : null,
+      );
+    }
     case "member": {
       const group = await fetchGroup(groupId);
       if (!group.ok) return group;
       const member = group.data.members.find((candidate) => candidate.id === spec.id && candidate.id !== meId);
-      return { ok: true, data: member ? [option(member.nickname, reportInput(spec))] : [] };
+      return only(member ? [option(member.nickname, reportInput(spec))] : []);
     }
-    case "impression":
-      return { ok: true, data: [option("首条印象", reportInput(spec))] };
+    case "impression": {
+      const welcome = await fetchWelcome(groupId);
+      const said = welcome.ok ? welcome.data : null;
+      const preview =
+        said?.impression && said.inviterNickname
+          ? { text: said.impression, by: said.inviterNickname, photo: null }
+          : null;
+      return only([option("首条印象", reportInput(spec))], preview);
+    }
     case "group":
-      return { ok: true, data: [option("这个群", reportInput(spec))] };
+      return only([option("这个群", reportInput(spec))]);
   }
 }
 
 /**
  * I2 举报：对象已按入口预选（长按消息和照片、名单 ⋯、主页每条 ⋯、成员主页 ⋯、群设置），
  * 同一样东西还能改选配文、标签、某个回应；选原因、可写补充说明，提交后进 设置 › 我的举报。
- * 举报照片选“未经同意拍我”时另给“请求移除群里的原图”：被拍的人请求后照片立即下架，别人请求记成举报。
+ * 最上面认出举报的是什么（照片缩略图、原话和是谁的）。被拍的人举报照片选“未经同意拍我”时另给“请求移除群里的原图”，
+ * 请求后照片立即下架。
  * 填了一半离开不保留。
  */
 export function ReportPage() {
@@ -130,35 +225,49 @@ export function ReportPage() {
   const spec = parseReportSpec(location.search);
   const specKey = location.search;
   const [group, reloadGroup] = useLoad(() => fetchGroup(groupId), groupId);
-  const [options, reloadOptions] = useLoad(
-    () => (spec ? loadOptions(groupId, spec) : Promise.resolve({ ok: true as const, data: [] })),
+  const [report, reloadReport] = useLoad(
+    () => (spec ? loadReport(groupId, spec) : Promise.resolve(only([]))),
     `report/${groupId}/${specKey}`,
   );
   if (group.state === "error")
     return <UnavailablePage title="举报" failure={group.failure} retry={reloadGroup} missing="没有这个群" />;
-  if (options.state === "error")
-    return <UnavailablePage title="举报" failure={options.failure} retry={reloadOptions} missing="没有这条内容" />;
-  if (group.state === "loading" || options.state === "loading") return <Page title="举报">{null}</Page>;
-  if (!spec || options.data.length === 0)
+  if (report.state === "error")
+    return <UnavailablePage title="举报" failure={report.failure} retry={reloadReport} missing="没有这条内容" />;
+  if (group.state === "loading" || report.state === "loading") return <Page title="举报">{null}</Page>;
+  const { options, preview, subject } = report.data;
+  if (!spec || options.length === 0)
     return (
       <MissingPage title="举报" subtitle={group.data.name}>
         没有这条内容
       </MissingPage>
     );
   const preset = optionKey(reportInput(spec));
-  const first = options.data.find((candidate) => candidate.key === preset) ?? options.data[0];
-  return <ReportForm groupId={groupId} groupName={group.data.name} options={options.data} initial={first?.key ?? ""} />;
+  const first = options.find((candidate) => candidate.key === preset) ?? options[0];
+  return (
+    <ReportForm
+      groupId={groupId}
+      groupName={group.data.name}
+      options={options}
+      preview={preview}
+      subject={subject}
+      initial={first?.key ?? ""}
+    />
+  );
 }
 
 function ReportForm({
   groupId,
   groupName,
   options,
+  preview,
+  subject,
   initial,
 }: {
   groupId: string;
   groupName: string;
   options: readonly ReportOption[];
+  preview: ReportPreview | null;
+  subject: boolean;
   initial: string;
 }) {
   const { navigate } = useRouter();
@@ -207,6 +316,23 @@ function ReportForm({
 
   return (
     <Page title="举报" subtitle={groupName}>
+      {preview ? (
+        <Quote
+          by={preview.by}
+          image={
+            preview.photo ? (
+              <PhotoImage
+                src={photoSrc(preview.photo.groupId, preview.photo.id, "thumb")}
+                width={preview.photo.thumb.width}
+                height={preview.photo.thumb.height}
+                alt={`${preview.by} 的照片`}
+              />
+            ) : undefined
+          }
+        >
+          {preview.text ? `“${preview.text}”` : null}
+        </Quote>
+      ) : null}
       <Section title="举报什么？">
         <List>
           {options.map((candidate) => (
@@ -236,7 +362,7 @@ function ReportForm({
             {busy === "report" ? "正在提交" : "提交"}
           </Button>
         </FailableAction>
-        {photo && chosen === "unconsented_photo" ? (
+        {photo && subject && chosen === "unconsented_photo" ? (
           <Button
             variant="secondary"
             disabled={busy !== null}

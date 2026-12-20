@@ -222,7 +222,7 @@ export function VisitorView({
   const moreFor = reportable
     ? (entry: ProfileEntry) => ({
         label: "举报这条",
-        to: reportPath(groupId, { kind: "entry", id: entry.id, tag: entry.tag }),
+        to: reportPath(groupId, { kind: "entry", id: entry.id, owner: userId }),
       })
     : undefined;
   return entries.length ? (

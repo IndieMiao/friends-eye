@@ -108,19 +108,25 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
-/** 引用块：朋友写的原话，可带署名，或者一行出处（“🔒 你在 深夜食堂 的评论 · 不可改”）。 */
+/**
+ * 引用块：朋友写的原话，可带署名，或者一行出处（“🔒 你在 深夜食堂 的评论 · 不可改”）。
+ * image 是照片的缩略图（举报页认出要举报的那张），放在原话上面；照片没配文时 children 可以为空。
+ */
 export function Quote({
   children,
   by,
   note,
+  image,
 }: {
-  children: ReactNode;
+  children?: ReactNode;
   by?: string | undefined;
   note?: string | undefined;
+  image?: ReactNode;
 }) {
   return (
     <blockquote className="quote">
-      <p className="quote__text">{children}</p>
+      {image ? <div className="quote__image">{image}</div> : null}
+      {children ? <p className="quote__text">{children}</p> : null}
       {by ? (
         <footer className="quote__by">
           <Avatar name={by} size="s" />

@@ -40,6 +40,23 @@ export async function fetchMyGroupDetails(): Promise<ApiResult<GroupDetail[]>> {
 export const fetchTimeline = (groupId: string, query: TimelineQuery = {}): Promise<ApiResult<TimelineResponse>> =>
   api(withQuery(CHAT_API_PATHS.groupMessages(groupId), { ...query }));
 
+/** 往前最多翻几页时间线找一条消息。 */
+const TIMELINE_SEARCH_PAGES = 10;
+
+/** 没有单独读一条消息的接口：从最新的往前翻时间线找这一条，最多翻 TIMELINE_SEARCH_PAGES 页；找不到为 null。 */
+export async function findTimelineItem(groupId: string, itemId: string): Promise<ApiResult<TimelineItem | null>> {
+  let before: string | undefined;
+  for (let page = 0; page < TIMELINE_SEARCH_PAGES; page += 1) {
+    const timeline = await fetchTimeline(groupId, before ? { before } : {});
+    if (!timeline.ok) return timeline;
+    const item = timeline.data.items.find((candidate) => candidate.id === itemId);
+    if (item) return { ok: true, data: item };
+    before = timeline.data.items[0]?.id;
+    if (!timeline.data.hasMore || !before) break;
+  }
+  return { ok: true, data: null };
+}
+
 export const sendMessage = (groupId: string, body: SendMessageRequest): Promise<ApiResult<TimelineItem>> =>
   api(CHAT_API_PATHS.groupMessages(groupId), { body });
 

@@ -156,11 +156,12 @@ describe("举报对象写在地址里", () => {
   it("预选的对象来回不变；首条印象和群不带编号", () => {
     const reaction = { kind: "reaction", targetType: "photo", id: "p1", emoji: "🥢", userId: "u4" } as const;
     expect(parseReportSpec(reportSearch(reaction))).toEqual(reaction);
-    expect(parseReportSpec(reportSearch({ kind: "entry", id: "e1", tag: "🍜 人形美食地图" }))).toEqual({
+    expect(parseReportSpec(reportSearch({ kind: "entry", id: "e1", owner: "u4" }))).toEqual({
       kind: "entry",
       id: "e1",
-      tag: "🍜 人形美食地图",
+      owner: "u4",
     });
+    expect(reportSearch({ kind: "entry", id: "e1", owner: null })).toBe("?kind=entry&id=e1");
     expect(reportInput({ kind: "impression" })).toEqual({ kind: "impression" });
     expect(reportInput({ kind: "group" })).toEqual({ kind: "group" });
     expect(parseReportSpec("?kind=photo")).toBeNull();
@@ -256,11 +257,16 @@ describe("I2 举报", () => {
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/me": ME,
       "GET /api/groups/g1/reactions/message/m1": { body: roster("message", "m1") },
+      "GET /api/groups/g1/messages": { body: { items: [text("m1", AQI, "我十点半才下班 😭")], hasMore: false } },
       "POST /api/groups/g1/reports": ["network", { status: 201, body: {} }],
       "GET /api/reports/mine": { body: { reports: [] } },
     });
     openAt("/groups/g1/report?kind=message&id=m1");
     const options = await screen.findAllByRole("radio");
+    // 最上面认出举报的是哪条：原话和是谁的
+    const preview = screen.getByRole("blockquote");
+    expect(within(preview).getByText("“我十点半才下班 😭”")).toBeTruthy();
+    expect(within(preview).getByText("阿琪")).toBeTruthy();
     // 自己点的 😂 不能报，不列出来
     expect(options.map((option) => option.closest("label")?.textContent)).toEqual(["这条消息", "回应（🔥 · 阿琪）"]);
     expect((options[0] as HTMLInputElement).checked).toBe(true);
@@ -302,16 +308,24 @@ describe("I2 举报", () => {
     });
   });
 
-  it("照片：照片、配文、回应分别可报；选“未经同意拍我”另给“请求移除群里的原图”，确认后才提交", async () => {
+  it("照片：缩略图认出是哪张；照片、配文、回应分别可报；被拍的人选“未经同意拍我”另给“请求移除群里的原图”，确认后才提交", async () => {
     const server = fakeServer({
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/me": ME,
       "GET /api/groups/g1/photos/p1": { body: { photo: { ...P1, group: FOOD }, threads: [] } },
       "GET /api/groups/g1/reactions/photo/p1": { body: roster("photo", "p1") },
+      // 这张照片送到了我的待收：我是被拍的人
+      "GET /api/me/profile": { body: { user: XIAOMAN, pendingCount: 1, entries: [] } },
+      "GET /api/me/profile/inbox": { body: { entries: [{ ...LENS, photo: { ...LENS.photo, id: "p1" } }] } },
       "POST /api/groups/g1/photos/p1/removal-request": ["network", { body: { status: "removed" } }],
     });
     openAt("/groups/g1/report?kind=photo&id=p1");
     await screen.findByRole("radio", { name: "这张照片" });
+    const preview = screen.getByRole("blockquote");
+    expect(within(preview).getByRole("img", { name: "阿琪 的照片" }).getAttribute("src")).toBe(
+      "/api/groups/g1/photos/p1/image/thumb",
+    );
+    expect(within(preview).getByText("“面馆门头”")).toBeTruthy();
     expect(screen.getAllByRole("radio").map((option) => option.closest("label")?.textContent)).toEqual([
       "这张照片",
       "配文 “面馆门头”",
@@ -333,14 +347,34 @@ describe("I2 举报", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/groups/g1"));
   });
 
-  it("主页条目：这条和它的标签分别可报", async () => {
+  it("不是被拍的人举报照片：选“未经同意拍我”也没有“请求移除群里的原图”", async () => {
+    fakeServer({
+      "GET /api/groups/g1": GROUP_FOOD,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/photos/p1": { body: { photo: { ...P1, group: FOOD }, threads: [] } },
+      "GET /api/groups/g1/reactions/photo/p1": { body: roster("photo", "p1") },
+      "GET /api/me/profile": { body: { user: XIAOMAN, pendingCount: 0, entries: [LENS] } },
+      "GET /api/me/profile/inbox": { body: { entries: [] } },
+    });
+    openAt("/groups/g1/report?kind=photo&id=p1");
+    await screen.findByRole("radio", { name: "这张照片" });
+    fireEvent.click(button("未经同意拍我"));
+    expect(screen.queryByRole("button", { name: "请求移除群里的原图" })).toBeNull();
+    expect(button("提交").disabled).toBe(false);
+  });
+
+  it("别人主页上的条目：原话和署名认出是哪条，这条和它的标签分别可报", async () => {
     const server = fakeServer({
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/me": ME,
+      "GET /api/groups/g1/members/u4/profile": { body: { user: AQI, group: FOOD, entries: [{ ...QUOTE, id: "e7" }] } },
       "POST /api/groups/g1/reports": { body: {} },
       "GET /api/reports/mine": { body: { reports: [] } },
     });
-    openAt(`/groups/g1/report${reportSearch({ kind: "entry", id: "e7", tag: "🍜 人形美食地图" })}`);
+    openAt(`/groups/g1/report${reportSearch({ kind: "entry", id: "e7", owner: "u4" })}`);
+    const preview = await screen.findByRole("blockquote");
+    expect(within(preview).getByText(`“${QUOTE.text}”`)).toBeTruthy();
+    expect(within(preview).getByText("阿哲")).toBeTruthy();
     fireEvent.click(await screen.findByRole("radio", { name: "标签 “🍜 人形美食地图”" }));
     fireEvent.click(button("其它"));
     fireEvent.click(button("提交"));
@@ -355,11 +389,15 @@ describe("I2 举报", () => {
     const server = fakeServer({
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/me": ME,
+      "GET /api/groups/g1/welcome": {
+        body: { via: "invite", inviterNickname: "阿哲", impression: "每次聚餐都是她找的店" },
+      },
       "POST /api/groups/g1/reports": { status: 201, body: {} },
       "GET /api/reports/mine": { body: { reports: [] } },
     });
     openAt("/groups/g1/report?kind=impression");
     await screen.findByRole("radio", { name: "首条印象" });
+    expect(within(screen.getByRole("blockquote")).getByText("“每次聚餐都是她找的店”")).toBeTruthy();
     fireEvent.click(button("冒犯 / 起哄"));
     fireEvent.click(button("提交"));
     await waitFor(() => expect(window.location.pathname).toBe("/me/settings/reports"));
@@ -489,12 +527,40 @@ describe("I3 撤回自己的内容", () => {
     expect(screen.queryByText("收藏了")).toBeNull();
   });
 
-  it("讨论页里撤回自己的照片：回到群聊", async () => {
+  it("讨论页里撤回自己的照片：照片下自己评论送出、对方已收下的条目也写进确认；撤回后回到群聊", async () => {
     const photo = { ...P1, author: XIAOMAN };
+    const mine: PhotoComment = {
+      id: "c5",
+      photoId: "p1",
+      author: XIAOMAN,
+      text: "下次一起去",
+      withdrawn: false,
+      createdAt: T0,
+      parentId: null,
+      replyTo: null,
+      reactions: NONE,
+    };
+    const fromComment: SentProfileEntry = {
+      ...SENT,
+      id: "s5",
+      text: "下次一起去",
+      source: { kind: "comment", id: "c5" },
+      tag: null,
+      recipient: AZHE,
+    };
+    // 别的照片下的评论送出的条目不算
+    const elsewhere: SentProfileEntry = {
+      ...fromComment,
+      id: "s6",
+      source: { kind: "comment", id: "c99" },
+      tag: "别处",
+    };
     fakeServer({
       "GET /api/me": ME,
-      "GET /api/groups/g1/photos/p1": { body: { photo: { ...photo, group: FOOD }, threads: [] } },
-      "GET /api/me/sent-entries": { body: { entries: [] } },
+      "GET /api/groups/g1/photos/p1": {
+        body: { photo: { ...photo, group: FOOD }, threads: [{ ...mine, replies: [] }] },
+      },
+      "GET /api/me/sent-entries": { body: { entries: [fromComment, elsewhere] } },
       "GET /api/groups/g1/reactions/photo/p1": { body: { ...roster("photo", "p1"), groups: [] } },
       "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
       "GET /api/groups/g1/gestures": {
@@ -522,6 +588,7 @@ describe("I3 撤回自己的内容", () => {
     await longPress(screen.getByText("面馆门头").closest(".card__link") as HTMLElement);
     fireEvent.click(within(dialog()).getByRole("button", { name: "撤回" }));
     expect(within(dialog()).getByRole("heading").textContent).toBe("撤回这张照片？");
+    expect(await within(dialog()).findByText("阿哲主页上由它而来的 “下次一起去” 会一起下架。")).toBeTruthy();
     fireEvent.click(within(dialog()).getByRole("button", { name: "撤回" }));
     await waitFor(() => expect(window.location.pathname).toBe("/groups/g1"));
     await wait(30);
@@ -574,11 +641,12 @@ describe("G3、G4 本人确认和移除", () => {
       "GET /api/groups/g1": GROUP_FOOD,
       "GET /api/groups": { body: { groups: [FOOD] } },
       "GET /api/me": ME,
+      "GET /api/me/profile": { body: { user: XIAOMAN, pendingCount: 1, entries: [] } },
     });
     openAt("/me/inbox/e1");
     fireEvent.click(await screen.findByRole("button", { name: "更多操作" }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "举报这条" }));
-    expect(here()).toBe(`/groups/g1/report${reportSearch({ kind: "entry", id: "e1", tag: "🍜 人形美食地图" })}`);
+    expect(here()).toBe(`/groups/g1/report${reportSearch({ kind: "entry", id: "e1", owner: null })}`);
     expect(((await screen.findByRole("radio", { name: "这条" })) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole("radio", { name: "标签 “🍜 人形美食地图”" })).toBeTruthy();
   });
@@ -606,7 +674,7 @@ describe("G3、G4 本人确认和移除", () => {
     await screen.findByText("从主页隐藏");
     expect(screen.queryByText("请求移除群里的原图…")).toBeNull();
     expect(screen.getByRole("link", { name: "举报" }).getAttribute("href")).toBe(
-      `/groups/g1/report${reportSearch({ kind: "entry", id: "e1", tag: "🍜 人形美食地图" })}`,
+      `/groups/g1/report${reportSearch({ kind: "entry", id: "e1", owner: null })}`,
     );
   });
 });
@@ -626,7 +694,7 @@ describe("H3 同群访客视图", () => {
     openAt("/groups/g1/members/u4");
     await screen.findByText(`“${QUOTE.text}”`);
     expect(screen.getByRole("link", { name: "举报这条" }).getAttribute("href")).toBe(
-      `/groups/g1/report${reportSearch({ kind: "entry", id: "e7", tag: "🍜 人形美食地图" })}`,
+      `/groups/g1/report${reportSearch({ kind: "entry", id: "e7", owner: "u4" })}`,
     );
 
     fireEvent.click(button("屏蔽或举报"));
