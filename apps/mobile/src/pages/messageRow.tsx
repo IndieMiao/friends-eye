@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { photoSrc } from "../api/chat.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
+import type { ReplyTarget } from "../state/drafts.js";
 import { quickReactionOf, useGroupReactions } from "../state/groupReactions.js";
 import { meaningOf, useReactionScope } from "../state/reactions.js";
 import { noteEmojiUsed } from "../state/recentEmojis.js";
@@ -17,10 +18,14 @@ import { WithdrawSheet } from "./withdraw.js";
 /** 复制、保存图片后的轻提示停留多久（毫秒）。 */
 export const TOAST_MS = 2000;
 
-/** 长按面板里点“回复”：文字消息定向回复这条，照片是给照片写评论（FEY-C-29 v1.2 第 2.3 节）。 */
+/**
+ * 长按面板里点“回复”：文字消息定向回复这条，照片是给照片写评论（FEY-C-29 v1.2 第 2.3 节）；
+ * 照片墙缩略里长按评论点“回复”是给这张照片写评论、回复那一条（v2 F1）。
+ */
 export type ReplyRequest =
   | { kind: "text"; groupId: string; messageId: string; author: AuthorRef; text: string }
-  | { kind: "photo"; photo: PhotoInfo };
+  | { kind: "photo"; photo: PhotoInfo }
+  | { kind: "comment"; photo: PhotoInfo; target: ReplyTarget };
 
 interface MessageActions {
   /** 页面接管“回复”：群聊页带到底部输入条，照片墙弹出评论输入条，讨论页聚焦评论框。不接管时照片进讨论页。 */
@@ -63,7 +68,8 @@ interface MessageOptions {
   onTap?: (() => void) | undefined;
 }
 
-async function copyText(text: string): Promise<boolean> {
+/** 复制到剪贴板；浏览器不让写（没有权限、不是安全来源）时返回 false。 */
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;

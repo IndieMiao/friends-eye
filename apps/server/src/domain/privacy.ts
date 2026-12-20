@@ -3,11 +3,21 @@ import type {
   EntryRecipientsResponse,
   GroupEntrySetting,
   PrivacySettingsResponse,
+  SetGroupEntriesRequest,
 } from "@friends-eye/shared";
 import { and, desc, eq, ne, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "../db/index.js";
-import { entryClosures, entryRefusals, groups, memberships, profileEntries, userBlocks, users } from "../db/schema.js";
+import {
+  earlierEntryShares,
+  entryClosures,
+  entryRefusals,
+  groups,
+  memberships,
+  profileEntries,
+  userBlocks,
+  users,
+} from "../db/schema.js";
 import type { Q } from "./accounts.js";
 import { ApiFailure, forbidden, invalidInput } from "./errors.js";
 import { requireJoinedAt } from "./visibility.js";
@@ -15,6 +25,7 @@ import { requireJoinedAt } from "./visibility.js";
 /*
  * 隐私设置（FEY-C-23，构想 04 节）：
  * - 投稿权限：每个人每个群一个开关，默认开；拒收名单跨群。
+ * - 新成员能不能看到入群前的条目：每个人每个群一个开关，默认关（FEY-C-40）。
  * - 屏蔽：切断两个人之间的私人往来，不分谁屏蔽谁（见 schema.ts 的 userBlocks）。
  * 拒收、关闭本群投稿、两人之间有屏蔽，对投稿人来说是同一个查询、同一个结果（entriesClosedSql），
  * 看不出是哪一种（FEY-C-3#21）。
@@ -45,6 +56,15 @@ export function entriesClosedSql(
 function truthy(q: Q, condition: SQL): boolean {
   const row = q.get<{ yes: number }>(sql`select (${condition}) as yes`);
   return Number(row?.yes ?? 0) === 1;
+}
+
+/** userId 允许 groupId 这个群的新成员看到自己主页上入群前的条目。两个参数可以是列，也可以是值。 */
+export function earlierEntriesSharedSql(userId: SQLWrapper | string, groupId: SQLWrapper | string): SQL {
+  return sql`exists (select 1 from ${earlierEntryShares} where ${earlierEntryShares.userId} = ${userId} and ${earlierEntryShares.groupId} = ${groupId})`;
+}
+
+export function isEarlierEntriesShared(q: Q, userId: string, groupId: string): boolean {
+  return truthy(q, earlierEntriesSharedSql(userId, groupId));
 }
 
 export function isEntriesClosed(q: Q, groupId: string, authorId: string, recipientId: string): boolean {
@@ -88,16 +108,34 @@ function requireOtherGroupmate(q: Q, userId: string, otherId: string): void {
 
 const membershipRowid = sql`${memberships}.rowid`;
 
-/** 我的隐私设置：各群投稿开关、拒收的人、屏蔽的人。只有本人读得到。 */
-export function getPrivacySettings(db: Db, userId: string): PrivacySettingsResponse {
-  const groupRows = db
-    .select({ id: groups.id, name: groups.name, closedAt: entryClosures.closedAt })
+/** 我在各群的设置，groupId 给了就只要这一个群。只列我在的群。 */
+function groupSettings(q: Q, userId: string, groupId?: string): GroupEntrySetting[] {
+  const rows = q
+    .select({
+      id: groups.id,
+      name: groups.name,
+      closedAt: entryClosures.closedAt,
+      sharedAt: earlierEntryShares.sharedAt,
+    })
     .from(memberships)
     .innerJoin(groups, eq(groups.id, memberships.groupId))
     .leftJoin(entryClosures, and(eq(entryClosures.userId, userId), eq(entryClosures.groupId, memberships.groupId)))
-    .where(eq(memberships.userId, userId))
+    .leftJoin(
+      earlierEntryShares,
+      and(eq(earlierEntryShares.userId, userId), eq(earlierEntryShares.groupId, memberships.groupId)),
+    )
+    .where(and(eq(memberships.userId, userId), groupId === undefined ? undefined : eq(memberships.groupId, groupId)))
     .orderBy(memberships.joinedAt, membershipRowid)
     .all();
+  return rows.map((row) => ({
+    group: { id: row.id, name: row.name },
+    entriesOpen: row.closedAt === null,
+    newMembersSeeEarlier: row.sharedAt !== null,
+  }));
+}
+
+/** 我的隐私设置：各群投稿开关和新成员能不能看到入群前的条目、拒收的人、屏蔽的人。只有本人读得到。 */
+export function getPrivacySettings(db: Db, userId: string): PrivacySettingsResponse {
   const refused: AuthorRef[] = db
     .select({ id: users.id, nickname: users.nickname })
     .from(entryRefusals)
@@ -113,29 +151,46 @@ export function getPrivacySettings(db: Db, userId: string): PrivacySettingsRespo
     .orderBy(desc(userBlocks.createdAt), desc(sql`${userBlocks}.rowid`))
     .all();
   return {
-    groups: groupRows.map((row) => ({ group: { id: row.id, name: row.name }, entriesOpen: row.closedAt === null })),
+    groups: groupSettings(db, userId),
     refused,
     blocked,
   };
 }
 
-/** 开关某个群的投稿。只能改自己在的群；关掉之后已送来的待收照旧留在待收里。 */
-export function setGroupEntriesOpen(
+/** 我在某个群的设置。只能读自己在的群。 */
+export function getGroupEntrySetting(db: Db, groupId: string, userId: string): GroupEntrySetting {
+  const [setting] = groupSettings(db, userId, groupId);
+  if (!setting) throw forbidden();
+  return setting;
+}
+
+/**
+ * 改某个群的设置，没带的项不变。只能改自己在的群。
+ * - 投稿：关掉之后已送来的待收照旧留在待收里。
+ * - 新成员能看到入群前的条目：打开后这个群里比我主页条目原内容晚入群的人也能看到它们，关掉立即收回。
+ */
+export function setGroupEntrySetting(
   db: Db,
   groupId: string,
   userId: string,
-  open: boolean,
+  change: SetGroupEntriesRequest,
   now: Date,
 ): GroupEntrySetting {
   return db.transaction(
     (tx) => {
       requireJoinedAt(tx, groupId, userId);
-      const group = tx.select({ id: groups.id, name: groups.name }).from(groups).where(eq(groups.id, groupId)).get();
-      if (!group) throw forbidden();
-      const mine = and(eq(entryClosures.userId, userId), eq(entryClosures.groupId, groupId));
-      if (open) tx.delete(entryClosures).where(mine).run();
-      else tx.insert(entryClosures).values({ userId, groupId, closedAt: now }).onConflictDoNothing().run();
-      return { group, entriesOpen: open };
+      if (change.entriesOpen !== undefined) {
+        const mine = and(eq(entryClosures.userId, userId), eq(entryClosures.groupId, groupId));
+        if (change.entriesOpen) tx.delete(entryClosures).where(mine).run();
+        else tx.insert(entryClosures).values({ userId, groupId, closedAt: now }).onConflictDoNothing().run();
+      }
+      if (change.newMembersSeeEarlier !== undefined) {
+        const mine = and(eq(earlierEntryShares.userId, userId), eq(earlierEntryShares.groupId, groupId));
+        if (change.newMembersSeeEarlier)
+          tx.insert(earlierEntryShares).values({ userId, groupId, sharedAt: now }).onConflictDoNothing().run();
+        else tx.delete(earlierEntryShares).where(mine).run();
+      }
+      return getGroupEntrySetting(tx, groupId, userId);
     },
     { behavior: "immediate" },
   );

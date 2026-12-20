@@ -46,9 +46,9 @@ const GROUP_FOOD: Reply = {
 
 const PRIVACY: PrivacySettingsResponse = {
   groups: [
-    { group: FOOD, entriesOpen: true },
-    { group: DORM, entriesOpen: true },
-    { group: BADMINTON, entriesOpen: false },
+    { group: FOOD, entriesOpen: true, newMembersSeeEarlier: false },
+    { group: DORM, entriesOpen: true, newMembersSeeEarlier: false },
+    { group: BADMINTON, entriesOpen: false, newMembersSeeEarlier: false },
   ],
   refused: [LAOK],
   blocked: [],

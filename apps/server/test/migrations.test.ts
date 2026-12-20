@@ -19,6 +19,7 @@ afterEach(() => {
 const TABLES = [
   "codeword_versions",
   "codewords",
+  "earlier_entry_shares",
   "entry_closures",
   "entry_refusals",
   "gesture_settings",
@@ -502,6 +503,40 @@ describe("通讯录邀请与拉人进群的迁移", () => {
     expect(() => pull.run("p1", "u", "pending")).toThrow(/CHECK/);
     expect(() => pull.run("p2", "v", "ignored")).toThrow(/CHECK/);
     expect(() => pull.run("p3", "v", "pending")).not.toThrow();
+    check.close();
+  });
+});
+
+describe("新成员能看到入群前条目的迁移", () => {
+  it("在已到超级回应已看记录（C-37）的库上升级，原有投稿开关不动、谁都没打开；同一个人同一个群只有一行", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0008_super_reaction_views"));
+    old.close();
+    expect(tableNames(path)).not.toContain("earlier_entry_shares");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h',1);
+      insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',1);
+      insert into memberships (group_id, user_id, joined_at) values ('g','u',1);
+      insert into entry_closures (user_id, group_id, closed_at) values ('u','g',2);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(check.prepare("select user_id, group_id from entry_closures").all()).toEqual([
+      { user_id: "u", group_id: "g" },
+    ]);
+    expect(check.prepare("select count(*) as n from earlier_entry_shares").get()).toEqual({ n: 0 });
+    const insert = check.prepare("insert into earlier_entry_shares (user_id, group_id, shared_at) values ('u','g',3)");
+    insert.run();
+    expect(() => insert.run()).toThrow(/UNIQUE|PRIMARY/);
     check.close();
   });
 });

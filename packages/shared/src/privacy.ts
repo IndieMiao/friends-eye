@@ -9,7 +9,11 @@ import type { ReactionTargetType } from "./reactions.js";
 export const PRIVACY_API_PATHS = {
   /** GET 我的隐私设置：各群投稿开没开、拒收的人、屏蔽的人。 */
   privacy: "/api/privacy",
-  /** PUT 开关某个群的投稿 `{ entriesOpen }`（设置 › 投稿权限、群设置里的“允许本群朋友给我投稿”）。 */
+  /**
+   * GET 我在这个群的设置；PUT 改某个群的设置 `{ entriesOpen?, newMembersSeeEarlier? }`，至少带一项，没带的不变：
+   * entriesOpen 投稿开关（设置 › 投稿权限、群设置里的“允许本群朋友给我投稿”）；
+   * newMembersSeeEarlier 新成员能不能看到入群前的条目（FEY-C-40）。
+   */
   groupEntries: (groupId: string) => `/api/privacy/groups/${groupId}`,
   /** PUT 以后都不收这个人的投稿；DELETE 恢复。 */
   refusal: (userId: string) => `/api/privacy/refusals/${userId}`,
@@ -38,6 +42,11 @@ export interface GroupEntrySetting {
   group: GroupSummary;
   /** 这个群的朋友能不能给我投稿；默认 true。 */
   entriesOpen: boolean;
+  /**
+   * 这个群的新成员能不能看到我主页上原内容发在他入群前的条目；默认 false。
+   * 只放开主页条目（含照片条目的照片文件），群聊里入群前的消息、照片、评论、回应仍然看不到。
+   */
+  newMembersSeeEarlier: boolean;
 }
 
 export interface PrivacySettingsResponse {
@@ -49,8 +58,10 @@ export interface PrivacySettingsResponse {
   blocked: AuthorRef[];
 }
 
+/** 至少带一项；没带的保持原样。 */
 export interface SetGroupEntriesRequest {
-  entriesOpen: boolean;
+  entriesOpen?: boolean;
+  newMembersSeeEarlier?: boolean;
 }
 
 /**

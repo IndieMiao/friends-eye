@@ -893,11 +893,13 @@ textarea.field__input {
 
 /*
  * 消息区（文字气泡、照片卡、照片卡上的评论数）：长按出操作面板，双击快速回应（FEY-C-29 v1.2 第 5 节）。
- * 关掉系统的长按选字和长按图片菜单，由面板里的“复制文字”“保存图片”代替；双击不放大页面。
+ * 讨论页的评论气泡和照片墙的评论缩略长按出 v2 F1 菜单（FEY-C-43）。
+ * 关掉系统的长按选字、长按链接和图片菜单，由面板里的“复制文字”“保存图片”代替；双击不放大页面。
  */
 .message__body,
 .card__link,
-.card__comments {
+.card__comments,
+.wall-comments__list {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
@@ -919,12 +921,14 @@ button.message__body {
 
 /* 按住 0.15 秒起气泡缩一下 */
 .message__body,
-.card__link {
+.card__link,
+.wall-comments__text {
   transition: transform var(--duration-press) ease-out;
 }
 
 .message__body[data-pressing],
-.card__link[data-pressing] {
+.card__link[data-pressing],
+.wall-comments__text[data-pressing] {
   transform: scale(var(--press-scale));
 }
 
@@ -2004,12 +2008,14 @@ button.message__body {
  * 文字消息这一行本身没有底色，底铺在行后面；照片卡有自己的底色，淡蓝底用卡片外的阴影铺、再裁成整行。
  * 导航栏和输入条只调淡里面的内容，半透明的底和模糊不变，下面滚过的内容不透上来（FEY-C-42）。
  */
-.message[data-focused] {
+.message[data-focused],
+.comment[data-focused] {
   position: relative;
   isolation: isolate;
 }
 
-.message[data-focused]::before {
+.message[data-focused]::before,
+.comment[data-focused]::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -2026,9 +2032,20 @@ button.message__body {
   );
 }
 
+/* 照片墙缩略里被长按的评论：淡蓝底铺满评论缩略的整行宽 */
+.wall-comments__text[data-focused] {
+  margin: 0 calc(var(--space-3) * -1);
+  padding: 0 var(--space-3);
+  background: var(--color-accent-soft);
+}
+
+/* 调淡的是被长按那条以外的内容：沿着它的每一层往上，同一层的其它内容都调淡 */
 body:has(.sheet[data-ui="message-panel"]) :is(.navbar, .page-footer) > *,
 body:has(.sheet[data-ui="message-panel"]) .page > :not([data-focused], :has([data-focused])),
-body:has(.sheet[data-ui="message-panel"]) .timeline > :not([data-focused]) {
+body:has(.sheet[data-ui="message-panel"])
+  .page
+  :not([data-focused]):has([data-focused])
+  > :not([data-focused], :has([data-focused])) {
   opacity: var(--opacity-dimmed);
 }
 
@@ -2082,7 +2099,8 @@ body:has(.sheet[data-ui="message-panel"]) .shell .shell__main {
   }
 
   .message__body[data-pressing],
-  .card__link[data-pressing] {
+  .card__link[data-pressing],
+  .wall-comments__text[data-pressing] {
     transform: none;
   }
 

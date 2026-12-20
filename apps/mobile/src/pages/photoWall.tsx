@@ -22,7 +22,8 @@ import { GESTURE, ignoreTaps } from "../ui/gestures.js";
 import { NavAction } from "../ui/NavBar.js";
 import { scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
 import { PendingPhotoPost } from "./chatParts.js";
-import { postTime } from "./chatText.js";
+import { excerpt, postTime } from "./chatText.js";
+import { useCommentRow } from "./commentRow.js";
 import { MessageActionsProvider, useMessageActions, useMessageRow } from "./messageRow.js";
 import { mergeItems, useTimeline } from "./timelineData.js";
 
@@ -192,6 +193,7 @@ export function GroupPhotoWall({ groupId }: WallProps) {
             photo={item.photo}
             mine={item.photo.author.id === meId}
             nickname={nickname}
+            meId={meId}
           />
         ))}
         {showMore || timeline.loadingOlder ? (
@@ -238,6 +240,7 @@ function previewOf(
   discussion: PhotoDiscussionResponse | null,
   outbox: readonly OutboxEntry[],
   photo: PhotoInfo,
+  withdrawn: ReadonlySet<string>,
 ): { lines: PreviewLine[]; count: number; more: boolean } {
   const entries = outbox.filter(
     (entry): entry is CommentEntry => entry.kind === "comment" && entry.photoId === photo.id,
@@ -246,13 +249,14 @@ function previewOf(
   const known = new Set(server.map((comment) => comment.id));
   const extra = entries.flatMap((entry) => (entry.sent && !known.has(entry.sent.id) ? [entry.sent] : []));
   const comments = mergeItems(
-    server.filter((comment) => !comment.withdrawn),
-    extra,
+    server.filter((comment) => !comment.withdrawn && !withdrawn.has(comment.id)),
+    extra.filter((comment) => !withdrawn.has(comment.id)),
   );
   const lines: PreviewLine[] = comments.slice(-WALL_COMMENT_PREVIEW).map((comment) => ({ kind: "comment", comment }));
   for (const entry of entries) if (entry.status !== "sent") lines.push({ kind: "pending", entry });
-  const base = discussion ? comments.length - extra.length : photo.commentCount;
-  const count = base + extra.length;
+  const added = extra.filter((comment) => !withdrawn.has(comment.id)).length;
+  const base = discussion ? comments.length - added : Math.max(0, photo.commentCount - withdrawn.size);
+  const count = base + added;
   const shown = Math.min(comments.length, WALL_COMMENT_PREVIEW);
   return { lines, count, more: count > (discussion ? shown : WALL_COMMENT_PREVIEW) };
 }
@@ -263,21 +267,26 @@ function WallPost({
   photo: listed,
   mine,
   nickname,
+  meId,
 }: {
   itemId: string;
   photo: PhotoInfo;
   mine: boolean;
   /** 我的昵称：没发出去的评论前面写谁。 */
   nickname: string;
+  /** 我的编号：缩略里哪几条评论是自己的（长按菜单不同）。 */
+  meId: string | null;
 }) {
   const { navigate } = useRouter();
   const { groupId } = listed;
   const [watch, near] = useNearViewport();
-  const loaded = useDiscussion(groupId, listed.id, near);
+  const [loaded, reloadDiscussion] = useDiscussion(groupId, listed.id, near);
   // 讨论读到了就用它的那份（更新）：回应条、评论数都以服务器为准。
   const photo: PhotoInfo = loaded ? loaded.photo : listed;
   const outbox = useOutbox();
-  const preview = previewOf(loaded, outbox, photo);
+  // 刚在缩略里长按撤回的评论：先去掉，重读讨论后本来就没有了（它下面的回复也一起没了）。
+  const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(() => new Set());
+  const preview = previewOf(loaded, outbox, photo, withdrawn);
   const to = pathTo("photo", { groupId, photoId: photo.id });
   const message = useMessageRow({
     groupId,
@@ -339,6 +348,11 @@ function WallPost({
           count={preview.count}
           more={preview.more}
           nickname={nickname}
+          meId={meId}
+          onWithdrawn={(comment) => {
+            setWithdrawn((ids) => new Set([...ids, comment.id]));
+            reloadDiscussion();
+          }}
         />
       </div>
       {message.overlays}
@@ -348,9 +362,13 @@ function WallPost({
 
 /**
  * 这张照片的讨论（评论缩略要用）：滚到附近才读，回到前台时重读；重读期间和读不到时留着上一次的，
- * 一次都没读到时为 null（评论数用照片上的）。
+ * 一次都没读到时为 null（评论数用照片上的）。另给一个立即重读（缩略里撤回了评论）。
  */
-function useDiscussion(groupId: string, photoId: string, enabled: boolean): PhotoDiscussionResponse | null {
+function useDiscussion(
+  groupId: string,
+  photoId: string,
+  enabled: boolean,
+): [PhotoDiscussionResponse | null, () => void] {
   const [data, setData] = useState<PhotoDiscussionResponse | null>(null);
   const [round, setRound] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: round 用来回到前台时重读。
@@ -364,13 +382,14 @@ function useDiscussion(groupId: string, photoId: string, enabled: boolean): Phot
       live = false;
     };
   }, [groupId, photoId, enabled, round]);
-  useReloadOnVisible(useCallback(() => setRound((value) => value + 1), []));
-  return data;
+  const reload = useCallback(() => setRound((value) => value + 1), []);
+  useReloadOnVisible(reload);
+  return [data, reload];
 }
 
 /**
  * 评论缩略：最新两条，超过时“共 N 条评论 ›”；没发出去的原位“没发出去 重试”；最下面“写评论…”。
- * 评论行不属于消息区，点了立即进讨论页，之后一小会儿的点按不响应。
+ * 评论行不属于消息区，不响应双击：单击立即进讨论页，之后一小会儿的点按不响应；长按一条出 v2 F1 菜单（FEY-C-29 v1.2 第 5.1 节）。
  */
 function WallComments({
   to,
@@ -379,6 +398,8 @@ function WallComments({
   count,
   more,
   nickname,
+  meId,
+  onWithdrawn,
 }: {
   to: string;
   photo: PhotoInfo;
@@ -387,6 +408,8 @@ function WallComments({
   /** 写不写“共 N 条评论 ›”。 */
   more: boolean;
   nickname: string;
+  meId: string | null;
+  onWithdrawn: (comment: PhotoComment) => void;
 }) {
   const { reply } = useMessageActions();
   const { navigate } = useRouter();
@@ -394,14 +417,24 @@ function WallComments({
   let list: ReactNode = null;
   if (comments.length > 0 || more) {
     list = (
-      // 点了立即进讨论页：双击的第二下不落到讨论页的“回复”、照片上。
-      <Link to={to} className="wall-comments__list" onClick={() => ignoreTaps(GESTURE.afterNavigateMs)}>
+      // 点了立即进讨论页：双击的第二下不落到讨论页的“回复”、照片上。评论行自己处理点按（已拦下默认动作），
+      // 长按菜单挂在评论行下面，菜单里的点按也会冒泡到这里，都不算点了链接。
+      <Link
+        to={to}
+        className="wall-comments__list"
+        onClick={(event) => {
+          if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+          ignoreTaps(GESTURE.afterNavigateMs);
+        }}
+      >
         {comments.map((line) => (
-          <PreviewText
+          <PreviewComment
             key={line.comment.id}
-            author={line.comment.author.nickname}
-            replyTo={line.comment.replyTo?.author.nickname}
-            text={line.comment.text ?? ""}
+            to={to}
+            photo={photo}
+            comment={line.comment}
+            mine={line.comment.author.id === meId}
+            onWithdrawn={onWithdrawn}
           />
         ))}
         {more ? <span className="wall-comments__more">共 {count} 条评论 ›</span> : null}
@@ -435,10 +468,67 @@ function WallComments({
   );
 }
 
-/** 缩略里的一行：“阿哲：原话”，回复写“小鹿 回复 阿哲：原话”。 */
-function PreviewText({ author, replyTo, text }: { author: string; replyTo?: string | undefined; text: string }) {
+/**
+ * 缩略里服务器上的一条评论：长按出菜单（照片墙缩略没有回应条，菜单里不放表情），单击进讨论页。
+ * 菜单里“回复”弹出评论输入条并带上“回复 某人”，没有照片墙时进讨论页。
+ */
+function PreviewComment({
+  to,
+  photo,
+  comment,
+  mine,
+  onWithdrawn,
+}: {
+  to: string;
+  photo: PhotoInfo;
+  comment: PhotoComment;
+  mine: boolean;
+  onWithdrawn: (comment: PhotoComment) => void;
+}) {
+  const { reply } = useMessageActions();
+  const { navigate } = useRouter();
+  const target = { commentId: comment.id, nickname: comment.author.nickname, excerpt: excerpt(comment.text ?? "") };
+  const row = useCommentRow({
+    groupId: photo.groupId,
+    photoId: photo.id,
+    comment,
+    mine,
+    react: false,
+    // 抬起就换页：这一下补发的 click 和双击的第二下都不落到讨论页上。
+    onTap: () => {
+      ignoreTaps(GESTURE.afterNavigateMs);
+      navigate(to);
+    },
+    onReply: () => (reply ? reply({ kind: "comment", photo, target }) : navigate(to)),
+    onWithdrawn,
+  });
   return (
-    <span className="wall-comments__text">
+    <>
+      <PreviewText
+        author={comment.author.nickname}
+        replyTo={comment.replyTo?.author.nickname}
+        text={comment.text ?? ""}
+        press={{ ...row.row, ...row.area }}
+      />
+      {row.overlays}
+    </>
+  );
+}
+
+/** 缩略里的一行：“阿哲：原话”，回复写“小鹿 回复 阿哲：原话”。press 是长按菜单要挂的属性（没发出去的那条没有）。 */
+function PreviewText({
+  author,
+  replyTo,
+  text,
+  press,
+}: {
+  author: string;
+  replyTo?: string | undefined;
+  text: string;
+  press?: ReturnType<typeof useCommentRow>["area"] & ReturnType<typeof useCommentRow>["row"];
+}) {
+  return (
+    <span className="wall-comments__text" {...press}>
       <b>{author}</b>
       {replyTo ? (
         <>
@@ -458,10 +548,13 @@ function PreviewText({ author, replyTo, text }: { author: string; replyTo?: stri
  */
 export function WallComposer({
   photo,
+  replyTo,
   onSend,
   onClose,
 }: {
   photo: PhotoInfo;
+  /** 长按缩略里的评论点了“回复”：打开时带上回复对象（写了一半的字留着）。 */
+  replyTo?: ReplyTarget | null | undefined;
   onSend: (text: string, replyTo: ReplyTarget | null) => void;
   onClose: () => void;
 }) {
@@ -471,7 +564,10 @@ export function WallComposer({
     isEmptyCommentDraft,
   );
   const input = useRef<HTMLInputElement>(null);
+  const opening = useRef({ replyTo, draft, setDraft });
   useEffect(() => {
+    const { replyTo: target, draft: current, setDraft: set } = opening.current;
+    if (target) set({ ...current, replyTo: target });
     input.current?.focus();
   }, []);
   const quote = draft.replyTo

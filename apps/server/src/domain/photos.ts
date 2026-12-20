@@ -11,7 +11,8 @@ import { groups, memberships, messages, photos, users } from "../db/schema.js";
 import type { PhotoStore } from "../storage/photo-store.js";
 import { type ImageLimits, processImage } from "../storage/process-image.js";
 import type { Q, UserRow } from "./accounts.js";
-import { forbidden, invalidInput } from "./errors.js";
+import { ApiFailure, forbidden, invalidInput } from "./errors.js";
+import { isPhotoOnVisibleEntry } from "./profile.js";
 import { loadReactions, type ReactionLookup } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
@@ -212,7 +213,10 @@ export function requireVisiblePhoto(q: Q, groupId: string, photoId: string, user
   return toFeedItems(q, [checkVisiblePhoto(q, groupId, photoId, userId)], userId)[0] as PhotoFeedItem;
 }
 
-/** 读照片文件：每次都先查可见性。 */
+/**
+ * 读照片文件：每次都先查可见性。在群里看不到的照片，如果是他在主页访客视图里看得到的照片条目
+ * （本人放开了入群前的条目，FEY-C-40），也只放行文件本身。
+ */
 export async function readPhotoImage(
   db: Db,
   store: PhotoStore,
@@ -221,7 +225,11 @@ export async function readPhotoImage(
   userId: string,
 ): Promise<Buffer> {
   const { groupId, photoId } = target;
-  checkVisiblePhoto(db, groupId, photoId, userId);
+  try {
+    checkVisiblePhoto(db, groupId, photoId, userId);
+  } catch (error) {
+    if (!(error instanceof ApiFailure) || !isPhotoOnVisibleEntry(db, groupId, photoId, userId)) throw error;
+  }
   const file = await store.read(photoId, variant);
   // 查完权限到读文件之间照片刚好被撤回、文件已删：和撤回之后一样按无权访问处理。
   if (!file) throw forbidden();
