@@ -57,6 +57,13 @@
       "when": 1797757824128,
       "tag": "0007_gesture_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797765343888,
+      "tag": "0008_super_reaction_views",
+      "breakpoints": true
     }
   ]
 }

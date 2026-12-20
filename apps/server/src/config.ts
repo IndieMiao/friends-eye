@@ -49,6 +49,10 @@ export interface ReactionSettings {
   superReactionsPerDay: number;
   /** 超级回应次数按这个时区的 0 点恢复（IANA 时区名）。 */
   superReactionTimeZone: string;
+  /** 每人在服务器上最多留几条“看过的超级回应”（FEY-C-37）。 */
+  superSeenPerUser: number;
+  /** “看过的超级回应”留多少天。 */
+  superSeenDays: number;
   /** 新人长按提示在每个群最多显示几次。 */
   longPressHintLimit: number;
 }
@@ -85,6 +89,8 @@ export const DEFAULT_REACTION_SETTINGS: ReactionSettings = {
   reactionsPerUserPerTarget: REACTION_DEFAULTS.reactionsPerUserPerTarget,
   superReactionsPerDay: REACTION_DEFAULTS.superReactionsPerDay,
   superReactionTimeZone: REACTION_DEFAULTS.superReactionTimeZone,
+  superSeenPerUser: REACTION_DEFAULTS.superSeenPerUser,
+  superSeenDays: REACTION_DEFAULTS.superSeenDays,
   longPressHintLimit: REACTION_DEFAULTS.longPressHintLimit,
 };
 
@@ -187,6 +193,8 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
       "FEY_SUPER_REACTIONS_PER_DAY",
       DEFAULT_REACTION_SETTINGS.superReactionsPerDay,
     ),
+    superSeenPerUser: readPositiveInt(env, "FEY_SUPER_SEEN_PER_USER", DEFAULT_REACTION_SETTINGS.superSeenPerUser),
+    superSeenDays: readPositiveInt(env, "FEY_SUPER_SEEN_DAYS", DEFAULT_REACTION_SETTINGS.superSeenDays),
     longPressHintLimit: readPositiveInt(env, "FEY_LONG_PRESS_HINT_LIMIT", DEFAULT_REACTION_SETTINGS.longPressHintLimit),
   };
   const editors = env.FEY_CODEWORD_EDITORS;

@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import {
   currentQuota,
+  flushSuperSeen,
   isSuperSeen,
   markSuperSeen,
   resetSuperReactionState,
+  SEEN_RETRY_MS,
   SUPER_SEEN_LIMIT,
+  syncSuperSeen,
   takeReplay,
 } from "../src/state/superReactions.js";
 import { CHARGE_MS, SLIDE_CANCEL_PX, TAP_MAX_MS } from "../src/ui/press.js";
@@ -77,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetSuperReactionState();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -90,7 +94,7 @@ describe("长按回应条上的表情发超级回应（FEY-C-26）", () => {
         status: 201,
         body: {
           target: { type: "message", id: "m1" },
-          reactions: summary(count("😂", 3, true, [{ id: "s9", user: AZHE, sentAt: T0 }])),
+          reactions: summary(count("😂", 3, true, [{ id: "s9", user: AZHE, sentAt: T0, seen: true }])),
           quota: quota(3),
         },
       },
@@ -147,7 +151,7 @@ describe("长按回应条上的表情发超级回应（FEY-C-26）", () => {
           status: 201,
           body: {
             target: { type: "message", id: "m1" },
-            reactions: summary(count("😂", 3, true, [{ id: "s9", user: AZHE, sentAt: T0 }])),
+            reactions: summary(count("😂", 3, true, [{ id: "s9", user: AZHE, sentAt: T0, seen: true }])),
             quota: quota(3),
           },
         },
@@ -221,7 +225,7 @@ describe("回应名单里重播", () => {
           removedEmojis: [],
           groups: [
             {
-              ...count("😂", 2, false, [{ id: "s1", user: AQI, sentAt: T0 }]),
+              ...count("😂", 2, false, [{ id: "s1", user: AQI, sentAt: T0, seen: false }]),
               users: [
                 { user: AQI, reactedAt: T0, codeword: null, superSentAt: T0 },
                 { user: XIAOLU, reactedAt: T0, codeword: null, superSentAt: null },
@@ -247,24 +251,122 @@ describe("回应名单里重播", () => {
   });
 });
 
-describe("别人发的超级回应看过没有", () => {
-  it("记在本机，最多记这么多条，旧的先丢", () => {
-    markSuperSeen(["a", "b"]);
-    expect(isSuperSeen("a")).toBe(true);
-    expect(isSuperSeen("c")).toBe(false);
-    markSuperSeen(Array.from({ length: SUPER_SEEN_LIMIT }, (_, index) => `x${index}`));
-    expect(isSuperSeen("a")).toBe(false);
-    expect(isSuperSeen(`x${SUPER_SEEN_LIMIT - 1}`)).toBe(true);
+describe("别人发的超级回应看过没有（跟着账号存，FEY-C-37）", () => {
+  const SEEN_PATH = "POST /api/groups/g1/super-reactions/seen";
+  const mark = (id: string, seen = false) => ({ id, user: AQI, sentAt: T0, seen });
+  const pending = () => JSON.parse(window.localStorage.getItem("fey.superSeenPending") ?? "[]");
+  const seenCalls = (server: ReturnType<typeof fakeServer>) => server.calls.filter((call) => call.key === SEEN_PATH);
+
+  it("服务器说看过的就不再播，清掉本机缓存也一样；没看过的仍算没看过", () => {
+    window.localStorage.clear();
+    expect(isSuperSeen(mark("a", true))).toBe(true);
+    expect(isSuperSeen(mark("b"))).toBe(false);
   });
 
-  it("本机记录被清掉或改掉时按新的算", () => {
-    markSuperSeen(["a"]);
-    expect(isSuperSeen("a")).toBe(true);
+  it("播过以后本机先记，再记到账号上", async () => {
+    const server = fakeServer({ [SEEN_PATH]: { body: { seen: ["a", "b"] } } });
+    markSuperSeen("g1", ["a", "b"]);
+    expect(isSuperSeen(mark("a"))).toBe(true);
+    await waitFor(() => expect(seenCalls(server)).toHaveLength(1));
+    expect(seenCalls(server)[0]?.body).toEqual({ ids: ["a", "b"] });
+    await waitFor(() => expect(pending()).toEqual([]));
+  });
+
+  it("服务器暂时不可用：不报错、本机记着不重播；隔一会儿再试，恢复后补记上", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = fakeServer({
+      [SEEN_PATH]: [
+        "network",
+        { status: 503, body: { error: "unavailable", message: "忙" } },
+        { body: { seen: ["a"] } },
+      ],
+    });
+    markSuperSeen("g1", ["a"]);
+    await flushSuperSeen();
+    expect(seenCalls(server)).toHaveLength(1);
+    expect(isSuperSeen(mark("a"))).toBe(true);
+    expect(pending()).toEqual(["g1 a"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEEN_RETRY_MS);
+    });
+    // 第二次也失败，再等的时间翻倍。
+    expect(seenCalls(server)).toHaveLength(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEEN_RETRY_MS);
+    });
+    expect(seenCalls(server)).toHaveLength(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEEN_RETRY_MS);
+    });
+    expect(seenCalls(server)).toHaveLength(3);
+    expect(pending()).toEqual([]);
+  });
+
+  it("网络恢复时马上补记；请求本身不对（400、403）的丢掉不再试", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = fakeServer({
+      [SEEN_PATH]: ["network", { body: { seen: ["a"] } }],
+      "POST /api/groups/g2/super-reactions/seen": { status: 403, body: { error: "forbidden", message: "无权访问" } },
+    });
+    markSuperSeen("g1", ["a"]);
+    await flushSuperSeen();
+    expect(pending()).toEqual(["g1 a"]);
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(seenCalls(server)).toHaveLength(2));
+    await waitFor(() => expect(pending()).toEqual([]));
+    markSuperSeen("g2", ["z"]);
+    await flushSuperSeen();
+    expect(pending()).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEEN_RETRY_MS * 4);
+    });
+    expect(server.calls.filter((call) => call.key.includes("/g2/"))).toHaveLength(1);
+  });
+
+  it("回应条读到服务器写着没看过、这台手机播过的：补记到账号上，记上之后不再重复补记", async () => {
+    window.localStorage.setItem("fey.superSeen", JSON.stringify(["s1"]));
+    const server = openChat({
+      "GET /api/groups/g1/messages": timeline(
+        text("m1", AQI, "我十点半才下班", summary(count("😂", 2, false, [mark("s1"), mark("s2", true)]))),
+      ),
+      [SEEN_PATH]: { body: { seen: ["s1"] } },
+    });
+    await screen.findByText("我十点半才下班");
+    await waitFor(() => expect(seenCalls(server)).toHaveLength(1));
+    expect(seenCalls(server)[0]?.body).toEqual({ ids: ["s1"] });
+    await waitFor(() => expect(pending()).toEqual([]));
+    // 页面上的回应条还是旧的（写着没看过）：不再重复补记。
+    syncSuperSeen("g1", [count("😂", 2, false, [mark("s1")])]);
+    await flushSuperSeen();
+    expect(seenCalls(server)).toHaveLength(1);
+  });
+
+  it("本机最多记这么多条，旧的先丢；本机记录被清掉或改坏时按服务器的算", async () => {
+    fakeServer({ [SEEN_PATH]: { body: { seen: [] } } });
+    markSuperSeen("g1", ["a", "b"]);
+    expect(isSuperSeen(mark("a"))).toBe(true);
+    expect(isSuperSeen(mark("c"))).toBe(false);
+    markSuperSeen(
+      "g1",
+      Array.from({ length: SUPER_SEEN_LIMIT }, (_, index) => `x${index}`),
+    );
+    await flushSuperSeen();
+    // 这次打开以来播过的都还记着；重新打开后只剩本机记的最近这么多条。
+    expect(isSuperSeen(mark("a"))).toBe(true);
+    resetSuperReactionState();
+    expect(isSuperSeen(mark("a"))).toBe(false);
+    expect(isSuperSeen(mark(`x${SUPER_SEEN_LIMIT - 1}`))).toBe(true);
+    markSuperSeen("g1", ["x1"]);
+    await flushSuperSeen();
+    // 这次打开以来播过的，本机记录没了也不再播；重新打开后按服务器的算。
     window.localStorage.clear();
-    expect(isSuperSeen("a")).toBe(false);
+    expect(isSuperSeen(mark("x1"))).toBe(true);
+    resetSuperReactionState();
+    expect(isSuperSeen(mark("x1"))).toBe(false);
+    expect(isSuperSeen(mark("x1", true))).toBe(true);
     window.localStorage.setItem("fey.superSeen", JSON.stringify(["b"]));
-    expect(isSuperSeen("b")).toBe(true);
+    expect(isSuperSeen(mark("b"))).toBe(true);
     window.localStorage.setItem("fey.superSeen", "坏数据");
-    expect(isSuperSeen("b")).toBe(false);
+    expect(isSuperSeen(mark("c"))).toBe(false);
   });
 });

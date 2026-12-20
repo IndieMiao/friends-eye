@@ -3,7 +3,9 @@ import {
   CODEWORD_MEANING_MAX_LENGTH,
   type Codeword,
   type CodewordListResponse,
+  type MarkSuperSeenRequest,
   REACTION_API_PATHS,
+  REACTION_DEFAULTS,
   REACTION_TARGET_TYPES,
   type ReactionRosterResponse,
   type ReactionStateResponse,
@@ -13,9 +15,11 @@ import {
   type SetReactionsClosedRequest,
   type SuperReactionQuota,
   type SuperReactionResponse,
+  type SuperSeenResponse,
 } from "@friends-eye/shared";
 import type { FastifyInstance } from "fastify";
 import { createCodeword, deleteCodeword, listCodewords, updateCodeword } from "../domain/codewords.js";
+import { invalidInput } from "../domain/errors.js";
 import {
   addReaction,
   getReactionRoster,
@@ -23,7 +27,7 @@ import {
   setReactionsClosed,
   withdrawReaction,
 } from "../domain/reactions.js";
-import { sendSuperReaction, superReactionQuota } from "../domain/super-reactions.js";
+import { markSuperSeen, sendSuperReaction, superReactionQuota, superSeen } from "../domain/super-reactions.js";
 import { requireSession } from "../http/session.js";
 import { type RouteContext, textField } from "./context.js";
 
@@ -55,6 +59,28 @@ const codewordBody = {
     description: { anyOf: [textField(CODEWORD_DESCRIPTION_MAX_LENGTH), { type: "null" }] },
   },
 } as const;
+
+const SUPER_SEEN_MAX = REACTION_DEFAULTS.superSeenPerRequest;
+const superSeenBody = {
+  type: "object",
+  required: ["ids"],
+  properties: { ids: { type: "array", minItems: 1, maxItems: SUPER_SEEN_MAX, items: idField } },
+} as const;
+const superSeenQuery = {
+  type: "object",
+  required: ["ids"],
+  properties: { ids: { type: "string", minLength: 1, maxLength: SUPER_SEEN_MAX * (idField.maxLength + 1) } },
+  additionalProperties: false,
+} as const;
+
+/** 地址里逗号分开的超级回应编号：1 到 superSeenPerRequest 个，每个 1 到 64 个字符。 */
+function superSeenIds(raw: string): string[] {
+  const ids = raw.split(",");
+  if (ids.length > SUPER_SEEN_MAX || ids.some((id) => id.length < 1 || id.length > idField.maxLength)) {
+    throw invalidInput(`一次最多问 ${SUPER_SEEN_MAX} 条超级回应`);
+  }
+  return ids;
+}
 
 const targetOf = (params: TargetParams["Params"]) => ({ type: params.targetType, id: params.targetId });
 
@@ -120,6 +146,26 @@ export function registerReactionRoutes(app: FastifyInstance, ctx: RouteContext):
     const { user } = requireSession(db, request, now);
     return superReactionQuota(db, user.id, ctx.reactionSettings, ctx.superReactionAllowance, now);
   });
+
+  // 我在这个群看过哪些超级回应，跟着账号存（FEY-C-37）。
+  app.get<{ Params: { groupId: string }; Querystring: { ids: string } }>(
+    REACTION_API_PATHS.superSeen(":groupId"),
+    { schema: { querystring: superSeenQuery } },
+    async (request): Promise<SuperSeenResponse> => {
+      const { user } = requireSession(db, request, ctx.now());
+      return superSeen(db, request.params.groupId, user.id, superSeenIds(request.query.ids));
+    },
+  );
+
+  app.post<{ Params: { groupId: string }; Body: MarkSuperSeenRequest }>(
+    REACTION_API_PATHS.superSeen(":groupId"),
+    { schema: { body: superSeenBody } },
+    async (request): Promise<SuperSeenResponse> => {
+      const now = ctx.now();
+      const { user } = requireSession(db, request, now);
+      return markSuperSeen(db, request.params.groupId, user.id, request.body.ids, ctx.reactionSettings, now);
+    },
+  );
 
   app.post<TargetParams & { Body: ReactRequest }>(
     REACTION_API_PATHS.withdraw(...TARGET_PATH),
