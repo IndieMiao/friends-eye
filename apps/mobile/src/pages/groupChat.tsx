@@ -10,10 +10,12 @@ import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, us
 import { fetchGroup, fetchMe } from "../api/account.js";
 import { fetchDiscussion, fetchMyGroups, fetchTimeline } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
+import { fetchSentEntries } from "../api/profile.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
+import { useRouter } from "../router/Router.js";
 import { type CommentDraft, draftKeys, groupDraftText, type ReplyTarget, useDraft } from "../state/drafts.js";
 import {
   type CommentEntry,
@@ -30,8 +32,10 @@ import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
+import { contributeSearch } from "./chats.js";
 import { excerpt, postTime } from "./chatText.js";
 import { UnavailablePage } from "./parts.js";
+import { sentStatusText } from "./profileParts.js";
 import { ReactionBar } from "./reactions.js";
 
 /** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
@@ -402,6 +406,8 @@ export function PhotoPage() {
   const photoId = useParam("photoId") ?? "";
   const [discussion, reload] = useLoad(() => fetchDiscussion(groupId, photoId), `${groupId}/${photoId}`);
   const [me] = useLoad(fetchMe, "me");
+  // 自己的评论送到了谁的主页、对方收没收（交互稿 v2 F4，只有作者自己看得到）。以服务器为准，进页面时重读。
+  const [sent] = useLoad(fetchSentEntries, `sent/${groupId}/${photoId}`);
   const outbox = useOutbox();
   const [draft, setDraft] = useDraft(draftKeys.comment(groupId, photoId), EMPTY_COMMENT, isEmptyComment);
   const input = useRef<HTMLInputElement>(null);
@@ -424,6 +430,12 @@ export function PhotoPage() {
   const { lines, count } = discussionLines(discussion.data, outbox, photoId);
   const meId = me.state === "ok" ? me.data.id : null;
   const meName = me.state === "ok" ? me.data.nickname : "";
+  const sentNotes = (commentId: string): string[] =>
+    sent.state === "ok"
+      ? sent.data.entries
+          .filter((entry) => entry.source?.kind === "comment" && entry.source.id === commentId)
+          .map((entry) => sentStatusText(entry.recipient.nickname, entry.status))
+      : [];
   const replyTo = (target: ReplyTarget) => {
     setDraft({ ...draft, replyTo: target });
     input.current?.focus();
@@ -469,6 +481,8 @@ export function PhotoPage() {
                   comment={line.comment}
                   reply={line.reply}
                   mine={line.comment.author.id === meId}
+                  contributeTo={`${pathTo("contribute", { groupId })}${contributeSearch({ photoId, commentId: line.comment.id })}`}
+                  sentNotes={sentNotes(line.comment.id)}
                   targeted={draft.replyTo?.commentId === line.comment.id}
                   onReply={() =>
                     replyTo({
@@ -525,6 +539,8 @@ function CommentItem({
   comment,
   reply,
   mine,
+  contributeTo,
+  sentNotes,
   targeted,
   onReply,
 }: {
@@ -532,9 +548,14 @@ function CommentItem({
   comment: PhotoComment;
   reply: boolean;
   mine: boolean;
+  /** 自己的评论可以“写进朋友主页”（交互稿 v2 F1，别人的评论没有这一项）。 */
+  contributeTo: string;
+  /** 自己送出过的：送给谁、对方收没收。 */
+  sentNotes: readonly string[];
   targeted: boolean;
   onReply: () => void;
 }) {
+  const { navigate } = useRouter();
   const name = mine ? `${comment.author.nickname}（我）` : comment.author.nickname;
   if (comment.withdrawn) {
     return (
@@ -557,7 +578,15 @@ function CommentItem({
         <div className="comment__foot">
           <ReactionBar groupId={groupId} target={{ type: "comment", id: comment.id }} summary={comment.reactions} />
           <TextAction onClick={onReply}>回复</TextAction>
+          {mine ? <TextAction onClick={() => navigate(contributeTo)}>写进朋友主页</TextAction> : null}
         </div>
+        {mine
+          ? sentNotes.map((note) => (
+              <span key={note} className="comment__note">
+                {note}
+              </span>
+            ))
+          : null}
       </div>
     </div>
   );

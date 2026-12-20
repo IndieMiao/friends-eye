@@ -7,7 +7,16 @@ import {
 } from "@friends-eye/shared";
 import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { entryClosures, groupCodes, groups, invites, memberships, profileEntries, users } from "../db/schema.js";
+import {
+  entryClosures,
+  groupCodes,
+  groupPulls,
+  groups,
+  invites,
+  memberships,
+  profileEntries,
+  users,
+} from "../db/schema.js";
 import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
 import { ApiFailure, forbidden } from "./errors.js";
 import { hashCode, newGroupCode, normalizeCode, randomId } from "./secrets.js";
@@ -141,24 +150,43 @@ export function getGroupDetail(db: Db, groupId: string, userId: string): GroupDe
   return { id: group.id, name: group.name, createdAt: group.createdAt.toISOString(), members };
 }
 
-/** 当前用户凭哪张邀请进的这个群：邀请人昵称和那句印象。只有已入群的本人读得到。 */
+/**
+ * 当前用户怎么进的这个群：凭邀请链接的带邀请人昵称和那句印象；被拉进来的带拉人的人（FEY-C-31），没有印象。
+ * 只有已入群的本人读得到。
+ */
 export function getWelcome(db: Db, groupId: string, userId: string): GroupWelcomeResponse {
   requireMember(db, groupId, userId);
-  const row = db
-    .select({ inviterNickname: users.nickname, impression: invites.impression })
+  const membership = db
+    .select({ inviteId: memberships.inviteId, pullId: memberships.pullId })
     .from(memberships)
-    .innerJoin(invites, eq(invites.id, memberships.inviteId))
-    .innerJoin(users, eq(users.id, invites.inviterId))
     .where(and(eq(memberships.groupId, groupId), eq(memberships.userId, userId)))
     .get();
-  return { inviterNickname: row?.inviterNickname ?? null, impression: row?.impression ?? null };
+  if (membership?.pullId) {
+    const pull = db
+      .select({ inviterNickname: users.nickname })
+      .from(groupPulls)
+      .innerJoin(users, eq(users.id, groupPulls.inviterId))
+      .where(eq(groupPulls.id, membership.pullId))
+      .get();
+    return { via: "pull", inviterNickname: pull?.inviterNickname ?? null, impression: null };
+  }
+  if (membership?.inviteId) {
+    const invite = db
+      .select({ inviterNickname: users.nickname, impression: invites.impression })
+      .from(invites)
+      .innerJoin(users, eq(users.id, invites.inviterId))
+      .where(eq(invites.id, membership.inviteId))
+      .get();
+    return { via: "invite", inviterNickname: invite?.inviterNickname ?? null, impression: invite?.impression ?? null };
+  }
+  return { via: "created", inviterNickname: null, impression: null };
 }
 
 /**
  * 退群（FEY-C-23）。成员关系一删，这个群的时间线、照片、照片文件、评论、回应、通知、主页访客视图都按“不是成员”
  * 立即 403 或不再列出——每个请求都现查成员关系，已登录的会话也一样。另外：
  * - 本人在这个群作为作者或本人的主页条目记成已移除，重新入群也不恢复；
- * - 本人在这个群发出、还没撤销的邀请一起撤销；本人这个群的投稿开关删掉。
+ * - 本人在这个群发出、还没撤销的邀请一起撤销，拉人进群还没回复的也撤销（FEY-C-31）；本人这个群的投稿开关删掉。
  * 本人在群里发过的内容留在群里，要撤回请在退群前撤回。
  */
 export function leaveGroup(db: Db, groupId: string, userId: string, now: Date): void {
@@ -181,6 +209,10 @@ export function leaveGroup(db: Db, groupId: string, userId: string, now: Date): 
       tx.update(invites)
         .set({ revokedAt: now })
         .where(and(eq(invites.groupId, groupId), eq(invites.inviterId, userId), isNull(invites.revokedAt)))
+        .run();
+      tx.update(groupPulls)
+        .set({ status: "revoked", respondedAt: now })
+        .where(and(eq(groupPulls.groupId, groupId), eq(groupPulls.inviterId, userId), eq(groupPulls.status, "pending")))
         .run();
       tx.delete(entryClosures)
         .where(and(eq(entryClosures.groupId, groupId), eq(entryClosures.userId, userId)))

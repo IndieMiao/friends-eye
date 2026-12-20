@@ -17,6 +17,7 @@ import { AttemptLimiter } from "./http/rate-limit.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerChatRoutes } from "./routes/chat.js";
 import type { RouteContext } from "./routes/context.js";
+import { registerFriendRoutes } from "./routes/friends.js";
 import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerInviteRoutes } from "./routes/invites.js";
@@ -86,5 +87,6 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   registerReactionRoutes(app, ctx);
   registerNotificationRoutes(app, ctx);
   registerPrivacyRoutes(app, ctx);
+  registerFriendRoutes(app, ctx);
   return app;
 }

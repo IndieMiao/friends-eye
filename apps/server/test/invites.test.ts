@@ -115,7 +115,11 @@ describe("接受邀请", () => {
 
     const cookie = sessionCookie(response);
     const welcome = await t.app.inject({ method: "GET", url: `/api/groups/${groupId}/welcome`, headers: { cookie } });
-    expect(welcome.json()).toEqual({ inviterNickname: "阿哲", impression: "每次聚餐都是她找的店，从没踩过雷。" });
+    expect(welcome.json()).toEqual({
+      via: "invite",
+      inviterNickname: "阿哲",
+      impression: "每次聚餐都是她找的店，从没踩过雷。",
+    });
     const detail = await t.app.inject({ method: "GET", url: `/api/groups/${groupId}`, headers: { cookie } });
     expect(detail.json().members.map((m: { nickname: string }) => m.nickname)).toEqual(["阿哲", "小满"]);
 

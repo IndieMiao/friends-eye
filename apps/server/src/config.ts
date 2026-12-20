@@ -1,4 +1,11 @@
-import { ACCOUNT_DEFAULTS, CHAT_DEFAULTS, type CodewordEditors, REACTION_DEFAULTS } from "@friends-eye/shared";
+import {
+  ACCOUNT_DEFAULTS,
+  CHAT_DEFAULTS,
+  type CodewordEditors,
+  FRIEND_DEFAULTS,
+  type PullInviters,
+  REACTION_DEFAULTS,
+} from "@friends-eye/shared";
 
 export interface AccountSettings {
   inviteMaxUses: number;
@@ -13,6 +20,16 @@ export interface AccountSettings {
   /** 同一 IP 在一个窗口内最多能试多少次码（内测码、建群码、恢复码、转移码合计）。 */
   codeAttemptsPerWindow: number;
   codeAttemptWindowMinutes: number;
+  /** 通讯录邀请一次最多生成几份，每份的可用次数和有效天数（FEY-C-31）。 */
+  contactInviteBatchLimit: number;
+  contactInviteMaxUses: number;
+  contactInviteTtlDays: number;
+  /** 拉人进群的邀请有效天数。 */
+  pullInviteTtlDays: number;
+  /** 被拒绝后，同一个群多少天内不再把邀请送给这个人。 */
+  pullDeclineCooldownDays: number;
+  /** 谁能拉人进群。 */
+  pullInviters: PullInviters;
 }
 
 /** 照片上传和处理的上限。 */
@@ -79,10 +96,16 @@ export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
   cookieSecure: true,
   codeAttemptsPerWindow: 30,
   codeAttemptWindowMinutes: 10,
+  contactInviteBatchLimit: FRIEND_DEFAULTS.contactInviteBatchLimit,
+  contactInviteMaxUses: FRIEND_DEFAULTS.contactInviteMaxUses,
+  contactInviteTtlDays: FRIEND_DEFAULTS.contactInviteTtlDays,
+  pullInviteTtlDays: FRIEND_DEFAULTS.pullInviteTtlDays,
+  pullDeclineCooldownDays: FRIEND_DEFAULTS.pullDeclineCooldownDays,
+  pullInviters: FRIEND_DEFAULTS.pullInviters,
 };
 
 /** 环境变量名和对应的整数配置项。 */
-const ACCOUNT_INT_ENV: ReadonlyArray<[string, Exclude<keyof AccountSettings, "cookieSecure">]> = [
+const ACCOUNT_INT_ENV: ReadonlyArray<[string, Exclude<keyof AccountSettings, "cookieSecure" | "pullInviters">]> = [
   ["FEY_INVITE_MAX_USES", "inviteMaxUses"],
   ["FEY_INVITE_TTL_DAYS", "inviteTtlDays"],
   ["FEY_INVITE_MAX_USES_LIMIT", "inviteMaxUsesLimit"],
@@ -92,6 +115,11 @@ const ACCOUNT_INT_ENV: ReadonlyArray<[string, Exclude<keyof AccountSettings, "co
   ["FEY_TRANSFER_CODE_TTL_MINUTES", "transferCodeTtlMinutes"],
   ["FEY_CODE_ATTEMPTS_PER_WINDOW", "codeAttemptsPerWindow"],
   ["FEY_CODE_ATTEMPT_WINDOW_MINUTES", "codeAttemptWindowMinutes"],
+  ["FEY_CONTACT_INVITE_BATCH_LIMIT", "contactInviteBatchLimit"],
+  ["FEY_CONTACT_INVITE_MAX_USES", "contactInviteMaxUses"],
+  ["FEY_CONTACT_INVITE_TTL_DAYS", "contactInviteTtlDays"],
+  ["FEY_PULL_INVITE_TTL_DAYS", "pullInviteTtlDays"],
+  ["FEY_PULL_DECLINE_COOLDOWN_DAYS", "pullDeclineCooldownDays"],
 ];
 
 function readPositiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -116,6 +144,12 @@ export function readAccountSettings(env: NodeJS.ProcessEnv = process.env): Accou
     if (secure !== "true" && secure !== "false")
       throw new Error(`FEY_COOKIE_SECURE 只能是 true 或 false，当前是 ${secure}`);
     settings.cookieSecure = secure === "true";
+  }
+  const pullInviters = env.FEY_PULL_INVITERS;
+  if (pullInviters !== undefined && pullInviters !== "") {
+    if (pullInviters !== "member" && pullInviters !== "creator")
+      throw new Error(`FEY_PULL_INVITERS 只能是 member 或 creator，当前是 ${pullInviters}`);
+    settings.pullInviters = pullInviters;
   }
   return settings;
 }

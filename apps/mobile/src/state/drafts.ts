@@ -29,6 +29,8 @@ export const draftKeys = {
   message: (groupId: string) => `message.${groupId}`,
   comment: (groupId: string, photoId: string) => `comment.${groupId}.${photoId}`,
   compose: "compose",
+  /** 写进朋友主页（F3）：按群、收的人、原内容（或直接写的 story）各存一份。 */
+  entry: (groupId: string, recipientId: string, source: string) => `entry.${groupId}.${recipientId}.${source}`,
 } as const;
 
 function storage(): Storage | null {

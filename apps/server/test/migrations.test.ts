@@ -22,6 +22,7 @@ const TABLES = [
   "entry_closures",
   "entry_refusals",
   "group_codes",
+  "group_pulls",
   "groups",
   "invites",
   "memberships",
@@ -459,6 +460,46 @@ describe("超级回应的迁移", () => {
     );
     insert.run("s1");
     expect(() => insert.run("s2")).toThrow(/UNIQUE/);
+    check.close();
+  });
+});
+
+describe("通讯录邀请与拉人进群的迁移", () => {
+  it("在已到超级回应（C-25）的库上升级，原有邀请记成单份链接、成员没有拉人记录；拉人表的约束生效", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0005_super_reactions"));
+    old.close();
+    expect(tableNames(path)).not.toContain("group_pulls");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h1',1), ('v','小满','h2',1);
+      insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',1);
+      insert into invites (id, group_id, inviter_id, token_hash, code_hash, max_uses, expires_at, created_at)
+        values ('i','g','u','t','c',1,9,1);
+      insert into memberships (group_id, user_id, joined_at) values ('g','u',1);
+      insert into memberships (group_id, user_id, invite_id, joined_at) values ('g','v','i',2);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(check.prepare("select id, source from invites").all()).toEqual([{ id: "i", source: "link" }]);
+    expect(check.prepare("select user_id, invite_id, pull_id from memberships order by user_id").all()).toEqual([
+      { user_id: "u", invite_id: null, pull_id: null },
+      { user_id: "v", invite_id: "i", pull_id: null },
+    ]);
+    const pull = check.prepare(
+      "insert into group_pulls (id, group_id, inviter_id, invitee_id, status, delivered, created_at, expires_at) values (?,'g','u',?,?,1,1,9)",
+    );
+    expect(() => pull.run("p1", "u", "pending")).toThrow(/CHECK/);
+    expect(() => pull.run("p2", "v", "ignored")).toThrow(/CHECK/);
+    expect(() => pull.run("p3", "v", "pending")).not.toThrow();
     check.close();
   });
 });

@@ -1,4 +1,5 @@
 import {
+  type CreateContactInvitesResponse,
   type CreateInviteRequest,
   type CreateInviteResponse,
   IMPRESSION_MAX_LENGTH,
@@ -11,10 +12,11 @@ import {
 import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { AccountSettings } from "../config.js";
 import type { Db } from "../db/index.js";
-import { groups, invites, memberships, users } from "../db/schema.js";
+import { groups, invites, memberships, profileEntries, users } from "../db/schema.js";
 import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
 import { ApiFailure, forbidden, invalidInput } from "./errors.js";
 import { isMember, requireMember } from "./groups.js";
+import { isEntriesClosed } from "./privacy.js";
 import { hashesEqual, hashInviteCode, hashToken, newInviteCode, newInviteToken, randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
 
@@ -51,6 +53,7 @@ function toSummary(invite: InviteRow, now: Date): InviteSummary {
     createdAt: invite.createdAt.toISOString(),
     revokedAt: invite.revokedAt ? invite.revokedAt.toISOString() : null,
     impression: invite.impression,
+    source: invite.source,
   };
 }
 
@@ -60,7 +63,38 @@ function pickLimit(value: number | undefined, fallback: number, limit: number, l
   return value;
 }
 
-/** 群成员生成邀请：链接令牌和内测码只在这里返回一次，库里只存哈希。 */
+interface NewInvite {
+  maxUses: number;
+  ttlDays: number;
+  impression: string | null;
+  source: InviteRow["source"];
+}
+
+/** 写入一张邀请：链接令牌和内测码只在这里返回一次，库里只存哈希。 */
+function insertInvite(q: Q, groupId: string, inviterId: string, invite: NewInvite, now: Date): CreateInviteResponse {
+  const token = newInviteToken();
+  const code = newInviteCode();
+  const row: InviteRow = {
+    id: randomId(),
+    groupId,
+    inviterId,
+    tokenHash: hashToken(token),
+    codeHash: hashInviteCode(token, code),
+    maxUses: invite.maxUses,
+    usedCount: 0,
+    failedAttempts: 0,
+    lockedAt: null,
+    expiresAt: new Date(now.getTime() + invite.ttlDays * DAY_MS),
+    revokedAt: null,
+    impression: invite.impression,
+    source: invite.source,
+    createdAt: now,
+  };
+  q.insert(invites).values(row).run();
+  return { invite: toSummary(row, now), token, linkPath: `${INVITE_LINK_PREFIX}${token}`, code };
+}
+
+/** 群成员生成一份邀请。 */
 export function createInvite(
   db: Db,
   groupId: string,
@@ -76,25 +110,36 @@ export function createInvite(
     request.impression === undefined || request.impression.trim() === ""
       ? null
       : cleanText(request.impression, "印象", IMPRESSION_MAX_LENGTH);
-  const token = newInviteToken();
-  const code = newInviteCode();
-  const row: InviteRow = {
-    id: randomId(),
-    groupId,
-    inviterId,
-    tokenHash: hashToken(token),
-    codeHash: hashInviteCode(token, code),
-    maxUses,
-    usedCount: 0,
-    failedAttempts: 0,
-    lockedAt: null,
-    expiresAt: new Date(now.getTime() + ttlDays * DAY_MS),
-    revokedAt: null,
-    impression,
-    createdAt: now,
+  return insertInvite(db, groupId, inviterId, { maxUses, ttlDays, impression, source: "link" }, now);
+}
+
+/**
+ * 通讯录邀请（FEY-C-31）：从通讯录挑了几个人，就一次生成几份，每人一份。
+ * 只收份数，不收名字和号码；不带首条印象。几份在同一个事务里写，一起成功或一起失败。
+ */
+export function createContactInvites(
+  db: Db,
+  groupId: string,
+  inviterId: string,
+  count: number,
+  settings: AccountSettings,
+  now: Date,
+): CreateContactInvitesResponse {
+  const limit = settings.contactInviteBatchLimit;
+  if (!Number.isInteger(count) || count < 1 || count > limit) throw invalidInput(`一次最多邀请 ${limit} 人`);
+  const invite: NewInvite = {
+    maxUses: settings.contactInviteMaxUses,
+    ttlDays: settings.contactInviteTtlDays,
+    impression: null,
+    source: "contacts",
   };
-  db.insert(invites).values(row).run();
-  return { invite: toSummary(row, now), token, linkPath: `${INVITE_LINK_PREFIX}${token}`, code };
+  return db.transaction(
+    (tx) => {
+      requireMember(tx, groupId, inviterId);
+      return { invites: Array.from({ length: count }, () => insertInvite(tx, groupId, inviterId, invite, now)) };
+    },
+    { behavior: "immediate" },
+  );
 }
 
 /** “我发出的”：只列当前用户在这个群发出的邀请。 */
@@ -169,6 +214,33 @@ export interface AcceptResult {
 type AcceptOutcome = { ok: true; result: AcceptResult } | { ok: false; failure: ApiFailure };
 
 /**
+ * 邀请上的首条印象（交互稿 v2 A5）：进群时作为邀请人写的一条，先送到新成员的待收，
+ * 新成员点“收下”才出现在主页上，“先跳过”就一直留在待收（G1）。
+ * 邀请人已经不在群里、或者新成员不收邀请人的投稿（拒收、关了这个群、有屏蔽）时不送，返回 null。
+ */
+function sendImpression(tx: Q, invite: InviteRow, userId: string, now: Date): string | null {
+  if (invite.impression === null || invite.inviterId === userId) return null;
+  if (!isMember(tx, invite.groupId, invite.inviterId)) return null;
+  if (isEntriesClosed(tx, invite.groupId, invite.inviterId, userId)) return null;
+  const id = randomId();
+  tx.insert(profileEntries)
+    .values({
+      id,
+      groupId: invite.groupId,
+      authorId: invite.inviterId,
+      recipientId: userId,
+      kind: "story",
+      text: invite.impression,
+      tag: null,
+      status: "pending",
+      clientId: null,
+      createdAt: now,
+    })
+    .run();
+  return id;
+}
+
+/**
  * 接受邀请。整个过程在一个 IMMEDIATE 事务里：
  * - 输错内测码时累加错误次数，到上限就锁定；错误次数要落库，所以失败也提交事务，出了事务再报错。
  * - 输对时用条件更新扣减用量（没撤销、没锁定、没过期、还有余量才扣），
@@ -238,11 +310,13 @@ export function acceptInvite(db: Db, input: AcceptInput, settings: AccountSettin
         .where(eq(groups.id, invite.groupId))
         .get();
       if (!context) throw new Error("邀请对应的群或邀请人不存在");
+      const impressionEntryId = sendImpression(tx, invite, user.id, now);
       const response: InviteAcceptResponse = {
         user,
         group: { id: invite.groupId, name: context.groupName },
         inviterNickname: context.inviterNickname,
         impression: invite.impression,
+        impressionEntryId,
       };
       if (recoveryCode !== undefined) response.recoveryCode = recoveryCode;
       return { ok: true, result: { response, sessionToken } };
