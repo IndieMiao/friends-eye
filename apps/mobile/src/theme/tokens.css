@@ -26,6 +26,25 @@
   --color-overlay: rgba(15, 17, 21, 0.86);
   /* 底部面板弹出时压暗后面的页面 */
   --color-scrim: rgba(0, 0, 0, 0.6);
+  /* 自己发的消息气泡：和 accent-soft 叠在 bg 上的颜色相同，但不透明，表情动效的粒子从气泡后面经过时看不到（FEY-C-26） */
+  --color-accent-soft-opaque: #232a3a;
+
+  /* 超级回应：次数气泡、盖章字、次数点（FEY-C-16 设计说明 v2 第 4、6、7 节） */
+  --color-super: #ffd23f;
+  --color-super-2: #ff6b9a;
+  --color-super-soft: #231d10;
+  --color-super-border: #6b5418;
+  --color-super-text: #ffe2a0;
+  --color-super-dim: #4a3f22;
+  --color-danger-soft: #2a1618;
+  --color-danger-border: #7a2f35;
+  /* 表情动效的粒子和彩纸（只画在气泡下面一层，不放文字） */
+  --color-fx-sky: #5cc8ff;
+  --color-fx-orange: #ff7a1a;
+  --color-fx-red: #ff3b5c;
+  --color-fx-cream: #fff3b0;
+  --color-fx-wood: #d9a066;
+  --color-fx-white: #ffffff;
 
   /* 字体与字号 */
   --font-family:
@@ -77,6 +96,16 @@
   --focus-ring-width: 2px;
   --blur-bar: 12px;
   --opacity-disabled: 0.45;
+
+  /* 表情动效（FEY-C-26） */
+  --fx-big-size: 64px;
+  --fx-big-font-size: 52px;
+  --fx-ring-width: 3px;
+  --fx-pill-height: 26px;
+  --fx-dot-size: 6px;
+  /* 表情面板次数行右侧给以后商业化留的空位（FEY-C-16 设计说明 v2 第 7 节） */
+  --quota-slot-width: 72px;
+  --quota-slot-height: 28px;
 
   /* 刘海和底部安全区（需要 viewport-fit=cover） */
   --safe-top: env(safe-area-inset-top, 0px);

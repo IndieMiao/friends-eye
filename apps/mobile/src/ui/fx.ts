@@ -1,0 +1,1066 @@
+/**
+ * 表情动效（FEY-C-26，按所有者在 FEY-Q-16 选定的 A「炸场」，参数照 FEY-C-16 设计说明 v2 第 2、4、5 节和原型 attachment-162）。
+ *
+ * 两层：
+ * - 后层是铺满屏幕的 Canvas，放在页面内容下面（.page 是定位元素，排在它后面）。气泡、照片卡不透明，
+ *   粒子只在气泡四周和消息之间的空白里看得见；名字和头像没有底色，每帧在它们外扩一圈的范围里柔和地擦掉，
+ *   粒子像是从名字和头像后面穿过。
+ * - 前层放大表情、暗号盖章字和次数气泡，只落在气泡旁边的留白或回应条那一行。
+ *
+ * 所有动效播完都把元素恢复原样（不留光效、角标），回到 v2 的静止样子。
+ * 手机开了“减少动态效果”时只有轻微变化：按钮亮一下，气泡外圈淡淡亮一下。
+ * 浏览器不支持 Web Animations（测试环境）时什么都不播，界面状态照常变化。
+ */
+
+export const TAP_FX_MS = 600;
+export const WITHDRAW_FX_MS = 240;
+export const BURST_MS = 1600;
+export const REDUCED_BURST_MS = 900;
+/** 别人看到时粒子数是自己发的 70%。 */
+export const OTHERS_STRENGTH = 0.7;
+/** 别人发的排队，最多排 3 个，超出的不播。 */
+export const QUEUE_LIMIT = 3;
+/** 次数用完的提示停多久。 */
+export const OUT_PILL_MS = 1600;
+
+/** 大表情放大 1 倍时字形宽度的一半（52px 的彩色表情字形约 60px 宽）。 */
+const BIG_HALF = 30;
+const MAX_BIG_SCALE = 2.2;
+
+// ---------- 小工具 ----------
+
+export function fxSupported(): boolean {
+  return typeof Element !== "undefined" && typeof Element.prototype.animate === "function";
+}
+
+export function reducedMotion(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** 低端机（CPU 核心 ≤ 4）粒子数 ×0.6。 */
+function lowEnd(): number {
+  return (navigator.hardwareConcurrency || 8) <= 4 ? 0.6 : 1;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
+
+function token(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+}
+
+/** 每个表情的三种主色（设计变量名），粒子、彩纸、冲击波和气泡外圈的光都从这里取。 */
+const PALETTES: Record<string, readonly [string, string, string]> = {
+  "🥢": ["color-fx-wood", "color-fx-orange", "color-fx-cream"],
+  "🌙": ["color-super", "color-accent", "color-fx-cream"],
+  "🔥": ["color-fx-orange", "color-super", "color-fx-red"],
+  "😂": ["color-super", "color-fx-sky", "color-fx-cream"],
+  "👍": ["color-super", "color-fx-orange", "color-fx-cream"],
+  "❤️": ["color-fx-red", "color-super-2", "color-fx-cream"],
+  "😭": ["color-fx-sky", "color-super", "color-fx-white"],
+  "👀": ["color-fx-white", "color-fx-sky", "color-accent"],
+  "🎉": ["color-super", "color-fx-sky", "color-fx-red"],
+  "🎂": ["color-super-2", "color-super", "color-fx-white"],
+};
+const DEFAULT_PALETTE = ["color-super", "color-super-2", "color-accent"] as const;
+
+function colorsOf(emoji: string): [string, string, string] {
+  const names = PALETTES[emoji] ?? DEFAULT_PALETTE;
+  return [token(names[0]), token(names[1]), token(names[2])];
+}
+
+function haptic(pattern: number | number[]): void {
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // iPhone 网页不支持振动，只有画面。
+  }
+}
+
+// ---------- 两层 ----------
+
+let back: HTMLCanvasElement | null = null;
+let front: HTMLDivElement | null = null;
+
+function frontLayer(): HTMLDivElement {
+  if (!front?.isConnected) {
+    front = document.createElement("div");
+    front.className = "fx-front";
+    front.setAttribute("aria-hidden", "true");
+    document.body.append(front);
+  }
+  return front;
+}
+
+function backLayer(): HTMLCanvasElement {
+  if (!back?.isConnected) {
+    back = document.createElement("canvas");
+    back.className = "fx-back";
+    back.setAttribute("aria-hidden", "true");
+    // 排在页面内容前面：.page 是定位元素，画在它后面的同一层里会被内容盖住。
+    document.body.prepend(back);
+    window.addEventListener("resize", sizeCanvas);
+    sizeCanvas();
+  }
+  return back;
+}
+
+let dpr = 1;
+function sizeCanvas(): void {
+  if (!back) return;
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  back.width = Math.round(window.innerWidth * dpr);
+  back.height = Math.round(window.innerHeight * dpr);
+}
+
+/** 前层里一次动效的容器：页面滚动时跟着内容走。 */
+function scene(): { root: HTMLDivElement; remove: () => void } {
+  const root = document.createElement("div");
+  root.className = "fx-scene";
+  frontLayer().append(root);
+  const startY = window.scrollY;
+  const follow = () => {
+    root.style.transform = `translateY(${startY - window.scrollY}px)`;
+  };
+  window.addEventListener("scroll", follow, { passive: true });
+  return {
+    root,
+    remove: () => {
+      window.removeEventListener("scroll", follow);
+      root.remove();
+    },
+  };
+}
+
+// ---------- 粒子 ----------
+
+type Particle = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** 出生时的页面滚动位置：页面滚动时粒子跟着内容走。 */
+  scroll: number;
+  age: number;
+  life: number;
+  drag: number;
+  gravity: number;
+  rot: number;
+  spin: number;
+  fadeAt: number;
+} & (
+  | { kind: "dot"; size: number; color: string }
+  | { kind: "emoji"; glyph: string; size: number; grow: boolean }
+  | { kind: "confetti"; w: number; h: number; flip: number; color: string }
+  | { kind: "ring"; r0: number; r1: number; width: number; color: string }
+);
+
+type ParticleInit = Partial<Omit<Particle, "kind">> & Pick<Particle, "x" | "y" | "life"> & Record<string, unknown>;
+
+let particles: Particle[] = [];
+let running = false;
+let last = 0;
+const sprites = new Map<string, HTMLCanvasElement>();
+
+function sprite(glyph: string): HTMLCanvasElement {
+  const size = 40;
+  const key = `${glyph}|${dpr}`;
+  const cached = sprites.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement("canvas");
+  const side = Math.ceil(size * 1.3 * dpr);
+  canvas.width = side;
+  canvas.height = side;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.font = `${size * dpr}px ${token("font-family")}`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(glyph, side / 2, side / 2 + size * 0.06 * dpr);
+  }
+  sprites.set(key, canvas);
+  return canvas;
+}
+
+function spawn(init: ParticleInit & { kind: Particle["kind"] }, delay = 0): void {
+  backLayer();
+  particles.push({
+    vx: 0,
+    vy: 0,
+    drag: 1,
+    gravity: 0,
+    rot: 0,
+    spin: 0,
+    fadeAt: 0.6,
+    ...init,
+    age: -delay,
+    scroll: window.scrollY,
+  } as Particle);
+  if (!running) {
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(tick);
+  }
+}
+
+function draw(context: CanvasRenderingContext2D, p: Particle, t: number, offset: number): void {
+  context.globalAlpha = Math.max(0, t > p.fadeAt ? 1 - (t - p.fadeAt) / (1 - p.fadeAt) : 1);
+  const x = p.x;
+  const y = p.y + offset;
+  switch (p.kind) {
+    case "dot": {
+      const r = p.size * (1 - t * 0.5);
+      context.globalCompositeOperation = "lighter";
+      context.fillStyle = p.color;
+      context.beginPath();
+      context.arc(x, y, r, 0, Math.PI * 2);
+      context.fill();
+      context.globalAlpha *= 0.35;
+      context.beginPath();
+      context.arc(x, y, r * 2.4, 0, Math.PI * 2);
+      context.fill();
+      context.globalCompositeOperation = "source-over";
+      break;
+    }
+    case "emoji": {
+      const s = p.size * (p.grow && t < 0.12 ? 0.4 + (t / 0.12) * 0.6 : 1);
+      context.save();
+      context.translate(x, y);
+      context.rotate(p.rot);
+      context.drawImage(sprite(p.glyph), -s * 0.65, -s * 0.65, s * 1.3, s * 1.3);
+      context.restore();
+      break;
+    }
+    case "confetti": {
+      context.save();
+      context.translate(x, y);
+      context.rotate(p.rot);
+      context.scale(1, Math.cos(p.age * p.flip));
+      context.fillStyle = p.color;
+      context.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      context.restore();
+      break;
+    }
+    case "ring": {
+      const e = easeOut(t);
+      context.strokeStyle = p.color;
+      context.lineWidth = Math.max(0.5, p.width * (1 - e));
+      context.beginPath();
+      context.arc(x, y, p.r0 + (p.r1 - p.r0) * e, 0, Math.PI * 2);
+      context.stroke();
+      break;
+    }
+  }
+  context.globalAlpha = 1;
+}
+
+/** 名字和头像算内容：在它们外扩一圈的范围里擦掉粒子，边缘由实到虚过渡，不切出硬边。 */
+const CLEAR_SELECTOR = ".message > .avatar, .comment > .avatar, .message__author";
+const CLEAR_PAD = 3;
+const CLEAR_FEATHER = 6;
+
+function clearContent(context: CanvasRenderingContext2D, height: number): void {
+  context.globalCompositeOperation = "destination-out";
+  for (const element of document.querySelectorAll(CLEAR_SELECTOR)) {
+    const box = element.getBoundingClientRect();
+    if (box.bottom < -CLEAR_FEATHER || box.top > height + CLEAR_FEATHER || box.width === 0) continue;
+    const round = element.classList.contains("avatar") ? box.height / 2 : 4;
+    // 外面几圈半透明地擦，越往里擦得越干净，最里面一圈（外扩 3px）完全擦掉。
+    for (let step = CLEAR_FEATHER; step >= 0; step -= 2) {
+      const pad = CLEAR_PAD + step;
+      context.globalAlpha = step === 0 ? 1 : 0.32;
+      context.beginPath();
+      context.roundRect(box.left - pad, box.top - pad, box.width + pad * 2, box.height + pad * 2, round + pad);
+      context.fill();
+    }
+  }
+  context.globalAlpha = 1;
+  context.globalCompositeOperation = "source-over";
+}
+
+function tick(now: number): void {
+  const canvas = backLayer();
+  const context = canvas.getContext("2d");
+  if (!context) {
+    particles = [];
+    running = false;
+    return;
+  }
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const width = canvas.width / dpr;
+  const height = canvas.height / dpr;
+  context.clearRect(0, 0, width, height);
+  const scroll = window.scrollY;
+  for (let index = particles.length - 1; index >= 0; index -= 1) {
+    const p = particles[index] as Particle;
+    p.age += dt;
+    if (p.age < 0) continue;
+    if (p.age > p.life) {
+      particles.splice(index, 1);
+      continue;
+    }
+    const decay = p.drag ** (dt * 60);
+    p.vx *= decay;
+    p.vy = p.vy * decay + p.gravity * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.rot += p.spin * dt;
+    draw(context, p, p.age / p.life, p.scroll - scroll);
+  }
+  clearContent(context, height);
+  if (particles.length) requestAnimationFrame(tick);
+  else {
+    running = false;
+    context.clearRect(0, 0, width, height);
+  }
+}
+
+// ---------- 几何 ----------
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  r: number;
+  b: number;
+}
+
+function box(element: Element): Box {
+  const rect = element.getBoundingClientRect();
+  return {
+    x: rect.left,
+    y: rect.top,
+    w: rect.width,
+    h: rect.height,
+    cx: rect.left + rect.width / 2,
+    cy: rect.top + rect.height / 2,
+    r: rect.right,
+    b: rect.bottom,
+  };
+}
+
+/** 圆角矩形周长上的一点（s 从 0 到 1）。 */
+function edgePoint(b: Box, radius: number, s: number): [number, number] {
+  const r = Math.min(radius, b.w / 2, b.h / 2);
+  const sw = b.w - 2 * r;
+  const sh = b.h - 2 * r;
+  const arc = (Math.PI * r) / 2;
+  const total = 2 * sw + 2 * sh + 4 * arc;
+  let d = s * total;
+  const segments: [number, (u: number) => [number, number]][] = [
+    [sw, (u) => [b.x + r + u, b.y]],
+    [arc, (u) => [b.r - r + r * Math.sin(u / r), b.y + r - r * Math.cos(u / r)]],
+    [sh, (u) => [b.r, b.y + r + u]],
+    [arc, (u) => [b.r - r + r * Math.cos(u / r), b.b - r + r * Math.sin(u / r)]],
+    [sw, (u) => [b.r - r - u, b.b]],
+    [arc, (u) => [b.x + r - r * Math.sin(u / r), b.b - r + r * Math.cos(u / r)]],
+    [sh, (u) => [b.x, b.b - r - u]],
+    [arc, (u) => [b.x + r - r * Math.cos(u / r), b.y + r - r * Math.sin(u / r)]],
+  ];
+  for (const [length, at] of segments) {
+    if (d <= length) return at(d);
+    d -= length;
+  }
+  return [b.x, b.y];
+}
+
+/** 从气泡外沿往外发射：粒子一出生就在气泡边上，不会压在内容上。 */
+function edgeShot(b: Box, speed: number) {
+  const [x, y] = edgePoint(b, 14, Math.random());
+  const angle = Math.atan2(y - b.cy, x - b.cx) + rnd(-0.35, 0.35);
+  return { x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed };
+}
+
+/** 一条内容在屏幕上的几个部分。 */
+export interface BurstHost {
+  /** 整条内容：文字消息那一行、评论那一行、照片卡。 */
+  host: HTMLElement;
+  /** 气泡（照片卡就是卡片本身）。 */
+  bubble: HTMLElement;
+  /** 回应条。 */
+  bar: HTMLElement;
+  /** 自己发的消息靠右，大表情落在左边的留白。 */
+  mine: boolean;
+}
+
+/** 找到回应条所在的那条内容。 */
+export function hostOf(bar: HTMLElement): BurstHost | null {
+  const host = bar.closest<HTMLElement>(".message, .comment, .card");
+  if (!host) return null;
+  const bubble = host.classList.contains("card") ? host : host.querySelector<HTMLElement>(".message__body");
+  if (!bubble) return null;
+  return { host, bubble, bar, mine: host.hasAttribute("data-mine") };
+}
+
+interface Landing {
+  x: number;
+  y: number;
+  /** 大表情最多放大到几倍：不进照片、文字、名字和头像，不越过这条内容的上下边（不掠过上一条的回应条）。 */
+  maxScale: number;
+}
+
+function chipsOf(bar: HTMLElement): HTMLElement[] {
+  return [...bar.querySelectorAll<HTMLElement>(".chip")];
+}
+
+/**
+ * 大表情的落点（设计说明第 2 节第 1 条）：
+ * - 气泡旁边留白够宽（文字消息、评论）：落在留白里，别人的在右边，自己的在左边，最多越过气泡外沿 8px；
+ * - 不够宽（照片卡占满一行）：落在回应条那一行最后一个表情后面的空处。
+ * 上下都不越过这条内容（再加消息间距的一半），所以不会从上一条消息的回应条上方掠过。
+ */
+function landing(parts: BurstHost, target: HTMLElement | null): Landing {
+  const width = document.documentElement.clientWidth;
+  const bubble = box(parts.bubble);
+  const host = box(parts.host);
+  const chips = chipsOf(parts.bar).map(box);
+  const top = host.y - 8;
+  const bottom = host.b + 8;
+  const chipsRight = Math.max(bubble.r, ...chips.map((chip) => chip.r));
+  const chipsLeft = Math.min(bubble.x, ...chips.map((chip) => chip.x));
+  const room = parts.mine ? chipsLeft - 4 : width - 4 - chipsRight;
+  if (room >= 40) {
+    const reach = Math.min(40, room / 2);
+    const x = parts.mine ? chipsLeft - reach : chipsRight + reach;
+    const y = Math.max(top + BIG_HALF, Math.min(bottom - BIG_HALF, (bubble.y + bubble.b) / 2));
+    const side = Math.min(reach + 8, room - reach);
+    const vertical = Math.min(y - top, bottom - y);
+    return { x, y, maxScale: Math.max(0.8, Math.min(MAX_BIG_SCALE, side / BIG_HALF, vertical / BIG_HALF)) };
+  }
+  // 回应条那一行：最后一个表情后面，评论数前面。
+  const lastChip = chips.at(-1) ?? box(parts.bar);
+  const comments = parts.host.querySelector(".card__comments");
+  const limit = comments ? box(comments).x - 8 : bubble.r - 12;
+  const free = limit - lastChip.r - 8;
+  const vertical = lastChip.h / 2 + 12;
+  if (free >= 40) {
+    const scale = Math.max(0.8, Math.min(MAX_BIG_SCALE, free / (BIG_HALF * 2), vertical / BIG_HALF));
+    return { x: lastChip.r + 8 + BIG_HALF * scale, y: lastChip.cy, maxScale: scale };
+  }
+  // 这一行也放不下：就落在按下的那个表情上（盖住的是按钮，不是内容）。
+  const own = target ? box(target) : lastChip;
+  return { x: own.cx, y: own.cy, maxScale: Math.min(1, vertical / BIG_HALF) };
+}
+
+// ---------- 普通回应 ----------
+
+function glyphOf(chip: HTMLElement): HTMLElement | null {
+  return chip.querySelector<HTMLElement>(".chip__emoji");
+}
+
+function rollCount(chip: HTMLElement, up: boolean): void {
+  const count = chip.querySelector<HTMLElement>(".chip__count");
+  count?.animate(
+    [
+      { transform: `translateY(${up ? 60 : -60}%)`, opacity: 0 },
+      { transform: "none", opacity: 1 },
+    ],
+    { duration: 220, easing: "ease-out" },
+  );
+}
+
+/** 点上一个表情（首个回应或跟上）：按钮弹跳，表情放大旋转，散出光点和几个小表情。返回动画播完的时刻。 */
+export function tapFx(chip: HTMLElement, emoji: string, isNew: boolean): Promise<void> {
+  if (!fxSupported()) return Promise.resolve();
+  if (reducedMotion()) {
+    chip.animate([{ filter: "brightness(1.8)" }, { filter: "brightness(1)" }], { duration: 300 });
+    return sleep(300);
+  }
+  if (isNew) {
+    chip.animate(
+      [
+        { transform: "scale(0)" },
+        { transform: "scale(1.35)", offset: 0.6 },
+        { transform: "scale(0.92)", offset: 0.8 },
+        { transform: "scale(1)" },
+      ],
+      { duration: 420, easing: "ease-out" },
+    );
+  } else {
+    rollCount(chip, true);
+    chip.animate(
+      [
+        { transform: "scale(1)" },
+        { transform: "scale(1.32) rotate(-6deg)", offset: 0.3 },
+        { transform: "scale(0.92) rotate(4deg)", offset: 0.6 },
+        { transform: "scale(1.05)", offset: 0.8 },
+        { transform: "scale(1)" },
+      ],
+      { duration: 520, easing: "ease-out" },
+    );
+  }
+  glyphOf(chip)?.animate(
+    [
+      { transform: "scale(1) rotate(0)" },
+      { transform: "scale(1.6) rotate(-18deg)", offset: 0.3 },
+      { transform: "scale(0.9) rotate(10deg)", offset: 0.6 },
+      { transform: "scale(1) rotate(0)" },
+    ],
+    { duration: 560, easing: "ease-out" },
+  );
+  const c = box(chip);
+  const colors = colorsOf(emoji);
+  const k = lowEnd();
+  for (let index = 0; index < Math.round(12 * k); index += 1) {
+    const angle = (index / 12) * Math.PI * 2 + rnd(-0.2, 0.2);
+    const speed = rnd(130, 210);
+    spawn({
+      kind: "dot",
+      x: c.cx,
+      y: c.cy,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      drag: 0.9,
+      size: rnd(2, 3.6),
+      color: colors[index % 3] as string,
+      life: 0.55,
+    });
+  }
+  for (let index = 0; index < 3; index += 1) {
+    spawn(
+      {
+        kind: "emoji",
+        glyph: emoji,
+        size: rnd(15, 20),
+        grow: false,
+        x: c.cx + rnd(-8, 8),
+        y: c.cy,
+        vx: rnd(-70, 70),
+        vy: rnd(-230, -170),
+        gravity: 260,
+        spin: rnd(-4, 4),
+        life: 0.8,
+        fadeAt: 0.5,
+      },
+      index * 0.06,
+    );
+  }
+  return sleep(TAP_FX_MS);
+}
+
+/** 撤回：按钮缩一下再回来，计数往下滚，散开几个灰点。 */
+export function withdrawFx(chip: HTMLElement): Promise<void> {
+  if (!fxSupported() || reducedMotion()) return Promise.resolve();
+  rollCount(chip, false);
+  chip.animate([{ transform: "scale(1)" }, { transform: "scale(0.84)", offset: 0.4 }, { transform: "scale(1)" }], {
+    duration: 220,
+    easing: "ease-out",
+  });
+  const c = box(chip);
+  const grey = token("color-text-tertiary");
+  for (let index = 0; index < 5; index += 1) {
+    const angle = rnd(0, Math.PI * 2);
+    spawn({
+      kind: "dot",
+      x: c.cx,
+      y: c.cy,
+      vx: Math.cos(angle) * 60,
+      vy: Math.sin(angle) * 60,
+      drag: 0.9,
+      size: 1.6,
+      color: grey,
+      life: 0.35,
+    });
+  }
+  return sleep(WITHDRAW_FX_MS);
+}
+
+/** 撤回到 0 人时按钮马上从回应条里拿掉：先在原处放一个替身缩小消失（0.2 秒）。 */
+export function vanishFx(chip: HTMLElement): void {
+  if (!fxSupported() || reducedMotion()) return;
+  const c = box(chip);
+  const { root, remove } = scene();
+  const ghost = chip.cloneNode(true) as HTMLElement;
+  ghost.classList.add("fx-ghost");
+  ghost.removeAttribute("id");
+  root.append(ghost);
+  ghost.style.transform = `translate(${c.x}px, ${c.y}px)`;
+  ghost
+    .animate(
+      [
+        { transform: `translate(${c.x}px, ${c.y}px) scale(1)`, opacity: 1 },
+        { transform: `translate(${c.x}px, ${c.y}px) scale(0.6)`, opacity: 0 },
+      ],
+      { duration: 200, easing: "ease-in", fill: "forwards" },
+    )
+    .finished.then(remove, remove);
+}
+
+/** 没点上、没撤回、超级回应没发出去：恢复原样后按钮轻轻抖一下。 */
+export function failFx(chip: HTMLElement): void {
+  if (!fxSupported() || reducedMotion()) return;
+  chip.animate(
+    [
+      { transform: "translateX(0)" },
+      { transform: "translateX(-4px)" },
+      { transform: "translateX(4px)" },
+      { transform: "translateX(0)" },
+    ],
+    { duration: 240 },
+  );
+}
+
+// ---------- 蓄力 ----------
+
+export interface Charge {
+  full: () => void;
+  stop: (sent: boolean) => void;
+}
+
+function shakeNo(element: HTMLElement): void {
+  element.animate(
+    [
+      { transform: "translateX(0)" },
+      { transform: "translateX(-6px)" },
+      { transform: "translateX(6px)" },
+      { transform: "translateX(-5px)" },
+      { transform: "translateX(5px)" },
+      { transform: "translateX(0)" },
+    ],
+    { duration: 380 },
+  );
+}
+
+/** 次数气泡：蓄力时出现在回应条旁（别人的消息在回应条右边，自己的在左边）。 */
+function pill(parts: BurstHost | null, anchor: HTMLElement, content: (element: HTMLElement) => void, out: boolean) {
+  const { root, remove } = scene();
+  const element = document.createElement("div");
+  element.className = "fx-pill";
+  if (out) element.dataset.tone = "out";
+  content(element);
+  root.append(element);
+  const chips = parts ? chipsOf(parts.bar) : [anchor];
+  const first = box(chips[0] ?? anchor);
+  const lastChip = box(chips.at(-1) ?? anchor);
+  const width = element.offsetWidth;
+  const height = element.offsetHeight;
+  const viewport = document.documentElement.clientWidth;
+  const x = parts?.mine ? Math.max(6, first.x - width - 10) : Math.min(viewport - width - 6, lastChip.r + 10);
+  const y = box(anchor).cy - height / 2;
+  const at = `translate(${x}px, ${y}px)`;
+  element.style.transform = at;
+  element.animate(
+    reducedMotion()
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [
+          { opacity: 0, transform: `${at} translateY(6px) scale(0.8)` },
+          { opacity: 1, transform: at },
+        ],
+    { duration: 160, fill: "both" },
+  );
+  const fade = (after: number) =>
+    window.setTimeout(() => {
+      element
+        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" })
+        .finished.then(remove, remove);
+    }, after);
+  return { element, fade };
+}
+
+function dots(element: HTMLElement, limit: number, remaining: number): void {
+  const row = document.createElement("span");
+  row.className = "fx-pill__dots";
+  for (let index = 0; index < limit; index += 1) {
+    const dot = document.createElement("i");
+    if (index >= remaining) dot.dataset.used = "true";
+    row.append(dot);
+  }
+  element.replaceChildren("✦ 超级回应", row);
+}
+
+/** 次数用完时长按：按钮摇头，回应条旁出现“今天的超级回应用完了”，停 1.6 秒，不进入蓄力。 */
+export function outOfQuotaFx(element: HTMLElement, parts: BurstHost | null, panelRow: HTMLElement | null): void {
+  haptic([10, 40, 10]);
+  if (!fxSupported()) return;
+  if (!reducedMotion()) shakeNo(element);
+  if (panelRow) {
+    if (!reducedMotion()) shakeNo(panelRow);
+    return;
+  }
+  const shown = pill(
+    parts,
+    element,
+    (pillElement) => {
+      pillElement.textContent = "今天的超级回应用完了";
+    },
+    true,
+  );
+  shown.fade(OUT_PILL_MS);
+}
+
+/**
+ * 蓄力：按钮放大到 1.55 倍、越抖越厉害，外圈进度环，回应条旁弹出次数气泡（在面板里则是面板的次数行亮一下）。
+ * 蓄满后按钮发光脉冲，次数气泡里将要用掉的那一格闪烁，安卓振动 18ms。
+ */
+export function chargeFx(
+  element: HTMLElement,
+  emoji: string,
+  parts: BurstHost | null,
+  quota: { limit: number; remaining: number } | null,
+  panelRow: HTMLElement | null,
+): Charge {
+  if (!fxSupported()) return { full: () => haptic(18), stop: () => undefined };
+  const reduced = reducedMotion();
+  const [color] = colorsOf(emoji);
+  const { root, remove } = scene();
+  const rect = box(element);
+  const ns = "http://www.w3.org/2000/svg";
+  const ring = document.createElementNS(ns, "svg");
+  ring.setAttribute("class", "fx-ring");
+  const pad = 4;
+  ring.setAttribute("width", String(rect.w + pad * 2));
+  ring.setAttribute("height", String(rect.h + pad * 2));
+  const outline = document.createElementNS(ns, "rect");
+  const radius = Math.min(rect.h / 2 + pad, 17);
+  outline.setAttribute("x", "1.5");
+  outline.setAttribute("y", "1.5");
+  outline.setAttribute("width", String(rect.w + pad * 2 - 3));
+  outline.setAttribute("height", String(rect.h + pad * 2 - 3));
+  outline.setAttribute("rx", String(radius));
+  outline.setAttribute("pathLength", "100");
+  outline.setAttribute("stroke", color);
+  outline.setAttribute("stroke-dasharray", "0 100");
+  ring.append(outline);
+  root.append(ring);
+
+  let counter: ReturnType<typeof pill> | null = null;
+  if (panelRow) {
+    if (!reduced)
+      panelRow.animate([{ transform: "scale(1)" }, { transform: "scale(1.04)" }, { transform: "scale(1)" }], {
+        duration: 260,
+      });
+  } else if (quota) {
+    counter = pill(parts, element, (pillElement) => dots(pillElement, quota.limit, quota.remaining), false);
+  } else {
+    counter = pill(parts, element, (pillElement) => pillElement.replaceChildren("✦ 超级回应"), false);
+  }
+
+  const startedAt = performance.now();
+  let stopped = false;
+  let isFull = false;
+  const frame = (now: number) => {
+    if (stopped) return;
+    const p = Math.min(1, (now - startedAt) / 650);
+    outline.setAttribute("stroke-dasharray", `${p * 100} 100`);
+    let transform = "";
+    if (!reduced) {
+      const amp = 3.2 * p * p;
+      // 表情按钮放大到 1.55 倍；面板里整行的暗号按钮宽，只放大到多出约 40px。
+      const scale = 1 + Math.min(0.55, 40 / rect.w) * easeOut(p);
+      transform = `translate(${rnd(-amp, amp)}px, ${rnd(-amp, amp)}px) scale(${scale})`;
+      element.style.transform = transform;
+      element.style.boxShadow = isFull ? "" : `0 0 ${18 * p}px ${4 * p}px ${color}`;
+      const glyph = glyphOf(element);
+      if (glyph) glyph.style.transform = `rotate(${rnd(-10, 10) * p}deg)`;
+    }
+    ring.style.transform = `translate(${rect.x - pad}px, ${rect.y - pad}px) ${transform}`;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  return {
+    full: () => {
+      isFull = true;
+      haptic(18);
+      if (!reduced) element.classList.add("fx-full");
+      const next = counter?.element.querySelectorAll("i:not([data-used])");
+      const dot = next?.[next.length - 1];
+      if (dot && !reduced) dot.setAttribute("data-next", "true");
+      if (panelRow && !reduced) panelRow.querySelector("[data-next-dot]")?.setAttribute("data-next", "true");
+    },
+    stop: (sent) => {
+      stopped = true;
+      const from = element.style.transform;
+      element.classList.remove("fx-full");
+      element.style.transform = "";
+      element.style.boxShadow = "";
+      const glyph = glyphOf(element);
+      if (glyph) glyph.style.transform = "";
+      panelRow?.querySelector("[data-next]")?.removeAttribute("data-next");
+      remove();
+      if (!sent && !reduced && from) {
+        element.animate([{ transform: from }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+      }
+      if (!counter) return;
+      if (sent && quota) {
+        // 发出后那一格变暗，0.65 秒后气泡淡出。
+        dots(counter.element, quota.limit, Math.max(0, quota.remaining - 1));
+        const used = counter.element.querySelectorAll("i[data-used]")[0];
+        if (!reduced) used?.animate([{ transform: "scale(2.2)" }, { transform: "scale(1)" }], { duration: 300 });
+        counter.fade(650);
+      } else {
+        counter.fade(0);
+      }
+    },
+  };
+}
+
+// ---------- 超级回应：A 炸场 ----------
+
+export interface BurstOptions {
+  /** 自己刚发的：大表情从按下的表情飞出；别人发的、重播的：直接在落点出现。 */
+  from?: DOMRect | null | undefined;
+  /** 别人发的：大表情下方写发送人（多人时“阿琪 等 3 人”）。 */
+  who?: string | null | undefined;
+  /** 本群暗号：大表情下方的盖章字（含义加“！”）。 */
+  stamp?: string | null | undefined;
+  /** 粒子数比例：自己发的 1，别人看到 0.7。 */
+  strength?: number;
+  /** 播完以后回应条上这个表情的按钮（弹一下）。 */
+  chip?: () => HTMLElement | null;
+}
+
+function glowBubble(bubble: HTMLElement, color: string, duration: number, soft: boolean): Promise<void> {
+  const ring = soft ? `0 0 0 2px ${color}, 0 0 14px 2px ${color}` : `0 0 0 2px ${color}, 0 0 26px 6px ${color}`;
+  const none = "0 0 0 0 transparent, 0 0 0 0 transparent";
+  return bubble
+    .animate([{ boxShadow: none }, { boxShadow: ring, offset: soft ? 0.45 : 0.25 }, { boxShadow: none }], {
+      duration,
+      easing: soft ? "ease-in-out" : "ease-out",
+    })
+    .finished.then(
+      () => undefined,
+      () => undefined,
+    );
+}
+
+function shakeBubble(bubble: HTMLElement, amp: number): void {
+  bubble.animate(
+    [
+      { transform: "none" },
+      { transform: `translate(${amp}px, -1px)` },
+      { transform: `translate(-${amp}px, 1px)` },
+      { transform: `translate(${amp - 1}px, 0)` },
+      { transform: "none" },
+    ],
+    { duration: 260 },
+  );
+}
+
+function landChip(chip: HTMLElement | null | undefined): void {
+  chip?.animate(
+    [{ transform: "scale(1)" }, { transform: "scale(1.3)" }, { transform: "scale(0.95)" }, { transform: "scale(1)" }],
+    {
+      duration: 320,
+      easing: "ease-out",
+    },
+  );
+}
+
+const at = (x: number, y: number, scale = 1, rotate = 0, sx = 1, sy = 1) =>
+  `translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale * sx}, ${scale * sy})`;
+
+/**
+ * A「炸场」（约 1.6 秒）：0–0.16 秒大表情沿回应条横移到留白处再升到落点；0.16–0.58 秒挤压、抖动、胀大蓄势；
+ * 约 0.58 秒两道冲击波，24 个表情和 64 片彩纸从气泡四边炸开，气泡抖一下、外圈发光 1 秒；1.1–1.6 秒大表情回到按钮。
+ */
+function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise<void> {
+  const land = landing(parts, options.chip?.() ?? null);
+  const colors = colorsOf(emoji);
+  const k = (options.strength ?? 1) * lowEnd();
+  const bubble = box(parts.bubble);
+  const { root, remove } = scene();
+
+  const big = document.createElement("div");
+  big.className = "fx-big";
+  big.textContent = emoji;
+  root.append(big);
+  const viewport = document.documentElement.clientWidth;
+  // 别人发的：大表情下方写发送人。名字条不跟着大表情缩放，放在落点下方。
+  let who: HTMLDivElement | null = null;
+  if (options.who) {
+    who = document.createElement("div");
+    who.className = "fx-who";
+    who.textContent = options.who;
+    root.append(who);
+    const width = who.offsetWidth;
+    const x = Math.max(6, Math.min(viewport - width - 6, land.x - width / 2));
+    who.style.transform = `translate(${x}px, ${land.y + BIG_HALF * Math.min(land.maxScale, 1.25) + 2}px)`;
+    who.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], {
+      duration: BURST_MS,
+      fill: "forwards",
+    });
+  }
+  let stamp: HTMLDivElement | null = null;
+  if (options.stamp) {
+    stamp = document.createElement("div");
+    stamp.className = "fx-stamp";
+    stamp.textContent = `${options.stamp}！`;
+    root.append(stamp);
+    const width = stamp.offsetWidth;
+    const x = Math.max(6, Math.min(viewport - width - 6, land.x - width / 2));
+    const below = land.y + BIG_HALF * Math.min(land.maxScale, 1.25) + (who ? who.offsetHeight + 6 : 4);
+    stamp.style.transform = `translate(${x}px, ${below}px)`;
+  }
+
+  const chipNow = options.chip?.();
+  const back = chipNow ? box(chipNow) : { cx: land.x, cy: land.y };
+  const from = options.from;
+  const fly = Boolean(from);
+  const startX = from ? from.left + from.width / 2 : land.x;
+  const startY = from ? from.top + from.height / 2 : land.y;
+  // 任何时刻大表情都不超过落点允许的大小。
+  const fit = (x: number, y: number, scale = 1, rotate = 0, sx = 1, sy = 1) => {
+    const shrink = Math.min(1, land.maxScale / Math.max(scale * sx, scale * sy, 0.001));
+    return at(x, y, scale * shrink, rotate, sx, sy);
+  };
+  big.animate(
+    [
+      { transform: fit(startX, startY, 0.4), opacity: fly ? 1 : 0, offset: 0 },
+      { transform: fit(land.x, startY, 1.1, -15), opacity: 1, offset: 0.1 },
+      { transform: fit(land.x, land.y, 1.25, 0, 1.15, 0.85), offset: 0.18 },
+      { transform: fit(land.x, land.y, 1.45, -6), offset: 0.24 },
+      { transform: fit(land.x + 2, land.y, 1.55, 6), offset: 0.28 },
+      { transform: fit(land.x - 2, land.y, 1.6, -6, 1.25, 0.8), offset: 0.32 },
+      { transform: fit(land.x, land.y, 2.0, 0), offset: 0.36 },
+      { transform: fit(land.x, land.y, 1.15, 0), offset: 0.46 },
+      { transform: fit(land.x, land.y, 1.25, -4), offset: 0.7 },
+      { transform: fit(land.x, back.cy, 0.8, 0), offset: 0.84 },
+      { transform: fit(back.cx, back.cy, 0.35, 0), opacity: 0.9, offset: 0.94 },
+      { transform: fit(back.cx, back.cy, 0.2, 0), opacity: 0, offset: 1 },
+    ],
+    { duration: BURST_MS, easing: "ease-in-out", fill: "forwards" },
+  );
+  stamp?.animate(
+    [
+      { opacity: 0, scale: "0.3", rotate: "-14deg" },
+      { opacity: 0, offset: 0.34 },
+      { opacity: 1, scale: "1.25", rotate: "-6deg", offset: 0.42 },
+      { opacity: 1, scale: "1", rotate: "-6deg", offset: 0.5 },
+      { opacity: 1, scale: "1", rotate: "-6deg", offset: 0.82 },
+      { opacity: 0, scale: "1", rotate: "-6deg" },
+    ],
+    { duration: BURST_MS, fill: "forwards" },
+  );
+
+  window.setTimeout(
+    () => {
+      haptic(25);
+      const size = Math.max(bubble.w, bubble.h);
+      spawn({
+        kind: "ring",
+        x: land.x,
+        y: land.y,
+        r0: 10,
+        r1: 150,
+        width: 10,
+        color: colors[0],
+        life: 0.55,
+        fadeAt: 0.3,
+      });
+      spawn(
+        { kind: "ring", x: land.x, y: land.y, r0: 6, r1: 240, width: 6, color: colors[1], life: 0.75, fadeAt: 0.3 },
+        0.08,
+      );
+      spawn({
+        kind: "ring",
+        x: bubble.cx,
+        y: bubble.cy,
+        r0: size * 0.45,
+        r1: size * 0.95,
+        width: 8,
+        color: colors[2],
+        life: 0.6,
+        fadeAt: 0.2,
+      });
+      for (let index = 0; index < Math.round(24 * k); index += 1) {
+        const shot = edgeShot(bubble, rnd(300, 520));
+        spawn({
+          kind: "emoji",
+          glyph: emoji,
+          size: rnd(22, 40),
+          grow: true,
+          ...shot,
+          vy: shot.vy - 60,
+          drag: 0.955,
+          gravity: 420,
+          spin: rnd(-6, 6),
+          life: rnd(1, 1.25),
+          fadeAt: 0.55,
+        });
+      }
+      for (let index = 0; index < Math.round(64 * k); index += 1) {
+        const shot = edgeShot(bubble, rnd(260, 620));
+        spawn({
+          kind: "confetti",
+          ...shot,
+          vy: shot.vy - 80,
+          drag: 0.95,
+          gravity: 560,
+          w: rnd(5, 9),
+          h: rnd(3, 5),
+          flip: rnd(8, 16),
+          spin: rnd(-10, 10),
+          color: colors[index % 3] as string,
+          life: rnd(1.1, 1.4),
+          fadeAt: 0.6,
+        });
+      }
+      for (let index = 0; index < Math.round(20 * k); index += 1) {
+        const angle = rnd(0, Math.PI * 2);
+        const speed = rnd(150, 360);
+        spawn({
+          kind: "dot",
+          x: land.x,
+          y: land.y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          drag: 0.9,
+          size: rnd(2, 4),
+          color: colors[index % 3] as string,
+          life: 0.7,
+        });
+      }
+      void glowBubble(parts.bubble, colors[0], 1000, false);
+      shakeBubble(parts.bubble, 3);
+    },
+    BURST_MS * 0.58 * 0.62,
+  );
+
+  return sleep(BURST_MS).then(() => {
+    remove();
+    landChip(options.chip?.());
+  });
+}
+
+/** 减少动态效果：不飞、不炸、不抖，气泡外圈用表情主色淡淡亮一下（0.9 秒）。 */
+function reducedBurst(parts: BurstHost, emoji: string): Promise<void> {
+  return glowBubble(parts.bubble, colorsOf(emoji)[0], REDUCED_BURST_MS, true);
+}
+
+// ---------- 同一时间只播一个 ----------
+
+let playing = 0;
+const queue: (() => void)[] = [];
+
+/**
+ * 播一次超级回应。自己发的（含重播）立即播；别人发的排队，队列最多 3 个，超出的不播（之后可以在名单里重播）。
+ * 返回播完的时刻；浏览器不支持动画时立即结束。
+ */
+export function playBurst(parts: BurstHost, emoji: string, options: BurstOptions & { own: boolean }): Promise<void> {
+  if (!fxSupported()) return Promise.resolve();
+  if (!options.own && playing > 0) {
+    if (queue.length >= QUEUE_LIMIT) return Promise.resolve();
+    return new Promise((resolve) => {
+      queue.push(() => {
+        void playBurst(parts, emoji, options).then(resolve);
+      });
+    });
+  }
+  playing += 1;
+  const run = parts.bubble.isConnected
+    ? reducedMotion()
+      ? reducedBurst(parts, emoji)
+      : burstA(parts, emoji, options)
+    : Promise.resolve();
+  return run.finally(() => {
+    playing -= 1;
+    if (playing === 0) queue.shift()?.();
+  });
+}

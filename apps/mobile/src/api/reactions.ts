@@ -6,6 +6,8 @@ import {
   type ReactionStateResponse,
   type ReactionTarget,
   type SaveCodewordRequest,
+  type SuperReactionQuota,
+  type SuperReactionResponse,
 } from "@friends-eye/shared";
 import { type ApiResult, api } from "./client.js";
 
@@ -24,6 +26,17 @@ export const withdrawReaction = (
   emoji: string,
 ): Promise<ApiResult<ReactionStateResponse>> =>
   api(REACTION_API_PATHS.withdraw(groupId, target.type, target.id), { body: { emoji } });
+
+/** 发一个超级回应：同时算一次这个表情的普通回应，用掉今天的一次。返回最新的回应条和我今天剩下的次数。 */
+export const sendSuperReaction = (
+  groupId: string,
+  target: ReactionTarget,
+  emoji: string,
+): Promise<ApiResult<SuperReactionResponse>> =>
+  api(REACTION_API_PATHS.superReaction(groupId, target.type, target.id), { body: { emoji } });
+
+/** 我今天的超级回应次数。 */
+export const fetchSuperQuota = (): Promise<ApiResult<SuperReactionQuota>> => api(REACTION_API_PATHS.mySuperReactions);
 
 /** 作者关闭或重新打开这条内容的回应。 */
 export const setReactionsClosed = (
