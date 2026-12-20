@@ -2,20 +2,18 @@ import type { ComponentType } from "react";
 import type { RouteId } from "../app/routes.js";
 import { CameraPage, ComposePage } from "./camera.js";
 import {
-  ChatsPage,
   ContributePage,
   ContributeToPage,
   GroupCodeEditPage,
   GroupCodeNewPage,
   GroupCodesPage,
   GroupMembersPage,
-  GroupPage,
   GroupSettingsPage,
   MemberProfilePage,
-  PhotoPage,
   PhotoWithdrawPage,
   ReactionsPage,
 } from "./chats.js";
+import { ChatsPage, GroupPage, PhotoPage } from "./groupChat.js";
 import { GroupInvitePage, GroupInvitesPage, GroupNewPage } from "./groupInvite.js";
 import { InvitePage } from "./invite.js";
 import {

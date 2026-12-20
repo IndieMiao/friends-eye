@@ -1,0 +1,53 @@
+import type { FormEvent, ReactNode, Ref } from "react";
+import { Icon } from "./Icon.js";
+
+interface ComposerProps {
+  placeholder: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** 点“发送”或回车；内容为空时不会调用。 */
+  onSend: (text: string) => void;
+  maxLength?: number | undefined;
+  /** 输入框左边的按钮（发照片等）。 */
+  leading?: ReactNode;
+  /** 定向回复时输入框上方的引用条。 */
+  quote?: { text: string; onCancel: () => void } | null;
+  inputRef?: Ref<HTMLInputElement> | undefined;
+}
+
+/** 页面底部的输入条，放进 Page 的 footer。 */
+export function Composer({ placeholder, value, onChange, onSend, maxLength, leading, quote, inputRef }: ComposerProps) {
+  const text = value.trim();
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (text) onSend(text);
+  };
+  return (
+    <form className="composer" onSubmit={submit}>
+      {quote ? (
+        <div className="composer__quote">
+          <span className="composer__quote-text">{quote.text}</span>
+          <button type="button" className="icon-button" aria-label="取消回复" onClick={quote.onCancel}>
+            <Icon name="close" />
+          </button>
+        </div>
+      ) : null}
+      <div className="composer__bar">
+        {leading}
+        <input
+          ref={inputRef}
+          className="field__input composer__input"
+          value={value}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          maxLength={maxLength}
+          enterKeyHint="send"
+          onChange={(event) => onChange(event.currentTarget.value)}
+        />
+        <button type="submit" className="composer__send" disabled={!text}>
+          发送
+        </button>
+      </div>
+    </form>
+  );
+}

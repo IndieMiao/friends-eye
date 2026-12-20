@@ -1,26 +1,24 @@
-import type { ComponentType } from "react";
+import { fetchGroup } from "../api/account.js";
+import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import {
   findGroup,
   findMember,
-  GROUPS,
   type Group,
   ME_ID,
   MEMBERS,
   memberById,
-  PHOTOS,
   photoById,
   SECRET_CODES,
-  TEXT_MESSAGES,
 } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
-import { Avatar, Button, ButtonLink, Chip, Empty, Field } from "../ui/atoms.js";
+import { Avatar, Button, ButtonLink, Empty, Field } from "../ui/atoms.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
-import { Composer, MessageBubble, MissingPage, PhotoCard, ProfileHead, ProfileSections } from "./parts.js";
+import { MissingPage, ProfileHead, ProfileSections, UnavailablePage } from "./parts.js";
 
 const NO_GROUP = "没有这个群";
 const NO_MEMBER = "没有这个成员";
@@ -30,96 +28,18 @@ function useGroupParam(): Group | undefined {
   return findGroup(useParam("groupId"));
 }
 
-/** B1 群聊列表。 */
-export function ChatsPage() {
-  return (
-    <Page title="群聊" actions={<NavAction icon="plus" label="新建群" to={pathTo("groupNew")} />}>
-      {GROUPS.length ? (
-        <List label="群聊">
-          {GROUPS.map((group) => (
-            <Row
-              key={group.id}
-              to={pathTo("group", { groupId: group.id })}
-              leading={<Avatar name={group.name} />}
-              title={group.name}
-              detail={
-                <>
-                  {group.draft ? <span className="draft">[草稿]</span> : null}
-                  {group.preview}
-                </>
-              }
-              trailing={group.time}
-            />
-          ))}
-        </List>
-      ) : (
-        <Empty>没有群聊</Empty>
-      )}
-    </Page>
-  );
-}
-
-function GroupTimeline({ groupId }: { groupId: string }) {
-  const photos = PHOTOS.filter((photo) => photo.groupId === groupId);
-  const messages = TEXT_MESSAGES.filter((message) => message.groupId === groupId);
-  if (!photos.length && !messages.length) return <Empty>没有消息</Empty>;
-  return (
-    <>
-      {photos.map((photo) => (
-        <PhotoCard key={photo.id} photo={photo} />
-      ))}
-      {messages.map((message) => (
-        <MessageBubble key={message.id} message={message} />
-      ))}
-    </>
-  );
-}
-
-/**
- * 群聊页的展示模式。现在只有聊天时间线；以后加“照片墙”等模式时在这里登记一项，
- * 再在页面上加切换入口，时间线和路由不用改。
- */
-const GROUP_VIEWS = {
-  timeline: { label: "聊天", Component: GroupTimeline },
-} as const satisfies Record<string, { label: string; Component: ComponentType<{ groupId: string }> }>;
-
-type GroupViewId = keyof typeof GROUP_VIEWS;
-const DEFAULT_GROUP_VIEW: GroupViewId = "timeline";
-
-/** B2 群聊时间线；D 组回应、E3 长按暗号、C3 发送中和 S 组各状态都在这一页上。 */
-export function GroupPage() {
-  const group = useGroupParam();
-  if (!group) return <MissingPage title="群聊">{NO_GROUP}</MissingPage>;
-  const view = GROUP_VIEWS[DEFAULT_GROUP_VIEW];
-  return (
-    <Page
-      title={group.name}
-      subtitle={`${group.memberCount} 人`}
-      actions={<NavAction icon="more" label="群设置" to={pathTo("groupSettings", { groupId: group.id })} />}
-      footer={
-        <Composer
-          placeholder="发消息"
-          extra={<NavAction icon="plus" label="发照片" to={`${pathTo("compose")}?group=${group.id}`} />}
-        />
-      }
-    >
-      <div className="timeline" data-view={DEFAULT_GROUP_VIEW}>
-        <view.Component groupId={group.id} />
-      </div>
-    </Page>
-  );
-}
-
-/** I4 群设置：暗号、成员、邀请、投稿开关、举报、退群。 */
+/** I4 群设置：暗号、成员、邀请、投稿开关、举报、退群。群名和人数读后端，其余各项由对应功能卡接上。 */
 export function GroupSettingsPage() {
-  const group = useGroupParam();
-  if (!group) return <MissingPage title="群设置">{NO_GROUP}</MissingPage>;
-  const groupId = group.id;
+  const groupId = useParam("groupId") ?? "";
+  const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
+  if (group.state === "error")
+    return <UnavailablePage title="群设置" failure={group.failure} retry={reload} missing={NO_GROUP} />;
+  if (group.state === "loading") return <Page title="群设置">{null}</Page>;
   return (
-    <Page title={group.name} subtitle="群设置">
+    <Page title={group.data.name} subtitle="群设置">
       <List>
         <Row title="本群暗号" trailing={SECRET_CODES.length} to={pathTo("groupCodes", { groupId })} />
-        <Row title="成员" trailing={group.memberCount} to={pathTo("groupMembers", { groupId })} />
+        <Row title="成员" trailing={group.data.members.length} to={pathTo("groupMembers", { groupId })} />
         <Row title="邀请朋友" to={pathTo("groupInvite", { groupId })} />
       </List>
       <List>
@@ -245,61 +165,6 @@ export function MemberProfilePage() {
         写一句给 {member.name}
       </ButtonLink>
       <ProfileSections pronoun="TA" groupId={group.id} />
-    </Page>
-  );
-}
-
-const COMMENTS = [
-  { id: "k1", authorId: "m2", text: "她每次都说随便吃，收藏夹里有 47 家面馆。" },
-  { id: "k2", authorId: "m3", text: "还按营业时间分好了组。", replyTo: "m2" },
-];
-
-/** B3 以照片为根的讨论、B4 定向回复、D6 评论单独挂表情、F1 长按自己的话。 */
-export function PhotoPage() {
-  const group = useGroupParam();
-  const photo = photoById(useParam("photoId"));
-  if (!group) return <MissingPage title="照片">{NO_GROUP}</MissingPage>;
-  if (!photo) {
-    return (
-      <MissingPage title="照片" subtitle={group.name}>
-        没有这张照片
-      </MissingPage>
-    );
-  }
-  const groupId = group.id;
-  const mine = photo.authorId === ME_ID;
-  return (
-    <Page
-      title="照片"
-      subtitle={group.name}
-      actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "photo", targetId: photo.id })} />}
-      footer={<Composer placeholder="写评论" />}
-    >
-      <PhotoCard photo={photo} linked={false} />
-      <Section title={`${COMMENTS.length} 条评论`}>
-        <div className="comments">
-          {COMMENTS.map((comment) => (
-            <div key={comment.id} className="comment" data-reply={comment.replyTo ? true : undefined}>
-              <Avatar name={memberById(comment.authorId).name} size="s" />
-              <div className="message__stack">
-                <span className="message__author">
-                  {memberById(comment.authorId).name}
-                  {comment.replyTo ? ` 回复 ${memberById(comment.replyTo).name}` : ""}
-                </span>
-                <p className="message__body">{comment.text}</p>
-                <div className="reactions">
-                  <Chip>🙂＋</Chip>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Section>
-      <List>
-        <Row title="回应名单" to={pathTo("reactions", { groupId, messageId: photo.id })} />
-        <Row title="写进朋友主页" to={`${pathTo("contribute", { groupId })}?photo=${photo.id}`} />
-        {mine ? <Row title="撤回" tone="danger" to={pathTo("photoWithdraw", { groupId, photoId: photo.id })} /> : null}
-      </List>
     </Page>
   );
 }
