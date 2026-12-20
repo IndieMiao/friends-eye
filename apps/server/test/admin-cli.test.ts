@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRIVACY_API_PATHS } from "@friends-eye/shared";
+import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdmin } from "../src/cli/admin.js";
 import { buildTestApp, join as joinGroup, seedGroup, sendText, T0, type TestApp } from "./helpers.js";
@@ -102,5 +103,38 @@ describe("运营者命令：导出举报", () => {
     expect(run(["reports", "export", "--since", "2027-01-01T00:00:00Z"], { DATABASE_PATH: path }).out).toEqual([]);
     expect(run(["reports", "export", "--since", "昨天"], { DATABASE_PATH: path }).code).toBe(2);
     expect(run(["reports", "list"], { DATABASE_PATH: path }).code).toBe(2);
+  });
+});
+
+describe("运营者命令：备份数据库", () => {
+  it("后端开着也能备份出完整的一份，备份里有刚建的群；目标已存在时拒绝、不覆盖", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fey-cli-"));
+    dirs.push(dir);
+    const path = join(dir, "fey.db");
+    t = buildTestApp({}, path);
+    const { groupId } = await seedGroup(t, "深夜食堂", "阿哲");
+
+    const target = join(dir, "backup", "fey-1.db");
+    const result = run(["db", "backup", "--to", target], { DATABASE_PATH: path });
+    expect(result).toMatchObject({ code: 0, out: [`已备份到 ${target}`] });
+    await t.close();
+
+    t = buildTestApp({}, target);
+    const restored = t.database.db.get<{ name: string }>(sql`select name from groups where id = ${groupId}`);
+    expect(restored?.name).toBe("深夜食堂");
+
+    const again = run(["db", "backup", "--to", target], { DATABASE_PATH: path });
+    expect(again.code).toBe(1);
+    expect(again.err[0]).toContain("已存在");
+  });
+
+  it("没写 --to、库文件不存在或是内存库时不备份", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fey-cli-"));
+    dirs.push(dir);
+    expect(run(["db", "backup"], { DATABASE_PATH: join(dir, "fey.db") }).code).toBe(2);
+    const missing = run(["db", "backup", "--to", join(dir, "b.db")], { DATABASE_PATH: join(dir, "fey.db") });
+    expect(missing.code).toBe(1);
+    expect(missing.err[0]).toContain("不存在");
+    expect(run(["db", "backup", "--to", join(dir, "b.db")], { DATABASE_PATH: ":memory:" }).code).toBe(1);
   });
 });

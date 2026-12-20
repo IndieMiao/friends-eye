@@ -1,8 +1,13 @@
 // 运营者命令行。用法见 README“运营命令”一节：
 //   pnpm --filter @friends-eye/server admin group-code create [--uses 1] [--days 7]
 //   pnpm --filter @friends-eye/server admin reports export [--since 2026-12-01T00:00:00Z] > reports.jsonl
+//   pnpm --filter @friends-eye/server admin db backup --to /backup/friends-eye.db
+// 打包部署后同样的命令是 node dist/src/cli/admin-main.js …（见 docs/deploy.md）。
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ACCOUNT_DEFAULTS } from "@friends-eye/shared";
+import { sql } from "drizzle-orm";
 import { readConfig } from "../config.js";
 import { openDatabaseFile } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
@@ -10,7 +15,7 @@ import { createGroupCode } from "../domain/groups.js";
 import { exportReports } from "../domain/reports.js";
 
 const USAGE =
-  "用法：admin group-code create [--uses <次数>] [--days <天数>]\n      admin reports export [--since <ISO 时间>]";
+  "用法：admin group-code create [--uses <次数>] [--days <天数>]\n      admin reports export [--since <ISO 时间>]\n      admin db backup --to <备份文件>";
 
 export interface CliIo {
   out: (line: string) => void;
@@ -31,7 +36,12 @@ export function runAdmin(argv: string[], env: NodeJS.ProcessEnv, io: CliIo, now:
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { uses: { type: "string" }, days: { type: "string" }, since: { type: "string" } },
+      options: {
+        uses: { type: "string" },
+        days: { type: "string" },
+        since: { type: "string" },
+        to: { type: "string" },
+      },
     });
   } catch (error) {
     io.err(`${(error as Error).message}\n${USAGE}`);
@@ -39,6 +49,7 @@ export function runAdmin(argv: string[], env: NodeJS.ProcessEnv, io: CliIo, now:
   }
   const [resource, action] = parsed.positionals;
   if (resource === "reports" && action === "export") return exportReportsCommand(parsed.values.since, env, io);
+  if (resource === "db" && action === "backup") return backupCommand(parsed.values.to, env, io);
   if (resource !== "group-code" || action !== "create") {
     io.err(USAGE);
     return 2;
@@ -86,6 +97,37 @@ function exportReportsCommand(sinceRaw: unknown, env: NodeJS.ProcessEnv, io: Cli
     } finally {
       database.close();
     }
+    return 0;
+  } catch (error) {
+    io.err((error as Error).message);
+    return 1;
+  }
+}
+
+/**
+ * 备份数据库：VACUUM INTO 在一个读事务里写出完整的一份，后端运行中也能用，WAL 里还没并回主文件的也在里面。
+ * 目标文件已存在就拒绝，不覆盖旧备份。照片目录另外复制（见 docs/deploy.md）。
+ */
+function backupCommand(toRaw: unknown, env: NodeJS.ProcessEnv, io: CliIo): number {
+  if (typeof toRaw !== "string" || toRaw === "") {
+    io.err(`要用 --to 指定备份文件\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const config = readConfig(env);
+    if (config.databasePath === ":memory:") throw new Error("DATABASE_PATH 是内存库，没有可备份的文件");
+    if (!existsSync(config.databasePath)) throw new Error(`数据库文件 ${resolve(config.databasePath)} 不存在`);
+    const target = resolve(toRaw);
+    if (target === resolve(config.databasePath)) throw new Error("备份文件不能是数据库本身");
+    if (existsSync(target)) throw new Error(`备份文件 ${target} 已存在，换一个文件名`);
+    mkdirSync(dirname(target), { recursive: true });
+    const database = openDatabaseFile(config.databasePath);
+    try {
+      database.db.run(sql`VACUUM INTO ${target}`);
+    } finally {
+      database.close();
+    }
+    io.out(`已备份到 ${target}`);
     return 0;
   } catch (error) {
     io.err((error as Error).message);

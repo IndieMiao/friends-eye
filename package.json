@@ -1,5 +1,6 @@
 {
   "name": "friends-eye",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.7.0",
@@ -9,6 +10,7 @@
   "scripts": {
     "dev": "pnpm --filter @friends-eye/shared build && concurrently -k -n server,mobile -c blue,magenta \"pnpm --filter @friends-eye/server dev\" \"pnpm --filter @friends-eye/mobile dev\"",
     "build": "tsc -b && pnpm --filter \"./apps/*\" build",
+    "release": "node scripts/release.mjs",
     "test": "vitest run",
     "lint": "biome ci .",
     "format": "biome check --write .",

@@ -1,4 +1,10 @@
-import type { AuthorRef, OwnProfileEntry, PhotoFeedItem, ProfileEntry } from "@friends-eye/shared";
+import {
+  APP_VERSION,
+  type AuthorRef,
+  type OwnProfileEntry,
+  type PhotoFeedItem,
+  type ProfileEntry,
+} from "@friends-eye/shared";
 import { type ReactNode, useEffect, useState } from "react";
 import { fetchMe } from "../api/account.js";
 import { fetchMyGroups, fetchPhotoFeed } from "../api/chat.js";
@@ -671,6 +677,7 @@ export function SettingsPage() {
       </Section>
       <Section title="关于">
         <List>
+          <Row title="版本" trailing={APP_VERSION} />
           <Row
             title="服务器"
             trailing={
