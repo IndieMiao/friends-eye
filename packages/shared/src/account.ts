@@ -1,0 +1,199 @@
+/** 账号、群和邀请接口的路径、请求和返回体，前后端共用。 */
+
+export const API_PATHS = {
+  me: "/api/me",
+  /** 种子用户凭建群码建群。 */
+  createGroup: "/api/groups",
+  myGroups: "/api/groups",
+  group: (groupId: string) => `/api/groups/${groupId}`,
+  /** 当前用户入群时那张邀请的邀请人和印象；接受邀请之后才读得到。 */
+  groupWelcome: (groupId: string) => `/api/groups/${groupId}/welcome`,
+  groupInvites: (groupId: string) => `/api/groups/${groupId}/invites`,
+  revokeInvite: (groupId: string, inviteId: string) => `/api/groups/${groupId}/invites/${inviteId}/revoke`,
+  /** 打开邀请链接：令牌放在请求体里，不进网址和访问日志。 */
+  invitePreview: "/api/invites/preview",
+  inviteAccept: "/api/invites/accept",
+  recover: "/api/auth/recover",
+  regenerateRecoveryCode: "/api/auth/recovery-code",
+  createTransferCode: "/api/auth/transfer-codes",
+  redeemTransferCode: "/api/auth/transfer",
+  logout: "/api/auth/logout",
+  sessions: "/api/auth/sessions",
+  revokeSession: (sessionId: string) => `/api/auth/sessions/${sessionId}/revoke`,
+  revokeOtherSessions: "/api/auth/sessions/revoke-others",
+} as const;
+
+/** 邀请链接在手机端的路径，令牌在最后一段。 */
+export const INVITE_LINK_PREFIX = "/i/";
+
+/** 会话 Cookie 名。 */
+export const SESSION_COOKIE = "fey_session";
+
+export type ApiErrorCode =
+  | "invalid_input"
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "rate_limited"
+  | "group_code_invalid"
+  | "group_code_used_up"
+  | "group_code_expired"
+  | "invite_not_found"
+  | "invite_used_up"
+  | "invite_expired"
+  | "invite_revoked"
+  | "invite_locked"
+  | "wrong_code"
+  | "already_member"
+  | "recovery_code_invalid"
+  | "transfer_code_invalid";
+
+export interface ApiError {
+  error: ApiErrorCode;
+  message: string;
+  /** 只在 wrong_code 时返回：还能再输几次。 */
+  attemptsLeft?: number;
+}
+
+export interface MeResponse {
+  id: string;
+  nickname: string;
+}
+
+export interface GroupSummary {
+  id: string;
+  name: string;
+}
+
+export interface GroupMember {
+  id: string;
+  nickname: string;
+  joinedAt: string;
+}
+
+export interface GroupDetail extends GroupSummary {
+  createdAt: string;
+  members: GroupMember[];
+}
+
+export interface MyGroupsResponse {
+  groups: GroupSummary[];
+}
+
+/** 未登录时要带 nickname，会同时建账号；已登录时忽略 nickname。 */
+export interface CreateGroupRequest {
+  groupCode: string;
+  name: string;
+  nickname?: string;
+}
+
+/** 新建账号时才有 recoveryCode，只在这一次返回。 */
+export interface AccountCreatedFields {
+  user: MeResponse;
+  recoveryCode?: string;
+}
+
+export interface CreateGroupResponse extends AccountCreatedFields {
+  group: GroupSummary;
+}
+
+export interface CreateInviteRequest {
+  maxUses?: number;
+  ttlDays?: number;
+  impression?: string;
+}
+
+/** 令牌和内测码只在生成时返回这一次，服务器只存哈希。 */
+export interface CreateInviteResponse {
+  invite: InviteSummary;
+  token: string;
+  /** 形如 /i/<令牌>，手机端拼上自己的域名。 */
+  linkPath: string;
+  code: string;
+}
+
+export type InviteStatus = "active" | "used_up" | "expired" | "revoked" | "locked";
+
+/** 邀请人在“我发出的”里看到的邀请。 */
+export interface InviteSummary {
+  id: string;
+  groupId: string;
+  status: InviteStatus;
+  maxUses: number;
+  usedCount: number;
+  expiresAt: string;
+  createdAt: string;
+  revokedAt: string | null;
+  impression: string | null;
+}
+
+export interface InviteListResponse {
+  invites: InviteSummary[];
+}
+
+export interface InvitePreviewRequest {
+  token: string;
+}
+
+/** 打开邀请链接时只返回这两项，不返回群里任何内容，也不返回印象。 */
+export interface InvitePreviewResponse {
+  inviterNickname: string;
+  groupName: string;
+}
+
+export interface InviteAcceptRequest {
+  token: string;
+  code: string;
+  /** 未登录时必填。 */
+  nickname?: string;
+}
+
+export interface InviteAcceptResponse extends AccountCreatedFields {
+  group: GroupSummary;
+  inviterNickname: string;
+  impression: string | null;
+}
+
+export interface GroupWelcomeResponse {
+  inviterNickname: string | null;
+  impression: string | null;
+}
+
+export interface RecoverRequest {
+  recoveryCode: string;
+}
+
+/** 恢复后旧恢复码作废，返回新的恢复码（只显示这一次），其它设备的会话全部退出。 */
+export interface RecoverResponse {
+  user: MeResponse;
+  recoveryCode: string;
+}
+
+export interface RegenerateRecoveryCodeResponse {
+  recoveryCode: string;
+}
+
+export interface TransferCodeResponse {
+  code: string;
+  expiresAt: string;
+}
+
+export interface RedeemTransferRequest {
+  code: string;
+}
+
+export interface RedeemTransferResponse {
+  user: MeResponse;
+}
+
+export interface SessionInfo {
+  id: string;
+  current: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+}
+
+export interface SessionListResponse {
+  sessions: SessionInfo[];
+}

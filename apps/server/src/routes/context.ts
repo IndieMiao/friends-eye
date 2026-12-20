@@ -1,0 +1,15 @@
+import type { AccountSettings } from "../config.js";
+import type { Db } from "../db/index.js";
+import type { AttemptLimiter } from "../http/rate-limit.js";
+
+/** 业务路由共用的依赖。now 可注入，测试里用来拨时间。 */
+export interface RouteContext {
+  db: Db;
+  settings: AccountSettings;
+  now: () => Date;
+  limiter: AttemptLimiter;
+}
+
+/** 码一类的请求体字段：限制长度，防止超大输入。 */
+export const codeField = { type: "string", minLength: 1, maxLength: 64 } as const;
+export const textField = (maxLength: number) => ({ type: "string", maxLength: maxLength * 4 }) as const;
