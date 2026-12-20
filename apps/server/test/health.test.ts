@@ -125,4 +125,34 @@ describe("readConfig", () => {
     expect(() => readConfig({ FEY_INVITE_TTL_DAYS: "31" })).toThrow(/FEY_INVITE_TTL_DAYS/);
     expect(() => readConfig({ FEY_COOKIE_SECURE: "yes" })).toThrow(/FEY_COOKIE_SECURE/);
   });
+
+  it("通讯录邀请和拉人进群的默认值照设计说明，可用环境变量覆盖", () => {
+    expect(readConfig({}).account).toMatchObject({
+      contactInviteBatchLimit: 10,
+      contactInviteMaxUses: 1,
+      contactInviteTtlDays: 3,
+      pullInviteTtlDays: 7,
+      pullDeclineCooldownDays: 30,
+      pullInviters: "member",
+    });
+    const { account } = readConfig({
+      FEY_CONTACT_INVITE_BATCH_LIMIT: "5",
+      FEY_CONTACT_INVITE_MAX_USES: "2",
+      FEY_CONTACT_INVITE_TTL_DAYS: "4",
+      FEY_PULL_INVITE_TTL_DAYS: "3",
+      FEY_PULL_DECLINE_COOLDOWN_DAYS: "60",
+      FEY_PULL_INVITERS: "creator",
+    });
+    expect(account).toMatchObject({
+      contactInviteBatchLimit: 5,
+      contactInviteMaxUses: 2,
+      contactInviteTtlDays: 4,
+      pullInviteTtlDays: 3,
+      pullDeclineCooldownDays: 60,
+      pullInviters: "creator",
+    });
+    expect(() => readConfig({ FEY_CONTACT_INVITE_BATCH_LIMIT: "0" })).toThrow(/FEY_CONTACT_INVITE_BATCH_LIMIT/);
+    expect(() => readConfig({ FEY_PULL_INVITE_TTL_DAYS: "1.5" })).toThrow(/FEY_PULL_INVITE_TTL_DAYS/);
+    expect(() => readConfig({ FEY_PULL_INVITERS: "admin" })).toThrow(/FEY_PULL_INVITERS/);
+  });
 });

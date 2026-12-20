@@ -55,7 +55,8 @@ export type ApiErrorCode =
   | "codeword_limit"
   | "codeword_taken"
   | "entries_closed"
-  | "super_reaction_limit";
+  | "super_reaction_limit"
+  | "pull_invalid";
 
 export interface ApiError {
   error: ApiErrorCode;
@@ -133,6 +134,9 @@ export interface CreateInviteResponse {
 
 export type InviteStatus = "active" | "used_up" | "expired" | "revoked" | "locked";
 
+/** link 单独生成的一份邀请链接；contacts 从通讯录挑人时一次生成的（名字只存在邀请人手机上）。 */
+export type InviteSource = "link" | "contacts";
+
 /** 邀请人在“我发出的”里看到的邀请。 */
 export interface InviteSummary {
   id: string;
@@ -144,6 +148,7 @@ export interface InviteSummary {
   createdAt: string;
   revokedAt: string | null;
   impression: string | null;
+  source: InviteSource;
 }
 
 export interface InviteListResponse {
@@ -173,7 +178,12 @@ export interface InviteAcceptResponse extends AccountCreatedFields {
   impression: string | null;
 }
 
+/** created 建群的人；invite 凭邀请链接进的群；pull 被群成员拉进来的。 */
+export type JoinedVia = "created" | "invite" | "pull";
+
 export interface GroupWelcomeResponse {
+  via: JoinedVia;
+  /** 发邀请或拉我进群的人；建群的人为 null。 */
   inviterNickname: string | null;
   impression: string | null;
 }
