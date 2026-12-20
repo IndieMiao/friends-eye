@@ -54,6 +54,34 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `DATABASE_PATH`  | SQLite 文件路径（相对后端目录），`:memory:` 为内存库 | `data/friends-eye.db`   |
 | `FEY_API_TARGET` | 手机端开发和预览时 `/api` 转发到的后端地址           | `http://127.0.0.1:3000` |
 
+账号与邀请的默认值（集中在 `packages/shared/src/config.ts`），后端可用环境变量覆盖，都是正整数：
+
+| 环境变量                          | 作用                                                       | 默认值 |
+| --------------------------------- | ---------------------------------------------------------- | ------ |
+| `FEY_INVITE_MAX_USES`             | 邀请默认可用次数                                           | `1`    |
+| `FEY_INVITE_TTL_DAYS`             | 邀请默认有效天数                                           | `3`    |
+| `FEY_INVITE_MAX_USES_LIMIT`       | 邀请人最多能设的可用次数                                   | `20`   |
+| `FEY_INVITE_TTL_DAYS_LIMIT`       | 邀请人最多能设的有效天数                                   | `30`   |
+| `FEY_INVITE_CODE_MAX_ATTEMPTS`    | 同一张邀请连续输错内测码多少次后锁定                       | `5`    |
+| `FEY_SESSION_TTL_DAYS`            | 登录有效天数                                               | `180`  |
+| `FEY_TRANSFER_CODE_TTL_MINUTES`   | 设备转移码有效分钟数                                       | `10`   |
+| `FEY_CODE_ATTEMPTS_PER_WINDOW`    | 同一 IP 在一个时间窗内最多试几次码（内测码、建群码等合计） | `30`   |
+| `FEY_CODE_ATTEMPT_WINDOW_MINUTES` | 上面那个时间窗的分钟数                                     | `10`   |
+| `FEY_COOKIE_SECURE`               | 登录 Cookie 是否带 Secure；只在用局域网 IP 走 http 调试时设 `false` | `true` |
+
+后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
+
+## 运营命令
+
+生成建群码（发给种子用户，凭码建群；用过即失效，明文只显示这一次）：
+
+```sh
+pnpm --filter @friends-eye/server admin group-code create            # 默认可用 1 次、7 天内有效
+pnpm --filter @friends-eye/server admin group-code create --uses 3 --days 14
+```
+
+命令读写 `DATABASE_PATH` 指向的数据库，和后端用的是同一个。账号与邀请接口的清单见 `docs/plans/C-8.md`。
+
 在安卓模拟器里看：先 `adb reverse tcp:5173 tcp:5173`，再在模拟器浏览器打开 `http://localhost:5173`。
 
 ## 检查命令

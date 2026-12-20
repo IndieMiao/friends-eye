@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildTestApp, createInvite, join, seedGroup, sessionCookie, type TestApp } from "./helpers.js";
+
+let t: TestApp;
+beforeEach(() => {
+  t = buildTestApp();
+});
+afterEach(async () => {
+  await t.close();
+});
+
+describe("凭建群码建群", () => {
+  it("种子用户凭码建群成功，拿到会话和恢复码", async () => {
+    const response = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: t.groupCode(), name: " 深夜食堂 ", nickname: "阿哲" },
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    expect(body.group.name).toBe("深夜食堂");
+    expect(body.user.nickname).toBe("阿哲");
+    expect(body.recoveryCode).toMatch(/^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){3}$/);
+    const setCookie = String(response.headers["set-cookie"]);
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("SameSite=Lax");
+    expect(setCookie).toContain("Secure");
+
+    const me = await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie: sessionCookie(response) } });
+    expect(me.json()).toEqual({ id: body.user.id, nickname: "阿哲" });
+  });
+
+  it("建群码用过即失效", async () => {
+    const code = t.groupCode();
+    const first = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: code, name: "一群", nickname: "甲" },
+    });
+    expect(first.statusCode).toBe(201);
+    const second = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: code, name: "二群", nickname: "乙" },
+    });
+    expect(second.statusCode).toBe(410);
+    expect(second.json().error).toBe("group_code_used_up");
+  });
+
+  it("建群码输入时大小写和连字符不影响", async () => {
+    const code = t.groupCode().toLowerCase().replace(/-/g, " ");
+    const response = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: code, name: "一群", nickname: "甲" },
+    });
+    expect(response.statusCode).toBe(201);
+  });
+
+  it("建群码可设多次使用，用满后失效", async () => {
+    const code = t.groupCode({ maxUses: 2 });
+    const statuses: number[] = [];
+    for (const name of ["一群", "二群", "三群"]) {
+      const response = await t.app.inject({
+        method: "POST",
+        url: "/api/groups",
+        payload: { groupCode: code, name, nickname: "甲" },
+      });
+      statuses.push(response.statusCode);
+    }
+    expect(statuses).toEqual([201, 201, 410]);
+  });
+
+  it("错误或过期的建群码失败并说明原因", async () => {
+    const wrong = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: "AAAA-BBBB-CCCC", name: "一群", nickname: "甲" },
+    });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json().error).toBe("group_code_invalid");
+
+    const code = t.groupCode({ ttlDays: 1 });
+    t.clock.now = new Date(t.clock.now.getTime() + 24 * 60 * 60 * 1000);
+    const expired = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: code, name: "一群", nickname: "甲" },
+    });
+    expect(expired.statusCode).toBe(410);
+    expect(expired.json().error).toBe("group_code_expired");
+  });
+
+  it("未登录建群必须设昵称；群名不能为空", async () => {
+    const noNickname = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: t.groupCode(), name: "一群" },
+    });
+    expect(noNickname.statusCode).toBe(400);
+    const emptyName = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: t.groupCode(), name: "   ", nickname: "甲" },
+    });
+    expect(emptyName.statusCode).toBe(400);
+  });
+
+  it("已登录的人凭码再建一个群，不新建账号", async () => {
+    const { owner } = await seedGroup(t);
+    const response = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      headers: { cookie: owner.cookie },
+      payload: { groupCode: t.groupCode(), name: "二群" },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json().user.id).toBe(owner.userId);
+    expect(response.json().recoveryCode).toBeUndefined();
+    const groups = await t.app.inject({ method: "GET", url: "/api/groups", headers: { cookie: owner.cookie } });
+    expect(groups.json().groups.map((g: { name: string }) => g.name)).toEqual(["深夜食堂", "二群"]);
+  });
+});
+
+describe("成员只能读到自己所在群的数据", () => {
+  it("读别的群、别的群的邀请和欢迎语都返回无权限", async () => {
+    const a = await seedGroup(t, "一群", "甲");
+    const b = await seedGroup(t, "二群", "乙");
+    const bFriend = await join(t, b.groupId, b.owner.cookie, "丙");
+    const bInvite = await createInvite(t, b.groupId, b.owner.cookie);
+    const cookie = a.owner.cookie;
+
+    const attempts = [
+      { method: "GET" as const, url: `/api/groups/${b.groupId}` },
+      { method: "GET" as const, url: `/api/groups/${b.groupId}/welcome` },
+      { method: "GET" as const, url: `/api/groups/${b.groupId}/invites` },
+      { method: "POST" as const, url: `/api/groups/${b.groupId}/invites`, payload: {} },
+      { method: "POST" as const, url: `/api/groups/${b.groupId}/invites/${bInvite.id}/revoke` },
+    ];
+    for (const attempt of attempts) {
+      const response = await t.app.inject({ ...attempt, headers: { cookie } });
+      expect(response.statusCode, `${attempt.method} ${attempt.url}`).toBe(403);
+      expect(response.json()).toEqual({ error: "forbidden", message: "无权访问" });
+      expect(response.body).not.toContain("二群");
+      expect(response.body).not.toContain("丙");
+    }
+
+    // 自己群里的数据照常能读，且只看到本群成员。
+    const own = await t.app.inject({ method: "GET", url: `/api/groups/${a.groupId}`, headers: { cookie } });
+    expect(own.statusCode).toBe(200);
+    expect(own.json().members.map((m: { nickname: string }) => m.nickname)).toEqual(["甲"]);
+    const mine = await t.app.inject({ method: "GET", url: "/api/groups", headers: { cookie } });
+    expect(mine.json().groups).toEqual([{ id: a.groupId, name: "一群" }]);
+
+    // 别的群的成员也读不到一群。
+    const reverse = await t.app.inject({
+      method: "GET",
+      url: `/api/groups/${a.groupId}`,
+      headers: { cookie: bFriend.cookie },
+    });
+    expect(reverse.statusCode).toBe(403);
+  });
+
+  it("不存在的群和别人的群返回同样的无权限，不暴露群是否存在", async () => {
+    const a = await seedGroup(t);
+    const response = await t.app.inject({
+      method: "GET",
+      url: "/api/groups/00000000-0000-0000-0000-000000000000",
+      headers: { cookie: a.owner.cookie },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error).toBe("forbidden");
+  });
+
+  it("没登录读群数据返回 401", async () => {
+    const a = await seedGroup(t);
+    for (const url of ["/api/groups", `/api/groups/${a.groupId}`, `/api/groups/${a.groupId}/invites`, "/api/me"]) {
+      const response = await t.app.inject({ method: "GET", url });
+      expect(response.statusCode, url).toBe(401);
+    }
+  });
+
+  it("成员只能撤销自己发出的邀请，也只能看到自己发出的", async () => {
+    const a = await seedGroup(t);
+    const friend = await join(t, a.groupId, a.owner.cookie, "小满");
+    const ownerInvite = await createInvite(t, a.groupId, a.owner.cookie);
+    const revoke = await t.app.inject({
+      method: "POST",
+      url: `/api/groups/${a.groupId}/invites/${ownerInvite.id}/revoke`,
+      headers: { cookie: friend.cookie },
+    });
+    expect(revoke.statusCode).toBe(403);
+    const list = await t.app.inject({
+      method: "GET",
+      url: `/api/groups/${a.groupId}/invites`,
+      headers: { cookie: friend.cookie },
+    });
+    expect(list.json().invites).toEqual([]);
+  });
+
+  it("接口返回一律不缓存", async () => {
+    const a = await seedGroup(t);
+    const response = await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie: a.owner.cookie } });
+    expect(response.headers["cache-control"]).toBe("no-store");
+  });
+});

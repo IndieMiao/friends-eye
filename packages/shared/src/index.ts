@@ -5,3 +5,6 @@ export const HEALTH_PATH = "/api/health";
 export interface HealthResponse {
   status: "ok" | "error";
 }
+
+export * from "./account.js";
+export * from "./config.js";

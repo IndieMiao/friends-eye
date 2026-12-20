@@ -1,13 +1,55 @@
+import type { ApiError } from "@friends-eye/shared";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import { type AccountSettings, DEFAULT_ACCOUNT_SETTINGS } from "./config.js";
 import type { Db } from "./db/index.js";
+import { ApiFailure } from "./domain/errors.js";
+import { AttemptLimiter } from "./http/rate-limit.js";
+import { registerAccountRoutes } from "./routes/account.js";
+import type { RouteContext } from "./routes/context.js";
+import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
+import { registerInviteRoutes } from "./routes/invites.js";
 
 export interface AppDeps {
   db: Db;
+  settings?: AccountSettings;
+  /** 当前时间；测试里注入以模拟过期。 */
+  now?: () => Date;
 }
 
 export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): FastifyInstance {
   const app = Fastify(options);
+  const settings = deps.settings ?? DEFAULT_ACCOUNT_SETTINGS;
+  const ctx: RouteContext = {
+    db: deps.db,
+    settings,
+    now: deps.now ?? (() => new Date()),
+    limiter: new AttemptLimiter(settings.codeAttemptsPerWindow, settings.codeAttemptWindowMinutes * 60 * 1000),
+  };
+
+  // 接口返回里有会话、恢复码、邀请码等，一律不让浏览器和中间代理缓存。
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("cache-control", "no-store");
+    return payload;
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ApiFailure) {
+      const body: ApiError = { error: error.code, message: error.message, ...error.extra };
+      return reply.code(error.statusCode).send(body);
+    }
+    const status = (error as { statusCode?: number }).statusCode;
+    if ((error as { validation?: unknown }).validation || (status !== undefined && status >= 400 && status < 500)) {
+      const body: ApiError = { error: "invalid_input", message: "请求格式不对" };
+      return reply.code(status && status !== 500 ? status : 400).send(body);
+    }
+    request.log.error(error);
+    return reply.code(500).send({ error: "internal", message: "服务器出错了" });
+  });
+
   registerHealthRoute(app, deps.db);
+  registerAccountRoutes(app, ctx);
+  registerGroupRoutes(app, ctx);
+  registerInviteRoutes(app, ctx);
   return app;
 }

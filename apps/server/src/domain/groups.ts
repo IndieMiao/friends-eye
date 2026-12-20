@@ -1,0 +1,155 @@
+import {
+  type CreateGroupResponse,
+  GROUP_NAME_MAX_LENGTH,
+  type GroupDetail,
+  type GroupSummary,
+  type GroupWelcomeResponse,
+} from "@friends-eye/shared";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
+import type { Db } from "../db/index.js";
+import { groupCodes, groups, invites, memberships, users } from "../db/schema.js";
+import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
+import { ApiFailure, forbidden } from "./errors.js";
+import { hashCode, newGroupCode, normalizeCode, randomId } from "./secrets.js";
+import { cleanLine } from "./text.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 运营者命令行用：生成建群码，明文只返回这一次。 */
+export function createGroupCode(
+  db: Db,
+  options: { maxUses: number; ttlDays: number },
+  now: Date,
+): { code: string; expiresAt: Date } {
+  const code = newGroupCode();
+  const expiresAt = new Date(now.getTime() + options.ttlDays * DAY_MS);
+  db.insert(groupCodes)
+    .values({
+      id: randomId(),
+      codeHash: hashCode(code),
+      maxUses: options.maxUses,
+      expiresAt,
+      createdAt: now,
+    })
+    .run();
+  return { code, expiresAt };
+}
+
+export interface CreateGroupInput {
+  groupCode: string;
+  name: string;
+  nickname?: string | undefined;
+  currentUser: UserRow | null;
+}
+
+export interface CreateGroupResult {
+  response: CreateGroupResponse;
+  /** 新建账号时要种下的会话令牌。 */
+  sessionToken: string | null;
+}
+
+/** 凭建群码建群。建群码的用量在同一个事务里条件扣减，用满即失效。 */
+export function createGroupWithCode(
+  db: Db,
+  input: CreateGroupInput,
+  now: Date,
+  sessionTtlDays: number,
+): CreateGroupResult {
+  const name = cleanLine(input.name, "群名", GROUP_NAME_MAX_LENGTH);
+  const nickname = input.currentUser ? null : cleanNickname(input.nickname);
+  if (normalizeCode(input.groupCode).length === 0) {
+    throw new ApiFailure(400, "group_code_invalid", "建群码不对");
+  }
+  return db.transaction(
+    (tx) => {
+      const code = tx
+        .select()
+        .from(groupCodes)
+        .where(eq(groupCodes.codeHash, hashCode(input.groupCode)))
+        .get();
+      if (!code) throw new ApiFailure(400, "group_code_invalid", "建群码不对");
+      if (code.usedCount >= code.maxUses) throw new ApiFailure(410, "group_code_used_up", "建群码已经用过了");
+      if (code.expiresAt.getTime() <= now.getTime()) throw new ApiFailure(410, "group_code_expired", "建群码已过期");
+      const consumed = tx
+        .update(groupCodes)
+        .set({ usedCount: sql`${groupCodes.usedCount} + 1` })
+        .where(
+          and(eq(groupCodes.id, code.id), lt(groupCodes.usedCount, groupCodes.maxUses), gt(groupCodes.expiresAt, now)),
+        )
+        .run().changes;
+      if (consumed !== 1) throw new ApiFailure(410, "group_code_used_up", "建群码已经用过了");
+
+      let user = input.currentUser;
+      let recoveryCode: string | undefined;
+      let sessionToken: string | null = null;
+      if (!user) {
+        const created = createUser(tx, nickname as string, now);
+        user = created.user;
+        recoveryCode = created.recoveryCode;
+        sessionToken = createSession(tx, user.id, now, sessionTtlDays).token;
+      }
+      const group = { id: randomId(), name };
+      tx.insert(groups)
+        .values({ ...group, createdBy: user.id, groupCodeId: code.id, createdAt: now })
+        .run();
+      tx.insert(memberships).values({ groupId: group.id, userId: user.id, joinedAt: now }).run();
+      const response: CreateGroupResponse = { user, group };
+      if (recoveryCode !== undefined) response.recoveryCode = recoveryCode;
+      return { response, sessionToken };
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function isMember(q: Q, groupId: string, userId: string): boolean {
+  return (
+    q
+      .select({ one: sql<number>`1` })
+      .from(memberships)
+      .where(and(eq(memberships.groupId, groupId), eq(memberships.userId, userId)))
+      .get() !== undefined
+  );
+}
+
+/** 所有读写群数据的接口先过这一关：不是成员（含群不存在）一律 403。 */
+export function requireMember(q: Q, groupId: string, userId: string): void {
+  if (!isMember(q, groupId, userId)) throw forbidden();
+}
+
+export function listMyGroups(db: Db, userId: string): GroupSummary[] {
+  return db
+    .select({ id: groups.id, name: groups.name })
+    .from(memberships)
+    .innerJoin(groups, eq(groups.id, memberships.groupId))
+    .where(eq(memberships.userId, userId))
+    .orderBy(memberships.joinedAt, sql`${memberships}.rowid`)
+    .all();
+}
+
+export function getGroupDetail(db: Db, groupId: string, userId: string): GroupDetail {
+  requireMember(db, groupId, userId);
+  const group = db.select().from(groups).where(eq(groups.id, groupId)).get();
+  if (!group) throw forbidden();
+  const members = db
+    .select({ id: users.id, nickname: users.nickname, joinedAt: memberships.joinedAt })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(eq(memberships.groupId, groupId))
+    .orderBy(memberships.joinedAt, sql`${memberships}.rowid`)
+    .all()
+    .map((m) => ({ id: m.id, nickname: m.nickname, joinedAt: m.joinedAt.toISOString() }));
+  return { id: group.id, name: group.name, createdAt: group.createdAt.toISOString(), members };
+}
+
+/** 当前用户凭哪张邀请进的这个群：邀请人昵称和那句印象。只有已入群的本人读得到。 */
+export function getWelcome(db: Db, groupId: string, userId: string): GroupWelcomeResponse {
+  requireMember(db, groupId, userId);
+  const row = db
+    .select({ inviterNickname: users.nickname, impression: invites.impression })
+    .from(memberships)
+    .innerJoin(invites, eq(invites.id, memberships.inviteId))
+    .innerJoin(users, eq(users.id, invites.inviterId))
+    .where(and(eq(memberships.groupId, groupId), eq(memberships.userId, userId)))
+    .get();
+  return { inviterNickname: row?.inviterNickname ?? null, impression: row?.impression ?? null };
+}

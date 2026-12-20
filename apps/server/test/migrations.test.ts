@@ -1,0 +1,86 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, describe, expect, it } from "vitest";
+import { openDatabase } from "../src/db/index.js";
+import { runMigrations } from "../src/db/migrate.js";
+
+const dirs: string[] = [];
+function tempDbPath(): string {
+  const dir = mkdtempSync(join(tmpdir(), "fey-migrate-"));
+  dirs.push(dir);
+  return join(dir, "fey.db");
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const TABLES = ["group_codes", "groups", "invites", "memberships", "sessions", "transfer_codes", "users"];
+
+function tableNames(path: string): string[] {
+  const sqlite = new Database(path, { readonly: true });
+  try {
+    return sqlite
+      .prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name")
+      .all()
+      .map((row) => (row as { name: string }).name);
+  } finally {
+    sqlite.close();
+  }
+}
+
+describe("数据库迁移", () => {
+  it("在空库上建出全部表", () => {
+    const path = tempDbPath();
+    const handle = openDatabase(path);
+    runMigrations(handle.db);
+    handle.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+  });
+
+  it("在已有数据的库上再次执行不报错、不动数据", () => {
+    const path = tempDbPath();
+    const first = openDatabase(path);
+    runMigrations(first.db);
+    first.close();
+
+    const sqlite = new Database(path);
+    sqlite
+      .prepare("insert into users (id, nickname, recovery_code_hash, created_at) values (?, ?, ?, ?)")
+      .run("u1", "测试昵称", "a".repeat(64), Date.UTC(2026, 11, 20));
+    sqlite.close();
+
+    const second = openDatabase(path);
+    expect(() => runMigrations(second.db)).not.toThrow();
+    second.close();
+
+    const check = new Database(path, { readonly: true });
+    expect(check.prepare("select id, nickname from users").all()).toEqual([{ id: "u1", nickname: "测试昵称" }]);
+    check.close();
+  });
+
+  it("在骨架阶段建出的旧库（只有空库、开了 WAL）上正常执行", () => {
+    const path = tempDbPath();
+    const legacy = openDatabase(path);
+    legacy.close();
+    const handle = openDatabase(path);
+    runMigrations(handle.db);
+    handle.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+  });
+
+  it("约束生效：用量不能超过上限", () => {
+    const handle = openDatabase(":memory:");
+    runMigrations(handle.db);
+    const sqlite = (handle.db as unknown as { $client: Database.Database }).$client;
+    expect(() =>
+      sqlite
+        .prepare(
+          "insert into group_codes (id, code_hash, max_uses, used_count, expires_at, created_at) values (?,?,?,?,?,?)",
+        )
+        .run("g1", "h", 1, 2, 0, 0),
+    ).toThrow(/CHECK/);
+    handle.close();
+  });
+});
