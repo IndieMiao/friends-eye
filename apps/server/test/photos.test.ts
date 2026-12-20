@@ -48,10 +48,16 @@ function get(url: string, cookie?: string) {
   return t.app.inject({ method: "GET", url, ...(cookie ? { headers: { cookie } } : {}) });
 }
 
-function comment(photoId: string, cookie: string, text: string, extra: Record<string, string> = {}) {
+function comment(
+  photoId: string,
+  cookie: string,
+  text: string,
+  extra: Record<string, string> = {},
+  groupId = group.groupId,
+) {
   return t.app.inject({
     method: "POST",
-    url: `/api/photos/${photoId}/comments`,
+    url: `/api/groups/${groupId}/photos/${photoId}/comments`,
     headers: { cookie },
     payload: { text, ...extra },
   });
@@ -118,7 +124,7 @@ describe("发照片", () => {
       expect([seen.width, seen.height]).toEqual([32, 64]);
 
       // 通过接口读出来的就是存下的这份。
-      const served = await get(`/api/photos/${photoId}/image/${variant}`, group.owner.cookie);
+      const served = await get(`/api/groups/${group.groupId}/photos/${photoId}/image/${variant}`, group.owner.cookie);
       expect(served.statusCode).toBe(200);
       expect(served.headers["content-type"]).toBe("image/jpeg");
       expect(served.headers["cache-control"]).toBe("private, no-store");
@@ -135,7 +141,7 @@ describe("发照片", () => {
     const { photo } = response.json();
     expect(photo.full).toEqual({ width: 2560, height: 1280 });
     expect(photo.thumb).toEqual({ width: 480, height: 240 });
-    const served = await get(`/api/photos/${photo.id}/image/thumb`, group.owner.cookie);
+    const served = await get(`/api/groups/${group.groupId}/photos/${photo.id}/image/thumb`, group.owner.cookie);
     expect((await sharp(served.rawPayload).metadata()).format).toBe("jpeg");
   });
 
@@ -237,9 +243,9 @@ describe("读照片的权限", () => {
     const { photoId } = await postPhoto(group.groupId, group.owner.cookie);
     const other = await seedGroup(t, "404 宿舍", "小鹿");
     for (const url of [
-      `/api/photos/${photoId}`,
-      `/api/photos/${photoId}/image/full`,
-      `/api/photos/${photoId}/image/thumb`,
+      `/api/groups/${group.groupId}/photos/${photoId}`,
+      `/api/groups/${group.groupId}/photos/${photoId}/image/full`,
+      `/api/groups/${group.groupId}/photos/${photoId}/image/thumb`,
     ]) {
       const response = await get(url, other.owner.cookie);
       expect(response.statusCode).toBe(403);
@@ -247,8 +253,49 @@ describe("读照片的权限", () => {
       expect((await get(url)).statusCode).toBe(401);
     }
     expect((await comment(photoId, other.owner.cookie, "路过")).statusCode).toBe(403);
-    expect((await get("/api/photos/00000000-0000-4000-8000-000000000000", group.owner.cookie)).statusCode).toBe(403);
-    expect((await get(`/api/photos/${photoId}/image/original`, group.owner.cookie)).statusCode).toBe(400);
+    expect(
+      (await get(`/api/groups/${group.groupId}/photos/00000000-0000-4000-8000-000000000000`, group.owner.cookie))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await get(`/api/groups/${group.groupId}/photos/${photoId}/image/original`, group.owner.cookie)).statusCode,
+    ).toBe(400);
+  });
+
+  it("照片必须属于地址里的群：同时在两个群的人，用另一个群的地址读写这张照片一律 403", async () => {
+    const { photoId } = await postPhoto(group.groupId, group.owner.cookie, "深夜食堂的照片");
+    // 阿哲也进 404 宿舍，两个群都是成员。
+    const dorm = await seedGroup(t, "404 宿舍", "小鹿");
+    const invite = await t.app.inject({
+      method: "POST",
+      url: `/api/groups/${dorm.groupId}/invites`,
+      headers: { cookie: dorm.owner.cookie },
+      payload: {},
+    });
+    const { token, code } = invite.json();
+    const accepted = await t.app.inject({
+      method: "POST",
+      url: "/api/invites/accept",
+      headers: { cookie: group.owner.cookie },
+      payload: { token, code },
+    });
+    expect(accepted.statusCode).toBe(200);
+
+    for (const suffix of ["", "/image/full", "/image/thumb"]) {
+      const crossed = await get(`/api/groups/${dorm.groupId}/photos/${photoId}${suffix}`, group.owner.cookie);
+      expect(crossed.statusCode).toBe(403);
+      expect(crossed.json().error).toBe("forbidden");
+      // 用照片所属的群就能读到。
+      expect(
+        (await get(`/api/groups/${group.groupId}/photos/${photoId}${suffix}`, group.owner.cookie)).statusCode,
+      ).toBe(200);
+    }
+    const crossedComment = await comment(photoId, group.owner.cookie, "串群", {}, dorm.groupId);
+    expect(crossedComment.statusCode).toBe(403);
+    expect(crossedComment.json().error).toBe("forbidden");
+    expect((await get(`/api/groups/${group.groupId}/photos/${photoId}`, group.owner.cookie)).json().threads).toEqual(
+      [],
+    );
   });
 
   it("新成员看不到入群前的照片，也不能评论；入群后的照片能看能评", async () => {
@@ -258,12 +305,16 @@ describe("读照片的权限", () => {
     tick(t);
     const after = await postPhoto(group.groupId, group.owner.cookie, "入群后");
 
-    expect((await get(`/api/photos/${before.photoId}`, newcomer.cookie)).statusCode).toBe(403);
-    expect((await get(`/api/photos/${before.photoId}/image/full`, newcomer.cookie)).statusCode).toBe(403);
+    expect((await get(`/api/groups/${group.groupId}/photos/${before.photoId}`, newcomer.cookie)).statusCode).toBe(403);
+    expect(
+      (await get(`/api/groups/${group.groupId}/photos/${before.photoId}/image/full`, newcomer.cookie)).statusCode,
+    ).toBe(403);
     expect((await comment(before.photoId, newcomer.cookie, "补一句")).statusCode).toBe(403);
 
-    expect((await get(`/api/photos/${after.photoId}`, newcomer.cookie)).statusCode).toBe(200);
-    expect((await get(`/api/photos/${after.photoId}/image/thumb`, newcomer.cookie)).statusCode).toBe(200);
+    expect((await get(`/api/groups/${group.groupId}/photos/${after.photoId}`, newcomer.cookie)).statusCode).toBe(200);
+    expect(
+      (await get(`/api/groups/${group.groupId}/photos/${after.photoId}/image/thumb`, newcomer.cookie)).statusCode,
+    ).toBe(200);
     expect((await comment(after.photoId, newcomer.cookie, "好吃吗")).statusCode).toBe(201);
 
     const feed = (await get("/api/photos", newcomer.cookie)).json();
@@ -302,7 +353,7 @@ describe("照片讨论", () => {
       await comment(photoId, group.owner.cookie, "真的，上次还给我发了表格", { replyTo: reply.json().id })
     ).json();
 
-    const discussion = (await get(`/api/photos/${photoId}`, third.cookie)).json();
+    const discussion = (await get(`/api/groups/${group.groupId}/photos/${photoId}`, third.cookie)).json();
     expect(discussion.photo).toMatchObject({
       id: photoId,
       caption: "十点吃面吗？",
@@ -345,7 +396,7 @@ describe("照片讨论", () => {
     expect(first.statusCode).toBe(201);
     expect(again.statusCode).toBe(200);
     expect(again.json().id).toBe(first.json().id);
-    expect((await get(`/api/photos/${photoId}`, friend.cookie)).json().threads).toHaveLength(1);
+    expect((await get(`/api/groups/${group.groupId}/photos/${photoId}`, friend.cookie)).json().threads).toHaveLength(1);
   });
 });
 

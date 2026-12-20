@@ -169,10 +169,10 @@ export function listPhotoFeed(
 }
 
 /**
- * 当前用户看得到的一张照片。照片不存在、不是该群成员、照片发在他入群之前，
- * 一律 403，不暴露照片是否存在。
+ * 当前用户在地址里这个群看得到的一张照片。照片不存在、照片不属于这个群、
+ * 不是该群成员、照片发在他入群之前，一律 403，不暴露照片是否存在。
  */
-export function requireVisiblePhoto(q: Q, photoId: string, userId: string): PhotoFeedItem {
+export function requireVisiblePhoto(q: Q, groupId: string, photoId: string, userId: string): PhotoFeedItem {
   const row = q
     .select(feedColumns)
     .from(photos)
@@ -180,7 +180,7 @@ export function requireVisiblePhoto(q: Q, photoId: string, userId: string): Phot
     .innerJoin(users, eq(users.id, photos.authorId))
     .where(eq(photos.id, photoId))
     .get();
-  if (!row) throw forbidden();
+  if (!row || row.groupId !== groupId) throw forbidden();
   if (!canSeeGroupContent(joinedAtOf(q, row.groupId, userId), row.createdAt)) throw forbidden();
   return toFeedItem(row);
 }
@@ -189,11 +189,12 @@ export function requireVisiblePhoto(q: Q, photoId: string, userId: string): Phot
 export async function readPhotoImage(
   db: Db,
   store: PhotoStore,
-  photoId: string,
+  target: { groupId: string; photoId: string },
   variant: PhotoVariant,
   userId: string,
 ): Promise<Buffer> {
-  requireVisiblePhoto(db, photoId, userId);
+  const { groupId, photoId } = target;
+  requireVisiblePhoto(db, groupId, photoId, userId);
   const file = await store.read(photoId, variant);
   if (!file) throw new Error(`照片 ${photoId} 的 ${variant} 文件不见了`);
   return file;

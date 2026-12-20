@@ -64,8 +64,8 @@ function toComment(row: CommentRow, parent: CommentRow | undefined): PhotoCommen
  * 以照片为根的讨论：照片本身，加上全部直接评论；每条直接评论下平铺它的全部回复（含回复的回复），
  * 每条回复写明回的是哪一条评论、谁写的。
  */
-export function getPhotoDiscussion(db: Db, photoId: string, userId: string): PhotoDiscussionResponse {
-  const photo = requireVisiblePhoto(db, photoId, userId);
+export function getPhotoDiscussion(db: Db, groupId: string, photoId: string, userId: string): PhotoDiscussionResponse {
+  const photo = requireVisiblePhoto(db, groupId, photoId, userId);
   const rows = commentSelect(db)
     .where(eq(photoComments.photoId, photoId))
     .orderBy(asc(photoComments.createdAt), asc(commentRowid))
@@ -98,6 +98,7 @@ function getComment(q: Q, commentId: string): PhotoComment {
 /** 评论照片，或带 replyTo 回复同一张照片下的某条评论。 */
 export function addPhotoComment(
   db: Db,
+  groupId: string,
   photoId: string,
   user: UserRow,
   input: { text: string; replyTo?: string | undefined; clientId?: string | undefined },
@@ -106,7 +107,7 @@ export function addPhotoComment(
   const text = cleanText(input.text, "评论", COMMENT_MAX_LENGTH);
   return db.transaction(
     (tx) => {
-      requireVisiblePhoto(tx, photoId, user.id);
+      requireVisiblePhoto(tx, groupId, photoId, user.id);
       if (input.clientId !== undefined) {
         const existing = tx
           .select({ id: photoComments.id, photoId: photoComments.photoId })

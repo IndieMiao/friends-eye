@@ -28,7 +28,7 @@ import { photoTooLarge } from "../storage/process-image.js";
 import { type RouteContext, textField } from "./context.js";
 
 type GroupParams = { Params: { groupId: string } };
-type PhotoParams = { Params: { photoId: string } };
+type PhotoParams = { Params: { groupId: string; photoId: string } };
 
 /** 手机端为每次发送生成的编号，重试时用来去重。 */
 const CLIENT_ID_PATTERN = "^[A-Za-z0-9_-]{1,64}$";
@@ -159,24 +159,32 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
     },
   );
 
-  app.get<PhotoParams>(CHAT_API_PATHS.photo(":photoId"), async (request): Promise<PhotoDiscussionResponse> => {
-    const { user } = requireSession(db, request, ctx.now());
-    return getPhotoDiscussion(db, request.params.photoId, user.id);
-  });
+  app.get<PhotoParams>(
+    CHAT_API_PATHS.photo(":groupId", ":photoId"),
+    async (request): Promise<PhotoDiscussionResponse> => {
+      const { user } = requireSession(db, request, ctx.now());
+      return getPhotoDiscussion(db, request.params.groupId, request.params.photoId, user.id);
+    },
+  );
 
-  app.get<{ Params: { photoId: string; variant: PhotoVariant } }>(
-    CHAT_API_PATHS.photoImage(":photoId", ":variant" as PhotoVariant),
+  app.get<{ Params: { groupId: string; photoId: string; variant: PhotoVariant } }>(
+    CHAT_API_PATHS.photoImage(":groupId", ":photoId", ":variant" as PhotoVariant),
     {
       schema: {
         params: {
           type: "object",
-          properties: { photoId: { type: "string" }, variant: { type: "string", enum: [...PHOTO_VARIANTS] } },
+          properties: {
+            groupId: { type: "string" },
+            photoId: { type: "string" },
+            variant: { type: "string", enum: [...PHOTO_VARIANTS] },
+          },
         },
       },
     },
     async (request, reply) => {
       const { user } = requireSession(db, request, ctx.now());
-      const image = await readPhotoImage(db, ctx.photoStore, request.params.photoId, request.params.variant, user.id);
+      const { groupId, photoId, variant } = request.params;
+      const image = await readPhotoImage(db, ctx.photoStore, { groupId, photoId }, variant, user.id);
       // 照片只在登录后按权限下发：不让共享缓存存，也不留在浏览器缓存里。
       reply
         .header("content-type", "image/jpeg")
@@ -187,7 +195,7 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
   );
 
   app.post<PhotoParams & { Body: CreateCommentRequest }>(
-    CHAT_API_PATHS.photoComments(":photoId"),
+    CHAT_API_PATHS.photoComments(":groupId", ":photoId"),
     {
       schema: {
         body: {
@@ -200,7 +208,8 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
     async (request, reply): Promise<PhotoComment> => {
       const now = ctx.now();
       const { user } = requireSession(db, request, now);
-      return respondCreated(reply, addPhotoComment(db, request.params.photoId, user, request.body, now));
+      const { groupId, photoId } = request.params;
+      return respondCreated(reply, addPhotoComment(db, groupId, photoId, user, request.body, now));
     },
   );
 }

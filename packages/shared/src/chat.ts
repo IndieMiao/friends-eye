@@ -9,12 +9,16 @@ export const CHAT_API_PATHS = {
   groupPhotos: (groupId: string) => `/api/groups/${groupId}/photos`,
   /** 跨群的“照片”流：只列本人所在各群、入群后发的照片。 */
   photoFeed: "/api/photos",
-  /** 以照片为根的讨论：照片本身和全部评论、回复。 */
-  photo: (photoId: string) => `/api/photos/${photoId}`,
+  /**
+   * 以照片为根的讨论：照片本身和全部评论、回复。
+   * 下面三个接口都带群编号：照片必须属于地址里的这个群，且请求者是该群成员，跨群一律 403。
+   */
+  photo: (groupId: string, photoId: string) => `/api/groups/${groupId}/photos/${photoId}`,
   /** 照片文件，每次读取都校验登录和可见性。 */
-  photoImage: (photoId: string, variant: PhotoVariant) => `/api/photos/${photoId}/image/${variant}`,
+  photoImage: (groupId: string, photoId: string, variant: PhotoVariant) =>
+    `/api/groups/${groupId}/photos/${photoId}/image/${variant}`,
   /** POST 评论照片，或带 replyTo 回复某条评论。 */
-  photoComments: (photoId: string) => `/api/photos/${photoId}/comments`,
+  photoComments: (groupId: string, photoId: string) => `/api/groups/${groupId}/photos/${photoId}/comments`,
 } as const;
 
 /** 上传表单里的字段名。 */
