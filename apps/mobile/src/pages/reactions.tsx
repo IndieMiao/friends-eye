@@ -40,6 +40,7 @@ import {
   refreshQuota,
   requestReplay,
   setQuota,
+  syncSuperSeen,
   takeReplay,
 } from "../state/superReactions.js";
 import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState } from "../ui/atoms.js";
@@ -53,12 +54,14 @@ import {
   OTHERS_STRENGTH,
   outOfQuotaFx,
   playBurst,
+  taglineFx,
   tapFx,
   vanishFx,
   withdrawFx,
 } from "../ui/fx.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
+import { preloadNoto } from "../ui/noto.js";
 import { type PressProps, pressProps } from "../ui/press.js";
 import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
@@ -171,11 +174,11 @@ function ReactionChip({
   );
 }
 
-/** 这条内容上还没播过的超级回应（含自己的，播之前再按“是不是我”分开）。 */
+/** 这条内容上还没看过的超级回应（服务器把自己发的算看过；播之前仍按“是不是我”分开）。 */
 function unseenSupers(counts: readonly ReactionCount[]) {
   return counts.flatMap((count) =>
     count.supers
-      .filter((mark) => !isSuperSeen(mark.id))
+      .filter((mark) => !isSuperSeen(mark))
       .map((mark) => ({ ...mark, emoji: count.emoji, codeword: count.codeword })),
   );
 }
@@ -199,6 +202,16 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
   const unseenKey = unseen.map((mark) => mark.id).join(" ");
   const latestUnseen = useRef(unseen);
   latestUnseen.current = unseen;
+
+  // 暗号含义字幕（scope 决定弹不弹、何时收起）：等这次点击的结果画出来以后（首个回应的按钮这时才有），
+  // 从回应条右侧弹出（FEY-C-38）；读屏文字由 ReactionCaption 给。
+  const caption = scope.caption;
+  useLayoutEffect(() => {
+    const bar = fold.ref.current;
+    if (!caption || !bar) return;
+    const anchor = chips.current.get(caption.emoji) ?? [...bar.querySelectorAll<HTMLElement>(".chip")].at(-1) ?? null;
+    if (anchor) taglineFx(hostOf(bar), anchor, `${caption.emoji} ${caption.codeword.meaning}`);
+  }, [caption, fold.ref]);
 
   // 点上、跟上、撤回的动画：等这次点击的结果画出来以后再播（首个回应的按钮这时才有）。
   useLayoutEffect(() => {
@@ -249,7 +262,10 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
       const me = await loadMeId();
       if (cancelled || !me) return;
       const marks = latestUnseen.current;
-      markSuperSeen(marks.map((mark) => mark.id));
+      markSuperSeen(
+        groupId,
+        marks.map((mark) => mark.id),
+      );
       const others = marks.filter((mark) => mark.user.id !== me);
       const last = others.at(-1);
       if (!last) return;
@@ -280,7 +296,10 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [unseenKey, replay, fold.ref, reactions.counts]);
+  }, [unseenKey, replay, fold.ref, reactions.counts, groupId]);
+
+  // 本机播过、服务器还没记上的补记到账号上。
+  useEffect(() => syncSuperSeen(groupId, reactions.counts), [groupId, reactions.counts]);
 
   const meaningFor = (emoji: string, codeword: CodewordMeaning | null) =>
     codeword ?? reactions.counts.find((count) => count.emoji === emoji)?.codeword ?? null;
@@ -339,7 +358,11 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
    */
   const superPress = (emoji: string, codeword: CodewordMeaning | null, panelSend?: () => void): PressProps =>
     pressProps({
-      onDown: ensureQuota,
+      onDown: () => {
+        ensureQuota();
+        // 按下就开始加载 Noto 动态表情：点按的小表情、蓄满后的大表情用得上。
+        void preloadNoto(emoji);
+      },
       onChargeStart: (element) => {
         const quota = currentQuota();
         const parts = panelSend || !fold.ref.current ? null : hostOf(fold.ref.current);

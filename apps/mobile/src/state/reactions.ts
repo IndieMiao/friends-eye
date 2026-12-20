@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { isRetryable } from "../api/chat.js";
 import type { ApiResult } from "../api/client.js";
 import { react, sendSuperReaction, withdrawReaction } from "../api/reactions.js";
+import { TAGLINE_MS } from "../ui/fx.js";
 import type { PressProps } from "../ui/press.js";
 
 /**
@@ -233,8 +234,8 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
   return { reactions: shown, failure, toggle, add, retry, refresh, sendSuper, noteAnimation };
 }
 
-/** 点暗号表情后含义字幕停留多久（毫秒）。 */
-export const CAPTION_MS = 3000;
+/** 点暗号表情后含义字幕停留多久（毫秒）：和回应条右侧弹出的字幕一起收起（FEY-C-38）。 */
+export const CAPTION_MS = TAGLINE_MS;
 
 /**
  * 回应条登记的“带动画”的点法：长按面板、全部表情面板和双击都走它，和点回应条上的表情一样弹跳、蓄力。

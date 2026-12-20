@@ -368,10 +368,13 @@ export function RetryState({ text, onRetry }: { text: string; onRetry?: (() => v
   );
 }
 
-/** 点一下弹出的一行字幕（暗号的含义等），浮在底部入口栏或输入条上方，过一会儿自己消失。 */
+/**
+ * 点一下弹出的字幕（暗号的含义）的读屏文字，过一会儿由页面收起。画面上的字幕由 fx.ts 的 taglineFx
+ * 从回应条右侧弹出（FEY-C-38），这里只给读屏念，不占版面。
+ */
 export function Caption({ children }: { children: ReactNode }) {
   return (
-    <p className="caption" role="status">
+    <p className="visually-hidden" role="status">
       {children}
     </p>
   );

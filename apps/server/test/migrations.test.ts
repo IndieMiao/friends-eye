@@ -37,6 +37,7 @@ const TABLES = [
   "reactions",
   "reports",
   "sessions",
+  "super_reaction_views",
   "super_reactions",
   "transfer_codes",
   "user_blocks",

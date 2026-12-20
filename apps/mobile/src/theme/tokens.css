@@ -36,6 +36,10 @@
   --color-super-border: #6b5418;
   --color-super-text: #ffe2a0;
   --color-super-dim: #4a3f22;
+  /* 暗号含义字幕（FEY-C-16 原型 codeTag，FEY-C-38） */
+  --color-codeword-soft: #2b2440;
+  --color-codeword-border: #574a86;
+  --color-codeword-text: #e6dcff;
   --color-danger-soft: #2a1618;
   --color-danger-border: #7a2f35;
   /* 表情动效的粒子和彩纸（只画在气泡下面一层，不放文字） */

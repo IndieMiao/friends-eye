@@ -426,6 +426,31 @@ export const superReactions = sqliteTable(
   ],
 );
 
+/**
+ * 我看过的超级回应（FEY-C-37）：跟着账号存，换手机、清缓存后不再自动播。每人每条一行，重复记不重复写。
+ * 每人只留最近的若干条、若干天内的（配置），记新的时顺带清掉更早的；退群时删掉我在这个群的。
+ */
+export const superReactionViews = sqliteTable(
+  "super_reaction_views",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    superReactionId: text("super_reaction_id")
+      .notNull()
+      .references(() => superReactions.id),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    seenAt: timestamp("seen_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.superReactionId] }),
+    index("super_reaction_views_user_seen_idx").on(t.userId, t.seenAt),
+    index("super_reaction_views_group_user_idx").on(t.groupId, t.userId),
+  ],
+);
+
 /** 作者关闭了回应的内容；重新打开时删掉这一行。 */
 export const reactionClosures = sqliteTable(
   "reaction_closures",

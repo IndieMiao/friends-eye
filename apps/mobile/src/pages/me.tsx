@@ -525,6 +525,8 @@ export function SettingsPage() {
               </span>
             }
           />
+          {/* Noto 动态表情的许可（CC BY 4.0）要求署名（FEY-C-38）。 */}
+          <Row title="动态表情" detail="Animated Noto Emoji © Google · CC BY 4.0" />
         </List>
       </Section>
     </Page>
