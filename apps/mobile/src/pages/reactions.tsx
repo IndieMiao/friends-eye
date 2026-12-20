@@ -23,17 +23,44 @@ import {
   updateCodeword,
 } from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
-import { useParam } from "../app/current.js";
+import { useCurrentRoute, useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
-import { pathTo } from "../app/routes.js";
+import { parentPath, pathTo } from "../app/routes.js";
 import { useLeaveGuard, useRouter } from "../router/Router.js";
 import { useCodewordHint } from "../state/codewordHints.js";
 import { foldCounts, type ReactionPop, type ReactionScope, useReactionScope } from "../state/reactions.js";
+import {
+  adjustQuota,
+  currentQuota,
+  ensureQuota,
+  isSuperSeen,
+  loadMeId,
+  markSuperSeen,
+  type ReplayRequest,
+  refreshQuota,
+  requestReplay,
+  setQuota,
+  takeReplay,
+} from "../state/superReactions.js";
 import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
-import { GESTURE } from "../ui/gestures.js";
-import { List, Row } from "../ui/List.js";
+import {
+  type Charge,
+  chargeFx,
+  failFx,
+  fxSupported,
+  hostOf,
+  OTHERS_STRENGTH,
+  outOfQuotaFx,
+  playBurst,
+  tapFx,
+  vanishFx,
+  withdrawFx,
+} from "../ui/fx.js";
+import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
+import { type PressProps, pressProps } from "../ui/press.js";
+import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
@@ -46,11 +73,12 @@ const NO_GROUP = "没有这个群";
 /** 新建、修改暗号时表情输入框下面的常用表情。 */
 export const COMMON_EMOJIS = ["🔥", "😂", "👍", "❤️", "😭", "👀", "🎉", "🙏", "😮", "👏", "🤔", "🥲"] as const;
 
-/**
- * 回应条超过两行时折叠成两行，末尾“+N”展开，展开后末尾“收起”（交互稿 v2 D5）。
- * 按实际排版量：先全部摆出来，数前两行有几个表情，从这个数开始一个一个往回收，直到连“+N”和 🙂＋ 只剩两行。
- * 屏幕宽度或表情种类变了重新量。
- */
+/** 别人发的超级回应：所在内容露出至少 60%，再等 0.2 秒才播（设计说明 FEY-C-16 v2 第 4 节）。 */
+export const SEEN_RATIO = 0.6;
+export const SEEN_DELAY_MS = 200;
+/** 从表情面板发出时，等面板收起再播。 */
+const PANEL_CLOSE_MS = 180;
+
 function useFold(counts: readonly ReactionCount[]) {
   const ref = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState<number | null>(null);
@@ -115,18 +143,25 @@ function ReactionChip({
   count,
   pop,
   onPick,
+  press,
+  chipRef,
 }: {
   count: ReactionCount;
   /** 双击快速回应时在这个表情上弹一下；n 每次加一，重新播放。 */
   pop: ReactionPop | null;
   onPick: (emoji: string, codeword: CodewordMeaning | null) => void;
+  press: PressProps;
+  chipRef: (element: HTMLButtonElement | null) => void;
 }) {
   // 新人前几次看到这个暗号时，表情后面直接带含义。
   const hint = useCodewordHint(count.codeword?.codewordId ?? null);
   return (
-    <Chip selected={count.mine} pressMaxMs={GESTURE.chipTapMaxMs} onClick={() => onPick(count.emoji, count.codeword)}>
-      {count.emoji} {count.count}
-      {hint && count.codeword ? ` · ${count.codeword.meaning}` : null}
+    <Chip selected={count.mine} onClick={() => onPick(count.emoji, count.codeword)} press={press} ref={chipRef}>
+      {/* 包成一个排版单元：胶囊是 flex，分开的子元素之间会换成 gap，宽度就和原来不一样了。 */}
+      <span>
+        <span className="chip__emoji">{count.emoji}</span> <span className="chip__count">{count.count}</span>
+        {hint && count.codeword ? ` · ${count.codeword.meaning}` : null}
+      </span>
       {pop?.emoji === count.emoji ? (
         <span key={pop.n} className="chip__burst" aria-hidden="true">
           {count.emoji}
@@ -136,21 +171,229 @@ function ReactionChip({
   );
 }
 
+/** 这条内容上还没播过的超级回应（含自己的，播之前再按“是不是我”分开）。 */
+function unseenSupers(counts: readonly ReactionCount[]) {
+  return counts.flatMap((count) =>
+    count.supers
+      .filter((mark) => !isSuperSeen(mark.id))
+      .map((mark) => ({ ...mark, emoji: count.emoji, codeword: count.codeword })),
+  );
+}
+
 /**
  * 一条内容下的回应条（文字消息、照片、评论和回复）。没有回应时什么都不显示；
- * 有回应时末尾一个 🙂＋ 打开全部表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回。
- * 按住超过 0.22 秒松手不算点，长按表情留给超级回应（FEY-Q-16），这里不绑定。
+ * 有回应时末尾一个 🙂＋ 打开全部表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回；
+ * 点上暗号表情时弹出含义字幕。长按表情蓄力，蓄满松手发超级回应（FEY-Q-16，FEY-C-26）。
+ * 点了就提交，动画先播不等服务器；失败时动画播完再恢复原状并原位提示，不扣次数。
+ * 别人发的超级回应在这条内容第一次露出时播一次；名单里点“重播”回来后再播一次。
+ * 长按面板、全部表情面板和双击也通过这里登记的 scope.fx 点表情，动画一样（FEY-C-33）。
  */
 export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: () => void }) {
-  const { reactions, failure, retry, pick, pop } = scope;
+  const { groupId, target, reactions, failure, retry, sendSuper, noteAnimation, pop } = scope;
   const fold = useFold(reactions.counts);
+  const chips = useRef(new Map<string, HTMLButtonElement>());
+  const pendingFx = useRef<{ emoji: string; kind: "new" | "follow" | "withdraw" } | null>(null);
+  const charge = useRef<Charge | null>(null);
+  const [replay, setReplay] = useState<ReplayRequest | null>(null);
+  const unseen = unseenSupers(reactions.counts);
+  const unseenKey = unseen.map((mark) => mark.id).join(" ");
+  const latestUnseen = useRef(unseen);
+  latestUnseen.current = unseen;
+
+  // 点上、跟上、撤回的动画：等这次点击的结果画出来以后再播（首个回应的按钮这时才有）。
+  useLayoutEffect(() => {
+    const pending = pendingFx.current;
+    if (!pending) return;
+    pendingFx.current = null;
+    const chip = chips.current.get(pending.emoji);
+    if (!chip) return;
+    const done = pending.kind === "withdraw" ? withdrawFx(chip) : tapFx(chip, pending.emoji, pending.kind === "new");
+    noteAnimation(pending.emoji, done);
+  });
+
+  // 失败恢复后按钮轻抖一下；原位提示被输入条挡住时（最后一条）把这一行滚到看得见的地方。
+  useEffect(() => {
+    if (!failure) return;
+    const chip = chips.current.get(failure.emoji);
+    if (chip) failFx(chip);
+    reveal(fold.ref.current);
+  }, [failure, fold.ref]);
+
+  // 名单里点了“重播”：回到这里以后取走。
+  useEffect(() => {
+    const request = takeReplay(groupId, target);
+    if (request) setReplay(request);
+  }, [groupId, target]);
+
+  // 别人发的超级回应首次露出、名单里点的重播：露出 60% 再等 0.2 秒播一次。
+  useEffect(() => {
+    const element = fold.ref.current;
+    if (!element || (!unseenKey && !replay) || !fxSupported() || typeof IntersectionObserver === "undefined") return;
+    const parts = hostOf(element);
+    if (!parts) return;
+    let cancelled = false;
+    let timer = 0;
+    const play = async () => {
+      observer.disconnect();
+      if (replay) {
+        setReplay(null);
+        const codeword = reactions.counts.find((count) => count.emoji === replay.emoji)?.codeword ?? null;
+        void playBurst(parts, replay.emoji, {
+          own: true,
+          who: replay.who,
+          stamp: codeword?.meaning ?? null,
+          chip: () => chips.current.get(replay.emoji) ?? null,
+        });
+        return;
+      }
+      const me = await loadMeId();
+      if (cancelled || !me) return;
+      const marks = latestUnseen.current;
+      markSuperSeen(marks.map((mark) => mark.id));
+      const others = marks.filter((mark) => mark.user.id !== me);
+      const last = others.at(-1);
+      if (!last) return;
+      // 同一条内容有多人发：合并成一次，写“阿琪 等 3 人”。
+      const people = [...new Set(others.map((mark) => mark.user.nickname))];
+      void playBurst(parts, last.emoji, {
+        own: false,
+        who: people.length > 1 ? `${people[0]} 等 ${people.length} 人` : people[0],
+        stamp: last.codeword?.meaning ?? null,
+        strength: OTHERS_STRENGTH,
+        chip: () => chips.current.get(last.emoji) ?? null,
+      });
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        window.clearTimeout(timer);
+        if (!entry?.isIntersecting) return;
+        // 比屏幕还高的内容露出 60% 的屏幕高度也算。
+        const shown = Math.max(entry.intersectionRatio, entry.intersectionRect.height / window.innerHeight);
+        if (shown >= SEEN_RATIO) timer = window.setTimeout(() => void play(), SEEN_DELAY_MS);
+      },
+      { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] },
+    );
+    observer.observe(parts.host);
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [unseenKey, replay, fold.ref, reactions.counts]);
+
+  const meaningFor = (emoji: string, codeword: CodewordMeaning | null) =>
+    codeword ?? reactions.counts.find((count) => count.emoji === emoji)?.codeword ?? null;
+
+  /** 点一个表情：先排好这次的动画，再按点的意思提交（字幕由 scope 决定：点上暗号时弹，撤回不弹）。 */
+  const pick = (emoji: string, codeword: CodewordMeaning | null) => {
+    const current = reactions.counts.find((count) => count.emoji === emoji);
+    if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
+    else if (current.count > 1) pendingFx.current = { emoji, kind: "withdraw" };
+    else {
+      // 撤回后没人了，按钮马上拿掉：原处放一个替身缩小消失。
+      const chip = chips.current.get(emoji);
+      if (chip) vanishFx(chip);
+    }
+    scope.pick(emoji, meaningFor(emoji, codeword));
+  };
+
+  /** 双击快速回应：没点过时和点上一样弹跳；已经点过只在那个表情上弹一下（scope.pop）。 */
+  const quick = (emoji: string, codeword: CodewordMeaning | null) => {
+    const current = reactions.counts.find((count) => count.emoji === emoji);
+    if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
+    scope.quick(emoji, meaningFor(emoji, codeword));
+  };
+
+  /** 发超级回应：次数先在本地减一，动画先播，再提交；失败时动画播完恢复次数（服务器说用完就记成 0）。 */
+  const fire = (emoji: string, codeword: CodewordMeaning | null, from: DOMRect | null) => {
+    const meaning = meaningFor(emoji, codeword);
+    adjustQuota(-1);
+    const play = async () => {
+      if (!from) await new Promise((resolve) => window.setTimeout(resolve, PANEL_CLOSE_MS));
+      const element = fold.ref.current;
+      const parts = element ? hostOf(element) : null;
+      if (!parts) return;
+      await playBurst(parts, emoji, {
+        own: true,
+        from,
+        stamp: meaning?.meaning ?? null,
+        chip: () => chips.current.get(emoji) ?? null,
+      });
+    };
+    noteAnimation(emoji, play());
+    void sendSuper(emoji, meaning).then((result) => {
+      if (result.ok) setQuota(result.data.quota);
+      else if (result.error.error === "super_reaction_limit") adjustQuota("out");
+      else {
+        // 没扣：先加回来，再以服务器为准重读一次（发出时次数可能还没读到，本地减一没生效）。
+        adjustQuota(1);
+        void refreshQuota();
+      }
+    });
+  };
+
+  /**
+   * 回应条上的表情（panelSend 不传）和面板里的表情都能长按蓄力。
+   * 面板里发出时先关面板（panelSend），再在回应条那里播。
+   */
+  const superPress = (emoji: string, codeword: CodewordMeaning | null, panelSend?: () => void): PressProps =>
+    pressProps({
+      onDown: ensureQuota,
+      onChargeStart: (element) => {
+        const quota = currentQuota();
+        const parts = panelSend || !fold.ref.current ? null : hostOf(fold.ref.current);
+        const panelRow = panelSend
+          ? (document.querySelector('[data-ui="super-quota"]')?.closest<HTMLElement>(".row") ?? null)
+          : null;
+        if (quota && quota.remaining <= 0) {
+          outOfQuotaFx(element, parts, panelRow);
+          return false;
+        }
+        charge.current = chargeFx(element, emoji, parts, quota, panelRow);
+        return true;
+      },
+      onChargeFull: () => charge.current?.full(),
+      onChargeEnd: (sent) => {
+        charge.current?.stop(sent);
+        charge.current = null;
+      },
+      onSend: (element) => {
+        if (panelSend) {
+          panelSend();
+          fire(emoji, codeword, null);
+        } else {
+          fire(emoji, codeword, element.getBoundingClientRect());
+        }
+      },
+    });
+
+  scope.fx.current = { pick, quick, press: superPress };
+
   if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
   // 第一个回应就没点上时只留失败提示，不显示 🙂＋（FEY-C-29 v1.2 C16）。
   const empty = reactions.counts.length === 0;
+
+  const retryFailure = () => {
+    if (failure?.super)
+      fire(failure.emoji, failure.super.codeword, chips.current.get(failure.emoji)?.getBoundingClientRect() ?? null);
+    else retry();
+  };
+
   return (
     <div className="reactions" data-ui="reactions" ref={fold.ref}>
       {fold.shown.map((count) => (
-        <ReactionChip key={count.emoji} count={count} pop={pop} onPick={pick} />
+        <ReactionChip
+          key={count.emoji}
+          count={count}
+          pop={pop}
+          onPick={pick}
+          press={superPress(count.emoji, count.codeword)}
+          chipRef={(element) => {
+            if (element) chips.current.set(count.emoji, element);
+            else chips.current.delete(count.emoji);
+          }}
+        />
       ))}
       {fold.hidden > 0 ? (
         <Chip label={`展开另外 ${fold.hidden} 个表情`} onClick={fold.expand}>
@@ -163,7 +406,7 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
         </Chip>
       )}
       {fold.expanded ? <Chip onClick={fold.collapse}>收起</Chip> : null}
-      {failure ? <RetryState text={failure.text} onRetry={failure.retryable ? retry : undefined} /> : null}
+      {failure ? <RetryState text={failure.text} onRetry={failure.retryable ? retryFailure : undefined} /> : null}
     </div>
   );
 }
@@ -218,6 +461,8 @@ export function ReactionsPage() {
     `${groupId}/${targetType}/${targetId}`,
   );
   const [me] = useLoad(fetchMe, "me");
+  const resolved = useCurrentRoute();
+  const { back } = useRouter();
   const [filter, setFilter] = useState<string | null>(null);
   // 作者关闭回应、移除表情以后重读的名单；没有时用打开页面时读到的。
   const [fresh, setFresh] = useState<ReactionRosterResponse | null>(null);
@@ -319,21 +564,37 @@ export function ReactionsPage() {
               <List>
                 {group.users.map((entry) => {
                   const self = entry.user.id === meId;
+                  const report = self ? null : (
+                    <NavAction
+                      icon="more"
+                      label={`举报 ${entry.user.nickname} 的回应`}
+                      to={pathTo("report", {
+                        kind: "reaction",
+                        targetId: `${targetType}-${targetId}-${entry.user.id}`,
+                      })}
+                    />
+                  );
+                  // 发了超级回应的人那行多一个 ✦ 和“重播”：回到那条内容所在的页面再播一次。
+                  const replayIt = () => {
+                    requestReplay({ groupId, target, emoji: group.emoji, who: self ? null : entry.user.nickname });
+                    back(resolved ? parentPath(resolved) : pathTo("group", { groupId }));
+                  };
                   return (
                     <Row
                       key={entry.user.id}
                       leading={<Avatar name={entry.user.nickname} size="s" />}
                       title={self ? `${entry.user.nickname}（我）` : entry.user.nickname}
                       trailing={
-                        self ? undefined : (
-                          <NavAction
-                            icon="more"
-                            label={`举报 ${entry.user.nickname} 的回应`}
-                            to={pathTo("report", {
-                              kind: "reaction",
-                              targetId: `${targetType}-${targetId}-${entry.user.id}`,
-                            })}
-                          />
+                        entry.superSentAt ? (
+                          <span className="super-replay">
+                            <span className="super-replay__mark" role="img" aria-label="超级回应">
+                              ✦
+                            </span>
+                            <RowAction onClick={replayIt}>重播</RowAction>
+                            {report}
+                          </span>
+                        ) : (
+                          (report ?? undefined)
                         )
                       }
                     />

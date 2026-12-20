@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "../router/Router.js";
 import { Icon } from "./Icon.js";
+import type { PressProps } from "./press.js";
 
 export function List({ children, label }: { children: ReactNode; label?: string }) {
   return (
@@ -23,6 +24,8 @@ interface RowProps {
   disabled?: boolean;
   /** danger 用于危险操作；accent 用于页内操作行（展开其余几人）。 */
   tone?: "default" | "danger" | "accent";
+  /** 整行是按钮时再绑长按手势（表情面板里的暗号长按发超级回应）。 */
+  press?: PressProps | undefined;
 }
 
 /** 列表行：左侧头像或图标，中间标题和说明，右侧数值或箭头。 */
@@ -36,6 +39,7 @@ export function Row({
   selected,
   disabled = false,
   tone = "default",
+  press,
 }: RowProps) {
   const body = (
     <>
@@ -67,6 +71,7 @@ export function Row({
           data-selected={selected}
           aria-pressed={selected}
           disabled={disabled}
+          {...press}
           onClick={onClick}
         >
           {body}

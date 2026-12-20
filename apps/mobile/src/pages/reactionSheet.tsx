@@ -1,14 +1,16 @@
 import type { CodewordMeaning, ReactionCount } from "@friends-eye/shared";
-import { type RefObject, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 import { fetchRoster } from "../api/reactions.js";
 import { pathTo } from "../app/routes.js";
 import { noteHint, quickReactionOf, setQuickReaction, useGroupReactions } from "../state/groupReactions.js";
 import { meaningOf, type ReactionScope } from "../state/reactions.js";
 import { noteEmojiUsed, RECENT_EMOJI_COUNT, recentEmojis, usedEmojis } from "../state/recentEmojis.js";
+import { useSuperQuota } from "../state/superReactions.js";
 import { Empty, RetryState, SearchField, TextAction } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
 import { Icon, type IconName } from "../ui/Icon.js";
 import { List, Row } from "../ui/List.js";
+import type { PressProps } from "../ui/press.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { EMOJI_CATEGORIES, searchEmojis } from "./emojiCatalog.js";
@@ -128,7 +130,7 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
 
   const react = (emoji: string) => {
     touched.current = true;
-    scope.pick(emoji, meanings.get(emoji) ?? null);
+    (scope.fx.current?.pick ?? scope.pick)(emoji, meanings.get(emoji) ?? null);
     noteEmojiUsed(emoji);
     if (start === "actions") void noteHint(groupId, "used");
     onClose();
@@ -145,6 +147,19 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
     setQuery(value);
     setSearching(value !== "");
   };
+
+  // 面板里的表情长按蓄力，蓄满松手发超级回应（FEY-C-16 第 3 节）：发出前关面板，在回应条那里播。
+  const fx = scope.fx.current;
+  const pressFor =
+    canReact && fx
+      ? (emoji: string) =>
+          fx.press(emoji, meanings.get(emoji) ?? null, () => {
+            touched.current = true;
+            noteEmojiUsed(emoji);
+            if (start === "actions") void noteHint(groupId, "used");
+            onClose();
+          })
+      : undefined;
 
   const quick = quickReactionOf(group);
   const label = view === "actions" ? "操作" : view === "pick" ? "双击用的表情" : "全部表情";
@@ -172,6 +187,7 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
                   captions={new Map([...meanings].map(([emoji, meaning]) => [emoji, meaning.meaning]))}
                   selected={mine}
                   onPick={react}
+                  pressFor={pressFor}
                   more={{ emoji: "🙂＋", caption: "全部表情", onClick: () => setView("emoji") }}
                 />
                 <p className="quick-hint">
@@ -222,13 +238,15 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
               )
             }
             roster={
-              view === "emoji" && scope.reactions.counts.length > 0 && !searching
+              view === "emoji" && scope.reactions.counts.length > 0
                 ? {
                     to: pathTo("reactions", { groupId, targetType: target.type, targetId: target.id }),
                     people,
                   }
                 : null
             }
+            searching={searching}
+            pressFor={view === "emoji" ? pressFor : undefined}
             query={query}
             onQuery={search}
             onSearchFocus={() => setSearching(true)}
@@ -240,6 +258,40 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
   );
 }
 
+/** 全部表情面板里“回应”下面一行：今天还剩几次超级回应（以服务器为准，打开面板时重新读）。右边固定留 72×28 的空位（FEY-C-26）。 */
+function SuperQuotaRow() {
+  const quota = useSuperQuota(true);
+  let title: ReactNode = "✦ 超级回应";
+  if (quota && quota.remaining > 0) {
+    title = (
+      <>
+        ✦ 超级回应{" "}
+        <span className="quota-dots" data-ui="super-quota" aria-hidden="true">
+          {Array.from({ length: quota.limit }, (_, index) => (
+            <i
+              // biome-ignore lint/suspicious/noArrayIndexKey: 次数点只按位置区分。
+              key={index}
+              data-used={index >= quota.remaining || undefined}
+              data-next-dot={index === quota.remaining - 1 || undefined}
+            />
+          ))}
+        </span>{" "}
+        剩 {quota.remaining} 次
+      </>
+    );
+  } else if (quota) {
+    // 一行放不下（右边留着空位），按 FEY-C-16 设计说明第 7 节换成两行。
+    return (
+      <Row
+        title={<span data-ui="super-quota">✦ 超级回应 今天用完了</span>}
+        detail="明天 0 点恢复"
+        trailing={<span className="quota-slot" aria-hidden="true" />}
+      />
+    );
+  }
+  return <Row title={title} trailing={<span className="quota-slot" aria-hidden="true" />} />;
+}
+
 interface EmojiBrowserProps {
   mode: "emoji" | "pick";
   /** 当前双击用的表情（选择模式的标题里显示）。 */
@@ -248,8 +300,12 @@ interface EmojiBrowserProps {
   codewords: readonly { emoji: string; meaning: string }[];
   /** 额外能搜到的词：暗号的含义和说明。 */
   extra: ReadonlyMap<string, readonly string[]>;
-  /** “回应 · N 人 查看回应 ›”一行；这条还没有回应、或正在搜索时不显示。 */
+  /** “回应 · N 人 查看回应 ›”一行；这条还没有回应时不显示。 */
   roster: { to: string; people: number | null } | null;
+  /** 点了搜索框：名单行和超级回应次数行收起，把位置让给结果和键盘。 */
+  searching: boolean;
+  /** 表情长按发超级回应（选双击表情时没有）。 */
+  pressFor?: ((emoji: string) => PressProps) | undefined;
   query: string;
   onQuery: (query: string) => void;
   onSearchFocus: () => void;
@@ -264,6 +320,8 @@ function EmojiBrowser({
   codewords,
   extra,
   roster,
+  searching,
+  pressFor,
   query,
   onQuery,
   onSearchFocus,
@@ -301,21 +359,24 @@ function EmojiBrowser({
         <p className="emoji-browser__title">
           双击用的表情 <span className="quick-hint__emoji">{current}</span>
         </p>
-      ) : roster ? (
+      ) : searching ? null : (
         <List>
-          <Row
-            title={roster.people === null ? "回应" : `回应 · ${roster.people} 人`}
-            trailing="查看回应"
-            to={roster.to}
-          />
+          {roster ? (
+            <Row
+              title={roster.people === null ? "回应" : `回应 · ${roster.people} 人`}
+              trailing="查看回应"
+              to={roster.to}
+            />
+          ) : null}
+          <SuperQuotaRow />
         </List>
-      ) : null}
+      )}
       <SearchField value={query} placeholder="搜索表情" onChange={onQuery} onFocus={onSearchFocus} />
       <div className="emoji-browser__body" ref={body} onScroll={onScroll}>
         {query ? (
           results.length ? (
             <Section title="搜索结果">
-              <EmojiGrid variant="dense" emojis={results} selected={selected} onPick={onPick} />
+              <EmojiGrid variant="dense" emojis={results} selected={selected} onPick={onPick} pressFor={pressFor} />
             </Section>
           ) : (
             <Empty>没有找到</Empty>
@@ -329,6 +390,7 @@ function EmojiBrowser({
                   emojis={recentEmojis(RECENT_EMOJI_COUNT)}
                   selected={selected}
                   onPick={onPick}
+                  pressFor={pressFor}
                 />
               </Section>
             </div>
@@ -341,6 +403,7 @@ function EmojiBrowser({
                     captions={new Map(codewords.map((codeword) => [codeword.emoji, codeword.meaning]))}
                     selected={selected}
                     onPick={onPick}
+                    pressFor={pressFor}
                   />
                 </Section>
               </div>
@@ -348,7 +411,13 @@ function EmojiBrowser({
             {EMOJI_CATEGORIES.map((category) => (
               <div key={category.id} data-section={category.id}>
                 <Section title={category.name}>
-                  <EmojiGrid variant="dense" emojis={category.emojis} selected={selected} onPick={onPick} />
+                  <EmojiGrid
+                    variant="dense"
+                    emojis={category.emojis}
+                    selected={selected}
+                    onPick={onPick}
+                    pressFor={pressFor}
+                  />
                 </Section>
               </div>
             ))}

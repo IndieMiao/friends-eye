@@ -253,8 +253,9 @@ html:has(.page[data-tone="preview"]) body {
   left: calc(100% - var(--space-2));
 }
 
-/* 页面内容 */
+/* 页面内容；是定位元素，排在表情动效的粒子层（.fx-back）上面 */
 .page {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -619,6 +620,12 @@ button.chip {
   color: var(--color-accent);
 }
 
+/* 消息和评论下的回应条直接放在页面底色上：选中底色换成看起来一样的不透明色，表情动效的粒子从后面经过时看不到 */
+.message .chip[data-selected="true"],
+.comment .chip[data-selected="true"] {
+  background: var(--color-accent-soft-opaque);
+}
+
 .button {
   display: flex;
   align-items: center;
@@ -923,6 +930,183 @@ button.message__body {
   align-items: center;
   gap: var(--space-3) var(--space-2);
   min-width: 0;
+}
+
+/* 回应条和表情面板里能长按发超级回应的表情：长按不弹系统菜单、不选中文字 */
+[data-press] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* 胶囊里的表情和数字分开，点上时表情放大旋转、数字上下滚 */
+.chip__emoji,
+.chip__count {
+  display: inline-block;
+}
+
+/* 蓄满后按钮发光脉冲 */
+.chip.fx-full,
+.emoji-key.fx-full,
+.row.fx-full {
+  animation: fx-full-pulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes fx-full-pulse {
+  from {
+    filter: brightness(1.05);
+  }
+  to {
+    filter: brightness(1.35);
+  }
+}
+
+/* 表情面板次数行：次数点和右侧给以后商业化留的空位（现在是空的） */
+.quota-dots,
+.fx-pill__dots {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  vertical-align: middle;
+}
+
+.quota-dots i,
+.fx-pill__dots i {
+  width: var(--fx-dot-size);
+  height: var(--fx-dot-size);
+  border-radius: var(--radius-full);
+  background: var(--color-super);
+}
+
+.quota-dots i[data-used],
+.fx-pill__dots i[data-used] {
+  background: var(--color-super-dim);
+}
+
+.quota-dots i[data-next],
+.fx-pill__dots i[data-next] {
+  animation: fx-dot-blink 0.4s steps(2) infinite;
+}
+
+@keyframes fx-dot-blink {
+  50% {
+    background: var(--color-super-dim);
+  }
+}
+
+.quota-slot {
+  display: block;
+  width: var(--quota-slot-width);
+  height: var(--quota-slot-height);
+}
+
+/* 回应名单里发了超级回应的人：✦ 和“重播” */
+.super-replay {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.super-replay__mark {
+  color: var(--color-super);
+}
+
+/* 表情动效的两层：粒子层在页面内容下面，大表情、盖章字和次数气泡在内容上面、导航栏和输入条下面；都不挡点击 */
+.fx-back {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fx-front {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fx-scene {
+  position: absolute;
+  inset: 0;
+}
+
+.fx-front .fx-scene > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+}
+
+.fx-front .fx-scene > .fx-big {
+  display: grid;
+  place-items: center;
+  width: var(--fx-big-size);
+  height: var(--fx-big-size);
+  margin: calc(var(--fx-big-size) / -2) 0 0 calc(var(--fx-big-size) / -2);
+  font-size: var(--fx-big-font-size);
+  line-height: 1;
+  will-change: transform, opacity;
+}
+
+.fx-who {
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-overlay);
+  color: var(--color-text);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-body);
+  white-space: nowrap;
+}
+
+.fx-stamp {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-m);
+  background: linear-gradient(135deg, var(--color-super), var(--color-super-pink));
+  color: var(--color-on-accent);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-body);
+  white-space: nowrap;
+  transform-origin: 0 50%;
+}
+
+.fx-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--fx-pill-height);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-super-border);
+  border-radius: var(--radius-full);
+  background: var(--color-super-soft);
+  color: var(--color-super-text);
+  font-size: var(--font-size-footnote);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.fx-pill[data-tone="out"] {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.fx-ring {
+  overflow: visible;
+  transform-origin: center;
+}
+
+.fx-ring rect {
+  fill: none;
+  stroke-width: var(--fx-ring-width);
+  stroke-linecap: round;
 }
 
 /* 点一下弹出的字幕：浮在底部入口栏或输入条上方居中，不挡点击 */
@@ -1304,8 +1488,9 @@ button.message__body {
   align-items: flex-end;
 }
 
+/* 和 accent-soft 看起来一样，但不透明：表情动效的粒子从气泡后面经过时看不到 */
 .message[data-mine] .message__body {
-  background: var(--color-accent-soft);
+  background: var(--color-accent-soft-opaque);
 }
 
 .comment[data-reply] {

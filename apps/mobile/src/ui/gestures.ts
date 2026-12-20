@@ -27,8 +27,6 @@ export const GESTURE = {
   doubleTapGapMs: 280,
   /** 双击两下落点相距不超过这么多（像素）。 */
   doubleTapDistancePx: 24,
-  /** 回应条上的表情按住不超过这么久松手才算点（再久留给超级回应蓄力）。 */
-  chipTapMaxMs: 220,
   /** 长按成立时轻震多久（支持的手机）。 */
   vibrateMs: 10,
   /** 长按松手后多久内的那一次 click 吞掉：触屏松手时浏览器补发的 click 会落到刚弹出的面板上。 */

@@ -1,6 +1,7 @@
-import { type ButtonHTMLAttributes, type ReactNode, useId, useRef } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, type Ref, useId } from "react";
 import { Link } from "../router/Router.js";
 import { Icon } from "./Icon.js";
+import type { PressProps } from "./press.js";
 
 export function Avatar({ name, size = "m" }: { name: string; size?: "s" | "m" | "l" }) {
   return (
@@ -27,16 +28,17 @@ interface ChipProps {
   selected?: boolean;
   /** 只有图形、读屏念不出意思时（🙂＋、+3）写明做什么。 */
   label?: string;
-  /** 手指或鼠标按住超过这么久（毫秒）松手不算点，留给长按（回应条上的表情留给超级回应）。 */
-  pressMaxMs?: number;
+  /** 可点的胶囊再绑长按手势（回应条上的表情长按蓄力发超级回应，见 ui/press.ts）。 */
+  press?: PressProps | undefined;
+  /** 可点的胶囊的按钮元素（播表情动效时要找到它）。 */
+  ref?: Ref<HTMLButtonElement> | undefined;
   /** 传了就是可去掉的一项（填名字邀请的名单），胶囊带“✕”，点了去掉；removeLabel 给读屏用。 */
   onRemove?: () => void;
   removeLabel?: string;
 }
 
 /** 胶囊；传 to、onClick 或 onRemove 时可点，点按区扩到 44×44。 */
-export function Chip({ children, to, onClick, selected, label, pressMaxMs, onRemove, removeLabel }: ChipProps) {
-  const pressedAt = useRef<number | null>(null);
+export function Chip({ children, to, onClick, selected, label, press, ref, onRemove, removeLabel }: ChipProps) {
   if (onRemove) {
     return (
       <button type="button" className="chip tap-target" aria-label={removeLabel} onClick={onRemove}>
@@ -60,15 +62,9 @@ export function Chip({ children, to, onClick, selected, label, pressMaxMs, onRem
         data-selected={selected}
         aria-pressed={selected}
         aria-label={label}
-        onPointerDown={() => {
-          pressedAt.current = performance.now();
-        }}
-        onClick={() => {
-          const held = pressedAt.current === null ? 0 : performance.now() - pressedAt.current;
-          pressedAt.current = null;
-          if (pressMaxMs !== undefined && held > pressMaxMs) return;
-          onClick();
-        }}
+        ref={ref}
+        {...press}
+        onClick={onClick}
       >
         {children}
       </button>

@@ -1,3 +1,5 @@
+import type { PressProps } from "./press.js";
+
 interface EmojiGridProps {
   emojis: readonly string[];
   /** 已经选中的表情（我点过的）。 */
@@ -12,10 +14,12 @@ interface EmojiGridProps {
   variant?: "grid" | "dense" | "quick" | "labeled";
   /** 跟在最后的一格（长按面板的“全部表情”）。 */
   more?: { emoji: string; caption: string; onClick: () => void } | undefined;
+  /** 每格再绑长按手势（表情面板里长按发超级回应）。 */
+  pressFor?: ((emoji: string) => PressProps) | undefined;
 }
 
 /** 一格一个表情的按钮网格，每格 44×44 起；选中的带选中底色。 */
-export function EmojiGrid({ emojis, selected, onPick, captions, variant = "grid", more }: EmojiGridProps) {
+export function EmojiGrid({ emojis, selected, onPick, captions, variant = "grid", more, pressFor }: EmojiGridProps) {
   return (
     <div className="emoji-grid" data-variant={variant}>
       {emojis.map((emoji) => {
@@ -28,6 +32,7 @@ export function EmojiGrid({ emojis, selected, onPick, captions, variant = "grid"
             className="emoji-key"
             data-selected={on}
             aria-pressed={on}
+            {...pressFor?.(emoji)}
             onClick={() => onPick(emoji)}
           >
             {caption ? (

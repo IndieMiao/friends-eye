@@ -9,6 +9,7 @@ import { resetGroupReactions } from "../src/state/groupReactions.js";
 import { resetOutbox } from "../src/state/outbox.js";
 import { noteEmojiUsed } from "../src/state/recentEmojis.js";
 import { GESTURE } from "../src/ui/gestures.js";
+import { TAP_MAX_MS } from "../src/ui/press.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
 const XIAOMAN = { id: "u1", nickname: "小满" };
@@ -566,10 +567,12 @@ describe("回应条上的表情（第 5 节）", () => {
     await screen.findByText("我十点半才下班");
     const chip = within(bar("我十点半才下班")).getByRole("button", { name: /😂/ });
     fireEvent.pointerDown(chip, { pointerId: 9, pointerType: "touch" });
-    await wait(GESTURE.chipTapMaxMs + 40);
+    await wait(TAP_MAX_MS + 40);
+    fireEvent.pointerUp(chip, { pointerId: 9, pointerType: "touch" });
     fireEvent.click(chip);
     expect(server.calls.some((call) => call.key.startsWith("POST"))).toBe(false);
     fireEvent.pointerDown(chip, { pointerId: 10, pointerType: "touch" });
+    fireEvent.pointerUp(chip, { pointerId: 10, pointerType: "touch" });
     fireEvent.click(chip);
     await waitFor(() => expect(server.calls.some((call) => call.key === `POST ${MSG}`)).toBe(true));
     // 回应条上的表情不出长按面板

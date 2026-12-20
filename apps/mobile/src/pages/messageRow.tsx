@@ -121,7 +121,7 @@ export function useMessageRow(options: MessageOptions) {
       ? () => {
           const emoji = quickReactionOf(group);
           const codeword = group.codewords.find((candidate) => candidate.emoji === emoji);
-          scope.quick(emoji, codeword ? meaningOf(codeword) : null);
+          (scope.fx.current?.quick ?? scope.quick)(emoji, codeword ? meaningOf(codeword) : null);
           noteEmojiUsed(emoji);
         }
       : undefined,
