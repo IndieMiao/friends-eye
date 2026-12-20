@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect } from "react";
 import { useRouter } from "../router/Router.js";
-import { NavBar } from "../ui/NavBar.js";
+import { NavBar, type TitlePicker } from "../ui/NavBar.js";
 import { useCurrentRoute } from "./current.js";
 import { HOME_PATH, parentPath } from "./routes.js";
 
@@ -14,6 +14,10 @@ interface PageProps {
   footer?: ReactNode;
   /** 不显示返回按钮（例如只显示一次的恢复码，确认保存前不让离开）。 */
   hideBack?: boolean;
+  /** 标题做成下拉（可见范围预览切换以哪个群的成员看）。 */
+  titlePicker?: TitlePicker | undefined;
+  /** preview：可见范围预览，整页底色和导航栏换成预览色，和本人视图区分开。 */
+  tone?: "preview" | undefined;
   children: ReactNode;
 }
 
@@ -21,7 +25,7 @@ interface PageProps {
  * 页面骨架：顶部导航栏 + 内容。四个入口首页没有返回按钮，其它页面都有：
  * 应用内有上一页时退回上一页，直接打开的深链接退到路由表里登记的上级页面。
  */
-export function Page({ title, subtitle, actions, footer, hideBack = false, children }: PageProps) {
+export function Page({ title, subtitle, actions, footer, hideBack = false, titlePicker, tone, children }: PageProps) {
   const resolved = useCurrentRoute();
   const { back } = useRouter();
   const isTabHome = Boolean(resolved?.route.tab);
@@ -36,9 +40,13 @@ export function Page({ title, subtitle, actions, footer, hideBack = false, child
         title={title}
         subtitle={subtitle}
         actions={actions}
+        titlePicker={titlePicker}
+        tone={tone}
         onBack={isTabHome || hideBack ? undefined : () => back(resolved ? parentPath(resolved) : HOME_PATH)}
       />
-      <div className="page">{children}</div>
+      <div className="page" data-tone={tone}>
+        {children}
+      </div>
       {footer ? <div className="page-footer">{footer}</div> : null}
     </>
   );
