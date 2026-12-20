@@ -572,3 +572,71 @@ describe("本人没有自填简介、标签的接口", () => {
     );
   });
 });
+
+describe("邀请上的首条印象（FEY-C-22，交互稿 v2 A5）", () => {
+  it("进群时作为邀请人写的一条送到新人的待收；收下后出现在主页，跳过就留在待收", async () => {
+    const invite = await createInvite(t, food, azhe.cookie, { impression: "每次聚餐都是她找的店，从没踩过雷。" });
+    const joined = await accept(t, { token: invite.token, code: invite.code, nickname: "老K" });
+    expect(joined.statusCode).toBe(200);
+    const entryId = joined.json().impressionEntryId as string;
+    expect(entryId).toEqual(expect.any(String));
+    const laok: Member = {
+      cookie: joined.headers["set-cookie"]?.toString().split(";")[0] ?? "",
+      userId: joined.json().user.id,
+      recoveryCode: "",
+    };
+    tick(t);
+
+    // 跳过：留在待收，主页上还没有；作者那边是“等对方收下”。
+    const pending = (await inbox(laok)).json().entries;
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      id: entryId,
+      kind: "story",
+      author: { id: azhe.userId, nickname: "阿哲" },
+      group: { id: food, name: "深夜食堂" },
+      text: "每次聚餐都是她找的店，从没踩过雷。",
+      source: null,
+      tag: null,
+    });
+    expect((await myProfile(laok)).json()).toMatchObject({ pendingCount: 1, entries: [] });
+    expect(ids(await memberProfile(food, laok, azhe))).toEqual([]);
+    expect((await sentList(azhe)).json().entries[0]).toMatchObject({ id: entryId, status: "waiting" });
+
+    // 收下：出现在主页，同群的人（入群在送出之前）看得到。
+    expect((await acceptIt(entryId, laok)).statusCode).toBe(200);
+    expect(ids(await myProfile(laok))).toEqual([entryId]);
+    expect(ids(await memberProfile(food, laok, xiaolu))).toEqual([entryId]);
+    expect(ids(await inbox(laok))).toEqual([]);
+  });
+
+  it("没写印象、或者新人不收邀请人的投稿时不送", async () => {
+    const plain = await createInvite(t, food, azhe.cookie);
+    const joined = await accept(t, { token: plain.token, code: plain.code, nickname: "老K" });
+    expect(joined.json().impressionEntryId).toBeNull();
+
+    // 小满拒收了阿琪，再被阿琪邀请进一个新群时，阿琪的印象不进她的待收。
+    expect(
+      (
+        await t.app.inject({
+          method: "PUT",
+          url: `/api/privacy/refusals/${aqi.userId}`,
+          headers: { cookie: xiaoman.cookie },
+        })
+      ).statusCode,
+    ).toBeLessThan(300);
+    const created = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      headers: { cookie: aqi.cookie },
+      payload: { groupCode: t.groupCode(), name: "周三羽毛球" },
+    });
+    expect(created.statusCode).toBe(201);
+    const third = created.json().group.id as string;
+    const withImpression = await createInvite(t, third, aqi.cookie, { impression: "球拍比人先到" });
+    const refused = await accept(t, { token: withImpression.token, code: withImpression.code }, xiaoman.cookie);
+    expect(refused.statusCode).toBe(200);
+    expect(refused.json()).toMatchObject({ impression: "球拍比人先到", impressionEntryId: null });
+    expect(ids(await inbox(xiaoman))).toEqual([]);
+  });
+});

@@ -6,6 +6,7 @@ import {
 } from "@friends-eye/shared";
 import { type FormEvent, useState } from "react";
 import { acceptFailureText, acceptInvite, fetchMe, isInviteGone, previewInvite } from "../api/account.js";
+import { acceptEntry, entryFailureText } from "../api/profile.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
@@ -14,15 +15,16 @@ import { useRouter } from "../router/Router.js";
 import { Button, Empty, ErrorText, Field, Quote } from "../ui/atoms.js";
 import { NavAction } from "../ui/NavBar.js";
 import { InviteHead } from "./parts.js";
+import { ScopeLine } from "./profileParts.js";
 import { RecoveryCodeStep } from "./recovery.js";
 
 /** 内测码里允许的分隔符（空格、连字符）不算长度。 */
 const codeLength = (code: string) => code.replace(/[\s-]/g, "").length;
 
-type Step = { kind: "join" } | { kind: "recovery" } | { kind: "impression" } | { kind: "joined" };
+type Step = { kind: "join" } | { kind: "recovery" } | { kind: "impression" } | { kind: "joined"; accepted: boolean };
 
 /**
- * 打开邀请链接 /i/<令牌>：A4 输内测码和昵称 → 新账号先保存恢复码 → A5 首条印象（有才显示）→ A6 进群。
+ * 打开邀请链接 /i/<令牌>：A4 输内测码和昵称 → 新账号先保存恢复码 → A5 首条印象（有才显示，收下写进主页，跳过留在待收）→ A6 进群。
  * 加入成功后账号已经建好，恢复码只在这一刻拿得到，所以紧接着先显示它，确认已保存之前不能离开。
  * 整个流程只存在这个页面的内存里：中途离开再打开同一链接从头开始，已输入的码不保留。
  */
@@ -33,13 +35,14 @@ export function InvitePage() {
   const [step, setStep] = useState<Step>({ kind: "join" });
 
   if (joined && step.kind !== "join") {
-    const afterRecovery = () => setStep(joined.impression ? { kind: "impression" } : { kind: "joined" });
+    const afterRecovery = () =>
+      setStep(joined.impression ? { kind: "impression" } : { kind: "joined", accepted: false });
     if (step.kind === "recovery" && joined.recoveryCode) {
       return <RecoveryCodeStep code={joined.recoveryCode} onDone={afterRecovery} />;
     }
     if (step.kind === "impression")
-      return <ImpressionStep joined={joined} onDecide={() => setStep({ kind: "joined" })} />;
-    return <JoinedStep joined={joined} />;
+      return <ImpressionStep joined={joined} onDecide={(accepted) => setStep({ kind: "joined", accepted })} />;
+    return <JoinedStep joined={joined} accepted={step.kind === "joined" && step.accepted} />;
   }
 
   if (preview.state === "loading") return <Page title="邀请">{null}</Page>;
@@ -65,7 +68,7 @@ export function InvitePage() {
       onJoined={(result) => {
         setJoined(result);
         if (result.recoveryCode) setStep({ kind: "recovery" });
-        else setStep(result.impression ? { kind: "impression" } : { kind: "joined" });
+        else setStep(result.impression ? { kind: "impression" } : { kind: "joined", accepted: false });
       }}
     />
   );
@@ -145,32 +148,54 @@ function JoinStep({
 }
 
 /**
- * A5 首条印象：收下或先跳过。
- * 收下还没有写入后端（等主页投稿那张卡），所以这里和 A6 都不写“谁能看到”“已放进主页”这类结果。
+ * A5 首条印象：它已作为邀请人写的一条送到了你的待收（FEY-C-22）。
+ * “收下”点了就提交，成功后放进主页；失败在按钮旁原位提示，可重试。“先跳过”就留在待收，以后在 关于我 › 待收 再处理。
  */
-function ImpressionStep({ joined, onDecide }: { joined: InviteAcceptResponse; onDecide: () => void }) {
-  const { group, inviterNickname } = joined;
+function ImpressionStep({ joined, onDecide }: { joined: InviteAcceptResponse; onDecide: (accepted: boolean) => void }) {
+  const { group, inviterNickname, impressionEntryId } = joined;
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const keep = async () => {
+    if (!impressionEntryId || sending) return;
+    setSending(true);
+    setError(null);
+    const result = await acceptEntry(impressionEntryId);
+    setSending(false);
+    if (result.ok) onDecide(true);
+    else setError(entryFailureText(result, "收下"));
+  };
   return (
     <Page
       title={`${inviterNickname}写给你`}
       actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "impression", targetId: group.id })} />}
     >
       <Quote by={`${inviterNickname} · ${group.name}`}>“{joined.impression}”</Quote>
+      {impressionEntryId ? <ScopeLine groupId={group.id} prefix="收下后 " others={false} /> : null}
       <div className="actions">
-        <Button onClick={onDecide}>收下</Button>
-        <Button variant="secondary" onClick={onDecide}>
-          先跳过
-        </Button>
+        {impressionEntryId ? (
+          <>
+            <Button disabled={sending} onClick={() => void keep()}>
+              {sending ? "正在收下" : "收下"}
+            </Button>
+            <Button variant="secondary" disabled={sending} onClick={() => onDecide(false)}>
+              先跳过
+            </Button>
+            {error ? <ErrorText>{error}</ErrorText> : null}
+          </>
+        ) : (
+          <Button onClick={() => onDecide(false)}>继续</Button>
+        )}
       </div>
     </Page>
   );
 }
 
-/** A6 已进群。 */
-function JoinedStep({ joined }: { joined: InviteAcceptResponse }) {
+/** A6 已进群：收下了首条印象时如实写“已收下，放在你的主页”。 */
+function JoinedStep({ joined, accepted }: { joined: InviteAcceptResponse; accepted: boolean }) {
   const { navigate } = useRouter();
   return (
     <Page title={`已加入 ${joined.group.name}`} hideBack>
+      {accepted ? <p className="lead">已收下，放在你的主页</p> : null}
       <div className="actions">
         <Button onClick={() => navigate(pathTo("group", { groupId: joined.group.id }), { replace: true })}>
           进群看看

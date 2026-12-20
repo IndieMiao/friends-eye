@@ -42,20 +42,6 @@ export interface SecretCode {
   uses: number;
 }
 
-export interface InboxItem {
-  id: string;
-  fromId: string;
-  groupId: string;
-  title: string;
-}
-
-export interface Entry {
-  id: string;
-  title: string;
-  byId: string;
-  groupId: string;
-}
-
 export const ME_ID = "m1";
 
 export const MEMBERS: readonly Member[] = [
@@ -86,39 +72,12 @@ export const SECRET_CODES: readonly SecretCode[] = [
   { id: "c2", emoji: "🌙", meaning: "今晚通宵", setterId: "m3", uses: 4 },
 ];
 
-export const INBOX: readonly InboxItem[] = [
-  { id: "i1", fromId: "m2", groupId: "g1", title: "🍜 人形美食地图" },
-  { id: "i2", fromId: "m3", groupId: "g1", title: "蹲在门口看菜单" },
-];
-
-export const TAGS: readonly Entry[] = [
-  { id: "e1", title: "🍜 人形美食地图", byId: "m2", groupId: "g1" },
-  { id: "e2", title: "📸 全员摄影师", byId: "m4", groupId: "g2" },
-  { id: "e3", title: "🌙 夜猫子", byId: "m3", groupId: "g1" },
-];
-
-export const LENS: readonly Entry[] = [
-  { id: "e4", title: "看菜单", byId: "m3", groupId: "g1" },
-  { id: "e5", title: "阳台", byId: "m4", groupId: "g2" },
-];
-
-export const QUOTES: readonly Entry[] = [
-  { id: "e6", title: "“她每次都说随便吃，收藏夹里有 47 家面馆。”", byId: "m2", groupId: "g1" },
-];
-
-export const STORIES: readonly Entry[] = [{ id: "e7", title: "“大雨那天她带了三把伞…”", byId: "m4", groupId: "g2" }];
-
 const UNKNOWN_GROUP: Group = { id: "", name: "群聊", memberCount: 0, preview: "", time: "" };
 const UNKNOWN_MEMBER: Member = { id: "", name: "朋友", handle: "" };
 
 /** 按地址里的编号找群，找不到返回 undefined，由页面显示空状态。 */
 export function findGroup(id: string | undefined): Group | undefined {
   return GROUPS.find((group) => group.id === id);
-}
-
-/** 按地址里的编号找成员，找不到返回 undefined，由页面显示空状态。 */
-export function findMember(id: string | undefined): Member | undefined {
-  return MEMBERS.find((member) => member.id === id);
 }
 
 /** 占位数据内部互相引用时用，编号一定存在。 */
@@ -133,8 +92,4 @@ export function memberById(id: string | undefined): Member {
 
 export function photoById(id: string | undefined): Photo | undefined {
   return PHOTOS.find((photo) => photo.id === id);
-}
-
-export function entryById(id: string | undefined): Entry | undefined {
-  return [...TAGS, ...LENS, ...QUOTES, ...STORIES].find((entry) => entry.id === id);
 }

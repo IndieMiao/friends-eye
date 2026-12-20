@@ -11,10 +11,11 @@ import {
 import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { AccountSettings } from "../config.js";
 import type { Db } from "../db/index.js";
-import { groups, invites, memberships, users } from "../db/schema.js";
+import { groups, invites, memberships, profileEntries, users } from "../db/schema.js";
 import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
 import { ApiFailure, forbidden, invalidInput } from "./errors.js";
 import { isMember, requireMember } from "./groups.js";
+import { isEntriesClosed } from "./privacy.js";
 import { hashesEqual, hashInviteCode, hashToken, newInviteCode, newInviteToken, randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
 
@@ -169,6 +170,33 @@ export interface AcceptResult {
 type AcceptOutcome = { ok: true; result: AcceptResult } | { ok: false; failure: ApiFailure };
 
 /**
+ * 邀请上的首条印象（交互稿 v2 A5）：进群时作为邀请人写的一条，先送到新成员的待收，
+ * 新成员点“收下”才出现在主页上，“先跳过”就一直留在待收（G1）。
+ * 邀请人已经不在群里、或者新成员不收邀请人的投稿（拒收、关了这个群、有屏蔽）时不送，返回 null。
+ */
+function sendImpression(tx: Q, invite: InviteRow, userId: string, now: Date): string | null {
+  if (invite.impression === null || invite.inviterId === userId) return null;
+  if (!isMember(tx, invite.groupId, invite.inviterId)) return null;
+  if (isEntriesClosed(tx, invite.groupId, invite.inviterId, userId)) return null;
+  const id = randomId();
+  tx.insert(profileEntries)
+    .values({
+      id,
+      groupId: invite.groupId,
+      authorId: invite.inviterId,
+      recipientId: userId,
+      kind: "story",
+      text: invite.impression,
+      tag: null,
+      status: "pending",
+      clientId: null,
+      createdAt: now,
+    })
+    .run();
+  return id;
+}
+
+/**
  * 接受邀请。整个过程在一个 IMMEDIATE 事务里：
  * - 输错内测码时累加错误次数，到上限就锁定；错误次数要落库，所以失败也提交事务，出了事务再报错。
  * - 输对时用条件更新扣减用量（没撤销、没锁定、没过期、还有余量才扣），
@@ -238,11 +266,13 @@ export function acceptInvite(db: Db, input: AcceptInput, settings: AccountSettin
         .where(eq(groups.id, invite.groupId))
         .get();
       if (!context) throw new Error("邀请对应的群或邀请人不存在");
+      const impressionEntryId = sendImpression(tx, invite, user.id, now);
       const response: InviteAcceptResponse = {
         user,
         group: { id: invite.groupId, name: context.groupName },
         inviterNickname: context.inviterNickname,
         impression: invite.impression,
+        impressionEntryId,
       };
       if (recoveryCode !== undefined) response.recoveryCode = recoveryCode;
       return { ok: true, result: { response, sessionToken } };

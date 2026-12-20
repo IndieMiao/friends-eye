@@ -171,6 +171,11 @@ export interface InviteAcceptResponse extends AccountCreatedFields {
   group: GroupSummary;
   inviterNickname: string;
   impression: string | null;
+  /**
+   * 有印象时，它已作为邀请人写的一条送到新成员的待收（FEY-C-22，交互稿 v2 A5）：
+   * 用 PROFILE_API_PATHS.acceptEntry 收下，跳过就留在待收。没有印象或没送成（邀请人已退群、不收他的投稿）时为 null。
+   */
+  impressionEntryId: string | null;
 }
 
 export interface GroupWelcomeResponse {
