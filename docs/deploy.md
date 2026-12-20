@@ -1,0 +1,300 @@
+# friends-eye 部署说明
+
+适用版本：0.1.0。部署包里也带着这份说明（`DEPLOY.md`）。
+
+一台机器上跑一个后端进程：它同时提供接口（`/api/...`）和手机端页面，数据存在一个 SQLite 文件和一个照片目录里。对外由 HTTPS 反向代理（Caddy 或 nginx）接进来，后端本身只监听本机。
+
+## 1. 机器要求
+
+| 项目       | 要求                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------- |
+| 系统和架构 | 和打包的机器一致。默认包是 `linux-x64`（glibc，如 Debian 12、Ubuntu 22.04 及以上）                    |
+| Node       | **24.x**（和打包时同一个大版本；原生模块 better-sqlite3、sharp 按 Node 大版本编译，换成 25 会起不来） |
+| 反向代理   | 能做 HTTPS 的 Caddy 或 nginx，有域名和证书                                                            |
+| 磁盘       | 程序约 100 MB；数据看照片多少，每张处理后约几百 KB 到几 MB                                            |
+
+不需要装 pnpm、编译工具或 sqlite3 命令行。部署机器和打包机器的系统或架构不同（比如 arm64 服务器、macOS）时，在目标平台上重新打包。
+
+## 2. 打包
+
+在仓库根目录（需要 Node 24 和 corepack）：
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+pnpm release
+```
+
+`pnpm release` 依次做这些事：检查各包版本号一致 → `pnpm build`（类型检查、编译后端、构建手机端）→ 取后端的生产依赖 → 组装 → 打包并算 SHA-256。产出在 `release/`：
+
+```
+release/friends-eye-0.1.0-linux-x64.tar.gz          部署包
+release/friends-eye-0.1.0-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
+release/friends-eye-0.1.0/                          打包用的临时目录，可以删
+```
+
+包解开是一个目录 `friends-eye-0.1.0/`：
+
+```
+dist/src/        后端（编译好的 JS）
+drizzle/         数据库迁移，启动时自动执行
+public/          手机端静态文件（index.html、assets/、sw.js 等）
+node_modules/    后端的生产依赖（含原生模块）
+package.json     版本号和两条命令：npm start、npm run admin
+BUILD.txt        版本、提交、Node 版本、平台、打包时间
+DEPLOY.md        本说明
+```
+
+## 3. 安装
+
+以下用这几个位置举例，可以换：
+
+| 放什么               | 位置                                    | 属主                       |
+| -------------------- | --------------------------------------- | -------------------------- |
+| 程序（每版一个目录） | `/opt/friends-eye/releases/0.1.0/`      | root，只读即可             |
+| 当前版本             | `/opt/friends-eye/current` → 上面的目录 | root                       |
+| 数据库               | `/var/lib/friends-eye/friends-eye.db`   | friends-eye                |
+| 照片                 | `/var/lib/friends-eye/photos/`          | friends-eye                |
+| 环境变量             | `/etc/friends-eye/friends-eye.env`      | root:friends-eye，权限 640 |
+
+```sh
+# 校验并解开
+sha256sum -c friends-eye-0.1.0-linux-x64.tar.gz.sha256
+sudo mkdir -p /opt/friends-eye/releases
+sudo tar -xzf friends-eye-0.1.0-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.1.0 /opt/friends-eye/releases/0.1.0
+sudo ln -sfn /opt/friends-eye/releases/0.1.0 /opt/friends-eye/current
+
+# 运行用户和数据目录（数据目录要能写，程序目录不用）
+sudo useradd --system --home /var/lib/friends-eye --shell /usr/sbin/nologin friends-eye
+sudo install -d -o friends-eye -g friends-eye -m 750 /var/lib/friends-eye /var/lib/friends-eye/photos
+sudo install -d -m 755 /etc/friends-eye
+```
+
+`/etc/friends-eye/friends-eye.env`（`sudo install -m 640 -g friends-eye /dev/null /etc/friends-eye/friends-eye.env` 后编辑）：
+
+```sh
+HOST=127.0.0.1
+PORT=3000
+DATABASE_PATH=/var/lib/friends-eye/friends-eye.db
+FEY_PHOTO_DIR=/var/lib/friends-eye/photos
+FEY_TRUST_PROXY=127.0.0.1,::1
+```
+
+## 4. 环境变量
+
+部署时要关心的：
+
+| 环境变量            | 作用                                                                                                  | 默认值                |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | --------------------- |
+| `HOST`              | 监听地址。放在本机反向代理后面就保持 `127.0.0.1`，不要对外监听                                        | `127.0.0.1`           |
+| `PORT`              | 监听端口                                                                                              | `3000`                |
+| `DATABASE_PATH`     | SQLite 文件。**写绝对路径**，相对路径按启动时的工作目录算；目录不存在会自动建                         | `data/friends-eye.db` |
+| `FEY_PHOTO_DIR`     | 照片目录。**写绝对路径**                                                                              | `data/photos`         |
+| `FEY_TRUST_PROXY`   | 信任哪些反向代理转来的 `X-Forwarded-For`：代理的地址或网段，逗号分隔，比如 `127.0.0.1,::1`。见第 6 节 | 不设（不信任）        |
+| `FEY_STATIC_DIR`    | 手机端静态文件目录。一般不用设，默认用包里的 `public/`；设了但目录里没有 `index.html` 会启动失败      | 包里的 `public/`      |
+| `FEY_COOKIE_SECURE` | 登录 Cookie 带不带 Secure。走 HTTPS 时保持默认；设成 `false` 只用于局域网 http 调试                   | `true`                |
+
+邀请次数、有效天数、试码频率、照片大小上限、表情回应和超级回应等业务上的默认值都能用环境变量改，完整清单在仓库 `README.md` 的环境变量表。值写错（比如该是正整数却写了 0）时后端拒绝启动，并在日志里写明是哪个变量。
+
+## 5. 启动
+
+先在前台试一次（会自动执行数据库迁移）：
+
+```sh
+sudo -u friends-eye sh -c 'set -a; . /etc/friends-eye/friends-eye.env; set +a; cd /opt/friends-eye/current && node dist/src/index.js'
+```
+
+日志是一行一条 JSON，能看到 `"friends-eye 后端启动"`（带版本号）和 `Server listening at http://127.0.0.1:3000`。另开一个终端：
+
+```sh
+curl -s http://127.0.0.1:3000/api/health          # {"status":"ok"}
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/me/settings   # 200（返回 index.html）
+```
+
+没问题后 Ctrl+C，交给 systemd 常驻。`/etc/systemd/system/friends-eye.service`：
+
+```ini
+[Unit]
+Description=friends-eye
+After=network.target
+
+[Service]
+Type=simple
+User=friends-eye
+Group=friends-eye
+WorkingDirectory=/opt/friends-eye/current
+EnvironmentFile=/etc/friends-eye/friends-eye.env
+ExecStart=/usr/bin/node dist/src/index.js
+Restart=on-failure
+RestartSec=3
+# 数据目录之外都只读
+ProtectSystem=strict
+ReadWritePaths=/var/lib/friends-eye
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`ExecStart` 里的 node 路径按实际安装位置写（`command -v node`）。
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now friends-eye
+journalctl -u friends-eye -f
+```
+
+收到 SIGTERM 时后端会处理完手上的请求、关掉数据库再退出。
+
+## 6. HTTPS 反向代理
+
+后端只说 http，HTTPS 由反向代理做；登录 Cookie 默认带 Secure，所以用户**必须**通过 https 打开，直接用 http 访问会登不上。
+
+反向代理把所有路径原样转给后端即可，不需要在代理上配前端路由回退（见第 7 节）。
+
+**Caddy**（自动申请证书）：
+
+```
+fey.example.com {
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy 127.0.0.1:3000
+}
+```
+
+**nginx**：
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name fey.example.com;
+    ssl_certificate     /etc/letsencrypt/live/fey.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/fey.example.com/privkey.pem;
+
+    # 照片上传上限默认 20 MB（FEY_PHOTO_MAX_BYTES），这里留点余量
+    client_max_body_size 25m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 80;
+    server_name fey.example.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+**信任代理（`FEY_TRUST_PROXY`）**：试码次数（内测码、建群码、恢复码、转移码）按客户端 IP 限制。经过反向代理后，后端看到的对端地址都是代理自己；不设 `FEY_TRUST_PROXY` 时所有用户会被算成同一个 IP，共用一份额度（默认 10 分钟 30 次），人多时会互相挤掉。
+
+- 代理在本机：`FEY_TRUST_PROXY=127.0.0.1,::1`，`HOST` 保持 `127.0.0.1`。
+- 代理在另一台机器：`HOST` 设成本机内网地址，`FEY_TRUST_PROXY` 设成代理的内网地址或网段（如 `10.0.0.5` 或 `10.0.0.0/24`），并用防火墙只放代理连进来。
+- 只写代理的地址，不要写 `0.0.0.0/0` 之类的大网段：被信任的地址发来的 `X-Forwarded-For` 会被当真，写宽了别人就能伪造 IP 绕过限制。不支持 `true` 或按跳数信任。
+- 后端按 `X-Forwarded-For` 从右往左取第一个不在信任名单里的地址当客户端地址；Caddy 默认、nginx 用上面的 `$proxy_add_x_forwarded_for` 都是追加，客户端自己伪造的前几段不会被采用。
+
+## 7. 静态文件和前端路由
+
+后端在接口之外顺带提供 `public/` 里的手机端：
+
+- 有这个文件就返回它；`/assets/` 下的文件名带内容哈希，按一年缓存（`immutable`）；`index.html`、`sw.js`、`manifest.webmanifest` 等每次都向服务器确认（`no-cache`），发新版后用户刷新就能拿到。
+- 没有这个文件、且路径最后一段不带扩展名（前端路由，比如 `/me/settings`、`/groups/…`），返回 `index.html`，所以刷新任意页面都能打开。
+- 带扩展名但不存在的（比如旧版本的脚本）返回 404，不拿首页冒充。
+- `/api` 下的路径只走接口，没有的接口照常返回 404。
+
+## 8. 数据库迁移
+
+后端每次启动时自动执行 `drizzle/` 里还没执行过的迁移，执行过的会跳过；运营命令（第 10 节）也会先做同样的检查。不需要手动跑迁移。
+
+迁移只往前走。升级前先备份（第 9 节）；新版本有问题要回到旧版本时，用升级前的备份恢复数据库，不能只换回旧程序。
+
+## 9. 数据目录和备份
+
+要备份的只有两样：
+
+| 内容   | 位置                                                                  |
+| ------ | --------------------------------------------------------------------- |
+| 数据库 | `DATABASE_PATH`，运行中旁边还会有 `-wal`、`-shm` 两个文件（WAL 模式） |
+| 照片   | `FEY_PHOTO_DIR` 整个目录                                              |
+
+程序目录、环境变量文件可以随时从部署包和本说明重建（环境变量文件建议另存一份）。
+
+**不要在后端运行时直接 `cp` 数据库文件**：WAL 模式下最近的写入可能还在 `-wal` 里，单拷主文件会丢数据甚至拷出损坏的库。用自带的备份命令，后端开着也能备，得到的是一个完整、独立的库文件：
+
+```sh
+sudo -u friends-eye sh -c 'set -a; . /etc/friends-eye/friends-eye.env; set +a; cd /opt/friends-eye/current && node dist/src/cli/admin-main.js db backup --to /var/backups/friends-eye/db-$(date +%Y%m%d-%H%M%S).db'
+sudo rsync -a /var/lib/friends-eye/photos/ /var/backups/friends-eye/photos/
+```
+
+先备数据库、再备照片：这样备份里的每条记录对应的照片都在（多出几张没人引用的照片无妨）。备份文件已存在时命令拒绝执行，不会覆盖旧备份。备份目录要事先建好并让 friends-eye 能写（`sudo install -d -o friends-eye -g friends-eye -m 750 /var/backups/friends-eye`）；`--to` 的目录不存在时命令会自己建。
+
+可以放进 friends-eye 用户的 crontab 每天跑一次，并把 `/var/backups/friends-eye` 再同步到别的机器；旧的数据库备份按需清理。
+
+**恢复**：
+
+```sh
+sudo systemctl stop friends-eye
+sudo -u friends-eye rm -f /var/lib/friends-eye/friends-eye.db-wal /var/lib/friends-eye/friends-eye.db-shm
+sudo -u friends-eye cp /var/backups/friends-eye/db-20261220-030000.db /var/lib/friends-eye/friends-eye.db
+sudo rsync -a --delete /var/backups/friends-eye/photos/ /var/lib/friends-eye/photos/
+sudo chown -R friends-eye:friends-eye /var/lib/friends-eye
+sudo systemctl start friends-eye
+```
+
+## 10. 生成建群码和其他运营命令
+
+建群码发给种子用户，凭码建群；用过即失效，明文只在命令输出里显示这一次（库里只存哈希）。命令直接读写 `DATABASE_PATH` 指向的库，后端开着也能用：
+
+```sh
+sudo -u friends-eye sh -c 'set -a; . /etc/friends-eye/friends-eye.env; set +a; cd /opt/friends-eye/current && node dist/src/cli/admin-main.js group-code create'
+# 可设次数和天数：… group-code create --uses 3 --days 14
+```
+
+输出：
+
+```
+建群码：XXXX-XXXX-XXXX
+可用 1 次，2026-12-27T08:00:00.000Z 前有效。只显示这一次，请直接发给种子用户。
+```
+
+一定要带上环境变量文件再运行：不带的话 `DATABASE_PATH` 用默认的相对路径，会在当前目录另建一个空库，生成的码在线上用不了。
+
+其他命令（同样的前缀）：
+
+```sh
+… node dist/src/cli/admin-main.js reports export > reports.jsonl              # 导出举报，每行一条 JSON
+… node dist/src/cli/admin-main.js reports export --since 2026-12-01T00:00:00Z
+… node dist/src/cli/admin-main.js db backup --to <备份文件>                   # 见第 9 节
+```
+
+## 11. 升级和回滚
+
+```sh
+# 先备份（第 9 节），再解开新版本
+sudo tar -xzf friends-eye-0.2.0-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.2.0 /opt/friends-eye/releases/0.2.0
+sudo ln -sfn /opt/friends-eye/releases/0.2.0 /opt/friends-eye/current
+sudo systemctl restart friends-eye
+curl -s http://127.0.0.1:3000/api/health
+```
+
+回滚：把 `current` 指回旧目录，并按第 9 节用升级前的备份恢复数据库（新版本可能已经执行了新的迁移）。
+
+## 12. 排查
+
+| 现象                                        | 看哪里                                                                                                           |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 起不来                                      | `journalctl -u friends-eye`：环境变量写错、Node 版本不对（原生模块报 `NODE_MODULE_VERSION`）、数据目录没有写权限 |
+| `/api/health` 返回 503 `{"status":"error"}` | 数据库打不开：检查 `DATABASE_PATH` 和权限                                                                        |
+| 页面打得开但登不上                          | 是不是用 http 打开的；代理有没有把 `Set-Cookie` 原样转回                                                         |
+| 大家频繁看到“尝试太频繁”                    | `FEY_TRUST_PROXY` 没设或写错（第 6 节）                                                                          |
+| 发照片失败（413）                           | 代理的请求体上限（`client_max_body_size` / `max_size`）比 `FEY_PHOTO_MAX_BYTES` 小                               |
+| 设置页的版本号                              | 手机端 关于我 › 设置 › 关于 › 版本；后端启动日志里也有                                                           |

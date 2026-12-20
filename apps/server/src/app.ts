@@ -14,6 +14,7 @@ import type { Db } from "./db/index.js";
 import { ApiFailure } from "./domain/errors.js";
 import { fixedAllowance, type SuperReactionAllowance } from "./domain/super-reactions.js";
 import { AttemptLimiter } from "./http/rate-limit.js";
+import { registerStaticFiles } from "./http/static.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerChatRoutes } from "./routes/chat.js";
 import type { RouteContext } from "./routes/context.js";
@@ -39,6 +40,8 @@ export interface AppDeps {
   superReactionAllowance?: SuperReactionAllowance;
   /** 当前时间；测试里注入以模拟过期。 */
   now?: () => Date;
+  /** 手机端构建产物的目录（含 index.html）；传了就一并提供静态文件，前端路由回退到 index.html。 */
+  staticDir?: string | undefined;
 }
 
 export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): FastifyInstance {
@@ -90,5 +93,6 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   registerPrivacyRoutes(app, ctx);
   registerFriendRoutes(app, ctx);
   registerGestureRoutes(app, ctx);
+  if (deps.staticDir !== undefined) registerStaticFiles(app, deps.staticDir);
   return app;
 }

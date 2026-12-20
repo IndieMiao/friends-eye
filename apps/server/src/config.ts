@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import {
   ACCOUNT_DEFAULTS,
   CHAT_DEFAULTS,
@@ -57,12 +58,21 @@ export interface ReactionSettings {
   longPressHintLimit: number;
 }
 
+/**
+ * 信任哪些反向代理转来的 X-Forwarded-For：false 不信任（直接对外时），列表是代理的地址或网段（CIDR）。
+ * 只有信任了，按 IP 限次数才认得出真实的客户端。不支持按跳数信任：Fastify 对跳数一律不信任（无法核对直连的对端）。
+ */
+export type TrustProxy = false | string[];
+
 export interface ServerConfig {
   host: string;
   port: number;
   databasePath: string;
   /** 照片文件的存放目录（相对后端的工作目录）。 */
   photoDir: string;
+  /** 手机端构建产物的目录；不设时用打包里的 public/（有的话）。 */
+  staticDir: string | undefined;
+  trustProxy: TrustProxy;
   account: AccountSettings;
   photos: PhotoSettings;
   reactions: ReactionSettings;
@@ -211,6 +221,27 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
   return settings;
 }
 
+const CIDR_SUFFIX = /^\/\d{1,3}$/;
+
+/** FEY_TRUST_PROXY：空或 false 不信任；否则是逗号分隔的代理地址或网段，比如 127.0.0.1,10.0.0.0/8。 */
+export function readTrustProxy(env: NodeJS.ProcessEnv = process.env): TrustProxy {
+  const raw = env.FEY_TRUST_PROXY?.trim();
+  if (raw === undefined || raw === "" || raw === "false") return false;
+  const entries = raw.split(",").map((part) => part.trim());
+  for (const entry of entries) {
+    const slash = entry.indexOf("/");
+    const address = slash === -1 ? entry : entry.slice(0, slash);
+    const suffix = slash === -1 ? "" : entry.slice(slash);
+    const family = isIP(address);
+    const maxBits = family === 4 ? 32 : 128;
+    const validSuffix = suffix === "" || (CIDR_SUFFIX.test(suffix) && Number(suffix.slice(1)) <= maxBits);
+    if (family === 0 || !validSuffix) {
+      throw new Error(`FEY_TRUST_PROXY 要写反向代理的地址或网段（逗号分隔，比如 127.0.0.1），当前是 ${raw}`);
+    }
+  }
+  return entries;
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const port = env.PORT === undefined || env.PORT === "" ? DEFAULT_PORT : Number(env.PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -221,6 +252,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     port,
     databasePath: env.DATABASE_PATH || DEFAULT_DATABASE_PATH,
     photoDir: env.FEY_PHOTO_DIR || DEFAULT_PHOTO_DIR,
+    staticDir: env.FEY_STATIC_DIR || undefined,
+    trustProxy: readTrustProxy(env),
     account: readAccountSettings(env),
     photos: readPhotoSettings(env),
     reactions: readReactionSettings(env),

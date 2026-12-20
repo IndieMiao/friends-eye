@@ -47,12 +47,14 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 
 两边默认都只监听本机 `127.0.0.1`。
 
-| 环境变量         | 作用                                                 | 默认值                  |
-| ---------------- | ---------------------------------------------------- | ----------------------- |
-| `HOST`           | 后端监听地址                                         | `127.0.0.1`             |
-| `PORT`           | 后端端口                                             | `3000`                  |
-| `DATABASE_PATH`  | SQLite 文件路径（相对后端目录），`:memory:` 为内存库 | `data/friends-eye.db`   |
-| `FEY_API_TARGET` | 手机端开发和预览时 `/api` 转发到的后端地址           | `http://127.0.0.1:3000` |
+| 环境变量          | 作用                                                         | 默认值                               |
+| ----------------- | ------------------------------------------------------------ | ------------------------------------ |
+| `HOST`            | 后端监听地址                                                 | `127.0.0.1`                          |
+| `PORT`            | 后端端口                                                     | `3000`                               |
+| `DATABASE_PATH`   | SQLite 文件路径（相对后端目录），`:memory:` 为内存库         | `data/friends-eye.db`                |
+| `FEY_API_TARGET`  | 手机端开发和预览时 `/api` 转发到的后端地址                   | `http://127.0.0.1:3000`              |
+| `FEY_TRUST_PROXY` | 信任哪些反向代理的 `X-Forwarded-For`（地址或网段，逗号分隔） | 不信任                               |
+| `FEY_STATIC_DIR`  | 后端顺带提供的手机端静态文件目录                             | 部署包里的 `public/`，本机开发时没有 |
 
 账号与邀请的默认值（集中在 `packages/shared/src/config.ts`），后端可用环境变量覆盖，都是正整数：
 
@@ -107,9 +109,23 @@ pnpm --filter @friends-eye/server admin reports export > reports.jsonl
 pnpm --filter @friends-eye/server admin reports export --since 2026-12-01T00:00:00Z
 ```
 
+备份数据库（后端开着也能备，见 [docs/deploy.md](docs/deploy.md)）：
+
+```sh
+pnpm --filter @friends-eye/server admin db backup --to /backup/friends-eye.db
+```
+
 命令读写 `DATABASE_PATH` 指向的数据库，和后端用的是同一个。账号与邀请接口的清单见 `docs/plans/C-8.md`，隐私、屏蔽、举报与撤回见 `docs/plans/C-23.md`。
 
 在安卓模拟器里看：先 `adb reverse tcp:5173 tcp:5173`，再在模拟器浏览器打开 `http://localhost:5173`。
+
+## 打包部署
+
+```sh
+pnpm release
+```
+
+构建后在 `release/` 下产出部署包 `friends-eye-<版本>-<系统>-<架构>.tar.gz` 和它的 `.sha256`：内含编译好的后端、生产依赖、数据库迁移和手机端静态文件，后端同时提供页面和接口。版本号在 `packages/shared/src/version.ts` 和各 `package.json`，手机端 关于我 › 设置 › 关于 里能看到。怎么装、环境变量、HTTPS 反向代理、数据目录和备份、生成建群码见 [docs/deploy.md](docs/deploy.md)。
 
 ## 检查命令
 

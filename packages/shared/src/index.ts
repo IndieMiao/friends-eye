@@ -14,3 +14,4 @@ export * from "./gestures.js";
 export * from "./privacy.js";
 export * from "./profile.js";
 export * from "./reactions.js";
+export * from "./version.js";

@@ -1,3 +1,4 @@
+import { APP_VERSION } from "@friends-eye/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchHealth } from "../src/api/health.js";
@@ -147,6 +148,14 @@ describe("后端连接状态（设置页）", () => {
     openAt("/me/settings");
     await waitFor(() => expect(screen.getByRole("status").dataset.state).toBe("down"));
     expect(screen.getByRole("status").textContent).toBe("连不上");
+  });
+});
+
+describe("版本号（设置页）", () => {
+  it("关于里显示当前版本号", () => {
+    openAt("/me/settings");
+    expect(screen.getByText("版本").closest("li")?.textContent).toBe(`版本${APP_VERSION}`);
+    expect(APP_VERSION).toBe("0.1.0");
   });
 });
 
