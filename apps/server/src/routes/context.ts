@@ -1,5 +1,6 @@
 import type { AccountSettings, PhotoSettings, ReactionSettings } from "../config.js";
 import type { Db } from "../db/index.js";
+import type { SuperReactionAllowance } from "../domain/super-reactions.js";
 import type { AttemptLimiter } from "../http/rate-limit.js";
 import type { PhotoStore } from "../storage/photo-store.js";
 
@@ -12,6 +13,7 @@ export interface RouteContext {
   photoStore: PhotoStore;
   photoSettings: PhotoSettings;
   reactionSettings: ReactionSettings;
+  superReactionAllowance: SuperReactionAllowance;
 }
 
 /** 码一类的请求体字段：限制长度，防止超大输入。 */

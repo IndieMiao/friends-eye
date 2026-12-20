@@ -29,6 +29,13 @@
       "when": 1797745355877,
       "tag": "0003_reactions_codewords",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797750399399,
+      "tag": "0004_super_reactions",
+      "breakpoints": true
     }
   ]
 }

@@ -33,7 +33,7 @@ import { cleanEmoji } from "./text.js";
 import { canSeeGroupContent, joinedAtOf } from "./visibility.js";
 
 /** 一条能挂表情的内容：在哪个群、谁写的。 */
-interface ResolvedTarget extends ReactionTarget {
+export interface ResolvedTarget extends ReactionTarget {
   groupId: string;
   authorId: string;
 }
@@ -78,7 +78,7 @@ function summaryOf(q: Q, userId: string, target: ReactionTarget): ReactionSummar
   return loadReactions(q, userId, [target])(target.type, target.id);
 }
 
-function stateOf(q: Q, userId: string, target: ResolvedTarget): ReactionStateResponse {
+export function stateOf(q: Q, userId: string, target: ResolvedTarget): ReactionStateResponse {
   return { target: { type: target.type, id: target.id }, reactions: summaryOf(q, userId, target) };
 }
 
@@ -102,8 +102,56 @@ const forTarget = (target: ReactionTarget) =>
   and(eq(reactions.targetType, target.type), eq(reactions.targetId, target.id));
 
 /**
+ * 在事务里点一个表情：作者关了回应、移除了这个表情、点的种数到上限时拒绝。已经点过的不再写，
+ * 返回原来那条（created=false）。这个表情是本群暗号时记下暗号当前那一版。内容作者收到合并的回应通知。
+ */
+export function placeReaction(
+  tx: Q,
+  target: ResolvedTarget,
+  user: UserRow,
+  emoji: string,
+  settings: ReactionSettings,
+  now: Date,
+): { reactionId: string; created: boolean } {
+  if (closedTargets(tx, target.type, [target.id]).size > 0) {
+    throw new ApiFailure(409, "reactions_closed", "作者关闭了这条内容的回应");
+  }
+  if (isRemoved(tx, target, emoji)) throw new ApiFailure(409, "reaction_removed", "作者移除了这个表情");
+  const mine = tx
+    .select({ id: reactions.id, emoji: reactions.emoji })
+    .from(reactions)
+    .where(and(forTarget(target), eq(reactions.userId, user.id), isActiveReaction))
+    .all();
+  const existing = mine.find((row) => row.emoji === emoji);
+  if (existing) return { reactionId: existing.id, created: false };
+  if (mine.length >= settings.reactionsPerUserPerTarget) {
+    throw new ApiFailure(409, "reaction_limit", `同一条内容最多点 ${settings.reactionsPerUserPerTarget} 种表情`);
+  }
+  const codeword = tx
+    .select({ versionId: codewords.currentVersionId })
+    .from(codewords)
+    .where(and(eq(codewords.groupId, target.groupId), eq(codewords.emoji, emoji), isNull(codewords.deletedAt)))
+    .get();
+  const reactionId = randomId();
+  tx.insert(reactions)
+    .values({
+      id: reactionId,
+      groupId: target.groupId,
+      targetType: target.type,
+      targetId: target.id,
+      userId: user.id,
+      emoji,
+      codewordVersionId: codeword?.versionId ?? null,
+      createdAt: now,
+    })
+    .run();
+  notifyReaction(tx, { groupId: target.groupId, actorId: user.id, target }, target.authorId, now);
+  return { reactionId, created: true };
+}
+
+/**
  * 点一个表情。同一个人对同一条内容的同一种表情只计一次：已点过的原样返回（created=false）。
- * 可以同时点多种。这个表情是本群暗号时记下暗号当前那一版。内容作者收到合并的回应通知。
+ * 可以同时点多种。
  */
 export function addReaction(
   db: Db,
@@ -118,38 +166,8 @@ export function addReaction(
   return db.transaction(
     (tx) => {
       const resolved = resolveTarget(tx, groupId, target, user.id);
-      if (closedTargets(tx, target.type, [target.id]).size > 0) {
-        throw new ApiFailure(409, "reactions_closed", "作者关闭了这条内容的回应");
-      }
-      if (isRemoved(tx, target, emoji)) throw new ApiFailure(409, "reaction_removed", "作者移除了这个表情");
-      const mine = tx
-        .select({ emoji: reactions.emoji })
-        .from(reactions)
-        .where(and(forTarget(target), eq(reactions.userId, user.id), isActiveReaction))
-        .all();
-      if (mine.some((row) => row.emoji === emoji)) return { value: stateOf(tx, user.id, resolved), created: false };
-      if (mine.length >= settings.reactionsPerUserPerTarget) {
-        throw new ApiFailure(409, "reaction_limit", `同一条内容最多点 ${settings.reactionsPerUserPerTarget} 种表情`);
-      }
-      const codeword = tx
-        .select({ versionId: codewords.currentVersionId })
-        .from(codewords)
-        .where(and(eq(codewords.groupId, groupId), eq(codewords.emoji, emoji), isNull(codewords.deletedAt)))
-        .get();
-      tx.insert(reactions)
-        .values({
-          id: randomId(),
-          groupId,
-          targetType: target.type,
-          targetId: target.id,
-          userId: user.id,
-          emoji,
-          codewordVersionId: codeword?.versionId ?? null,
-          createdAt: now,
-        })
-        .run();
-      notifyReaction(tx, { groupId, actorId: user.id, target }, resolved.authorId, now);
-      return { value: stateOf(tx, user.id, resolved), created: true };
+      const { created } = placeReaction(tx, resolved, user, emoji, settings, now);
+      return { value: stateOf(tx, user.id, resolved), created };
     },
     { behavior: "immediate" },
   );
@@ -265,6 +283,7 @@ export function getReactionRoster(
         user: { id: row.userId, nickname: row.nickname },
         reactedAt: row.createdAt.toISOString(),
         codeword: row.codeword,
+        superSentAt: row.superReaction?.sentAt.toISOString() ?? null,
       })),
     }),
   );

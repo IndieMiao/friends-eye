@@ -11,6 +11,8 @@ import {
   type ReactRequest,
   type SaveCodewordRequest,
   type SetReactionsClosedRequest,
+  type SuperReactionQuota,
+  type SuperReactionResponse,
 } from "@friends-eye/shared";
 import type { FastifyInstance } from "fastify";
 import { createCodeword, deleteCodeword, listCodewords, updateCodeword } from "../domain/codewords.js";
@@ -21,6 +23,7 @@ import {
   setReactionsClosed,
   withdrawReaction,
 } from "../domain/reactions.js";
+import { sendSuperReaction, superReactionQuota } from "../domain/super-reactions.js";
 import { requireSession } from "../http/session.js";
 import { type RouteContext, textField } from "./context.js";
 
@@ -55,7 +58,7 @@ const codewordBody = {
 
 const targetOf = (params: TargetParams["Params"]) => ({ type: params.targetType, id: params.targetId });
 
-/** 表情回应和本群暗号接口。都要求登录、是该群成员，内容要对当前用户可见。 */
+/** 表情回应、超级回应和本群暗号接口。都要求登录、是该群成员，内容要对当前用户可见。 */
 export function registerReactionRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db } = ctx;
 
@@ -89,6 +92,34 @@ export function registerReactionRoutes(app: FastifyInstance, ctx: RouteContext):
       return result.value;
     },
   );
+
+  // 新用掉一次的返回 201；这条回应上已经有超级回应的返回 200，不再扣次数。次数用完 409 super_reaction_limit。
+  app.post<TargetParams & { Body: ReactRequest }>(
+    REACTION_API_PATHS.superReaction(...TARGET_PATH),
+    { schema: { params: targetParams, body: emojiBody } },
+    async (request, reply): Promise<SuperReactionResponse> => {
+      const now = ctx.now();
+      const { user } = requireSession(db, request, now);
+      const result = sendSuperReaction(
+        db,
+        request.params.groupId,
+        targetOf(request.params),
+        user,
+        request.body.emoji,
+        ctx.reactionSettings,
+        ctx.superReactionAllowance,
+        now,
+      );
+      reply.code(result.created ? 201 : 200);
+      return result.value;
+    },
+  );
+
+  app.get(REACTION_API_PATHS.mySuperReactions, async (request): Promise<SuperReactionQuota> => {
+    const now = ctx.now();
+    const { user } = requireSession(db, request, now);
+    return superReactionQuota(db, user.id, ctx.reactionSettings, ctx.superReactionAllowance, now);
+  });
 
   app.post<TargetParams & { Body: ReactRequest }>(
     REACTION_API_PATHS.withdraw(...TARGET_PATH),

@@ -59,6 +59,10 @@ export const REACTION_DEFAULTS = {
   codewordEditors: "member",
   /** 一个人在同一条内容上最多同时点几种表情。 */
   reactionsPerUserPerTarget: 20,
+  /** 每人每天能发几次超级回应（FEY-C-16 设计说明第 7、10 节）。 */
+  superReactionsPerDay: 5,
+  /** 超级回应次数按哪个时区的 0 点恢复（IANA 时区名）。 */
+  superReactionTimeZone: "Asia/Shanghai",
   /** 一条消息或评论最多提到几个人。 */
   mentionsPerContent: 20,
   /** 通知每页默认条数和上限。 */

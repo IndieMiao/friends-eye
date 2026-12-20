@@ -6,7 +6,7 @@ import type {
   ReactionTargetType,
 } from "@friends-eye/shared";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { codewordVersions, reactionClosures, reactions, users } from "../db/schema.js";
+import { codewordVersions, reactionClosures, reactions, superReactions, users } from "../db/schema.js";
 import type { Q } from "./accounts.js";
 
 /** 同一毫秒点的表情按写入顺序排。 */
@@ -22,9 +22,11 @@ export interface ReactionRow {
   nickname: string;
   createdAt: Date;
   codeword: CodewordMeaning | null;
+  /** 这条回应上的超级回应；没有为 null。 */
+  superReaction: { id: string; sentAt: Date } | null;
 }
 
-/** 一批同类内容上还挂着的回应，按点的先后排；暗号回应带上当时那一版的含义。 */
+/** 一批同类内容上还挂着的回应，按点的先后排；暗号回应带上当时那一版的含义，超级回应带上谁发的、什么时候。 */
 export function activeReactionRows(q: Q, type: ReactionTargetType, targetIds: string[]): ReactionRow[] {
   if (targetIds.length === 0) return [];
   return q
@@ -38,10 +40,13 @@ export function activeReactionRows(q: Q, type: ReactionTargetType, targetIds: st
       versionId: codewordVersions.id,
       meaning: codewordVersions.meaning,
       description: codewordVersions.description,
+      superId: superReactions.id,
+      superAt: superReactions.createdAt,
     })
     .from(reactions)
     .innerJoin(users, eq(users.id, reactions.userId))
     .leftJoin(codewordVersions, eq(codewordVersions.id, reactions.codewordVersionId))
+    .leftJoin(superReactions, eq(superReactions.reactionId, reactions.id))
     .where(and(eq(reactions.targetType, type), inArray(reactions.targetId, targetIds), isActiveReaction))
     .orderBy(asc(reactions.createdAt), asc(reactionRowid))
     .all()
@@ -52,6 +57,7 @@ export function activeReactionRows(q: Q, type: ReactionTargetType, targetIds: st
       nickname: row.nickname,
       createdAt: row.createdAt,
       codeword: toMeaning(row),
+      superReaction: row.superId === null || row.superAt === null ? null : { id: row.superId, sentAt: row.superAt },
     }));
 }
 
@@ -129,16 +135,25 @@ export function groupByEmoji<T extends ReactionRow>(
   for (const row of rows) {
     let group = groups.get(row.emoji);
     if (!group) {
-      group = { emoji: row.emoji, count: 0, mine: false, codeword: null, rows: [] };
+      group = { emoji: row.emoji, count: 0, mine: false, codeword: null, supers: [], rows: [] };
       groups.set(row.emoji, group);
     }
     group.count += 1;
     group.rows.push(row);
+    if (row.superReaction) {
+      group.supers.push({
+        id: row.superReaction.id,
+        user: { id: row.userId, nickname: row.nickname },
+        sentAt: row.superReaction.sentAt.toISOString(),
+      });
+    }
     if (row.userId === userId) group.mine = true;
     if (group.codeword === null) {
       group.codeword = history.get(orderKey(row.targetId, row.emoji))?.codeword ?? row.codeword;
     }
   }
+  // 先点了普通回应、后来才发超级回应的，超级回应按发出的时间排。
+  for (const group of groups.values()) group.supers.sort((a, b) => a.sentAt.localeCompare(b.sentAt));
   // 写入顺序（rowid）就是点的先后；同一毫秒点的也分得开。
   const rank = (emoji: string, targetId: string) =>
     history.get(orderKey(targetId, emoji))?.first ?? Number.MAX_SAFE_INTEGER;

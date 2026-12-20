@@ -28,6 +28,10 @@ export interface ReactionSettings {
   codewordLimit: number;
   codewordEditors: CodewordEditors;
   reactionsPerUserPerTarget: number;
+  /** 每人每天能发几次超级回应。 */
+  superReactionsPerDay: number;
+  /** 超级回应次数按这个时区的 0 点恢复（IANA 时区名）。 */
+  superReactionTimeZone: string;
 }
 
 export interface ServerConfig {
@@ -60,6 +64,8 @@ export const DEFAULT_REACTION_SETTINGS: ReactionSettings = {
   codewordLimit: REACTION_DEFAULTS.codewordLimit,
   codewordEditors: REACTION_DEFAULTS.codewordEditors,
   reactionsPerUserPerTarget: REACTION_DEFAULTS.reactionsPerUserPerTarget,
+  superReactionsPerDay: REACTION_DEFAULTS.superReactionsPerDay,
+  superReactionTimeZone: REACTION_DEFAULTS.superReactionTimeZone,
 };
 
 export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
@@ -121,6 +127,15 @@ export function readPhotoSettings(env: NodeJS.ProcessEnv = process.env): PhotoSe
   };
 }
 
+function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): ReactionSettings {
   const settings: ReactionSettings = {
     ...DEFAULT_REACTION_SETTINGS,
@@ -130,12 +145,22 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
       "FEY_REACTIONS_PER_USER_PER_TARGET",
       DEFAULT_REACTION_SETTINGS.reactionsPerUserPerTarget,
     ),
+    superReactionsPerDay: readPositiveInt(
+      env,
+      "FEY_SUPER_REACTIONS_PER_DAY",
+      DEFAULT_REACTION_SETTINGS.superReactionsPerDay,
+    ),
   };
   const editors = env.FEY_CODEWORD_EDITORS;
   if (editors !== undefined && editors !== "") {
     if (editors !== "member" && editors !== "creator")
       throw new Error(`FEY_CODEWORD_EDITORS 只能是 member 或 creator，当前是 ${editors}`);
     settings.codewordEditors = editors;
+  }
+  const timeZone = env.FEY_SUPER_REACTION_TIME_ZONE;
+  if (timeZone !== undefined && timeZone !== "") {
+    if (!isTimeZone(timeZone)) throw new Error(`FEY_SUPER_REACTION_TIME_ZONE 不是有效的时区名，当前是 ${timeZone}`);
+    settings.superReactionTimeZone = timeZone;
   }
   return settings;
 }

@@ -350,6 +350,34 @@ export const reactions = sqliteTable(
   ],
 );
 
+/**
+ * 超级回应：每发一次记一行，挂在它算作的那条回应上（之前点过这个表情的，就挂在原来那条上）。
+ * 回应撤回或被作者移除后标记跟着不显示，这一行仍留着，算当天用掉的次数（次数不退）。
+ */
+export const superReactions = sqliteTable(
+  "super_reactions",
+  {
+    id: text("id").primaryKey(),
+    reactionId: text("reaction_id")
+      .notNull()
+      .references(() => reactions.id),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    /** 发出时按次数时区算的那一天（YYYY-MM-DD）；每天的次数按它数。 */
+    day: text("day").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    // 一条回应最多一个超级回应标记：重复提交不重复扣次数。
+    uniqueIndex("super_reactions_reaction_idx").on(t.reactionId),
+    index("super_reactions_user_day_idx").on(t.userId, t.day),
+  ],
+);
+
 /** 作者关闭了回应的内容；重新打开时删掉这一行。 */
 export const reactionClosures = sqliteTable(
   "reaction_closures",
