@@ -416,8 +416,29 @@ label.row {
   color: var(--color-text-secondary);
 }
 
-.viewfinder .photo-box {
+/* 拍照页的取景框：点它和点“拍照”一样打开相机 */
+.viewfinder {
+  align-items: center;
+  justify-content: center;
   aspect-ratio: var(--viewfinder-aspect);
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.viewfinder .icon {
+  width: var(--icon-size-l);
+  height: var(--icon-size-l);
+}
+
+/* 真实照片：按原图比例占位，太高的裁到 --photo-max-height */
+.photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: var(--photo-max-height);
+  object-fit: cover;
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
 }
 
 .chips {
@@ -483,6 +504,10 @@ button.chip {
 .button[data-variant="secondary"] {
   background: var(--color-surface-raised);
   color: var(--color-text);
+}
+
+label.button {
+  cursor: pointer;
 }
 
 .button:disabled {
@@ -619,6 +644,18 @@ textarea.field__input {
 .card__time {
   margin-left: auto;
   color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+
+.card__author {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card__caption {
+  margin: 0;
 }
 
 .card__foot {
@@ -699,10 +736,108 @@ textarea.field__input {
   padding-left: var(--space-8);
 }
 
+.comment__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.comment__reply-to {
+  color: var(--color-accent);
+}
+
+.comment__time {
+  color: var(--color-text-tertiary);
+}
+
+/* 正在回复的那条评论描边 */
+.comment[data-targeted] .message__body {
+  outline: var(--border-width) solid var(--color-accent);
+}
+
+/* 发送中的内容淡一些，以服务器确认为准 */
+.message[data-state="sending"] .message__body,
+.comment[data-state="sending"] .message__body,
+.card[data-state="sending"] .photo {
+  opacity: var(--opacity-disabled);
+}
+
+/* 按钮之间留 20：“重试”“删除”外观只有 26 宽，点按区扩到 44 后不重叠 */
+.send-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+/* 行内小文字按钮：回复、重试、删除 */
+.text-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-footnote);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+}
+
+.text-action[data-tone="danger"] {
+  color: var(--color-danger);
+}
+
 .composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.composer__bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* 定向回复的引用条 */
+.composer__quote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  border-left: var(--focus-ring-width) solid var(--color-accent);
+  border-radius: var(--radius-s);
+  background: var(--color-surface);
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.composer__quote-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.composer__send {
+  flex: none;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.composer__send:disabled {
+  cursor: default;
+  opacity: var(--opacity-disabled);
 }
 
 .composer__input {

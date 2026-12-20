@@ -3,29 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { expiresIn, groupCode, inviteStatusText } from "../src/pages/inviteText.js";
-
-type Reply = { status?: number; body: unknown } | "network";
-type Handler = (body: Record<string, unknown> | undefined) => Reply;
-
-/** 按“方法 路径”登记的假后端，记下每次请求。 */
-function fakeServer(routes: Record<string, Handler | Reply | Reply[]>) {
-  const calls: { key: string; url: string; body: Record<string, unknown> | undefined }[] = [];
-  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
-    const key = `${init?.method ?? "GET"} ${url}`;
-    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
-    calls.push({ key, url, body });
-    const route = routes[key];
-    if (route === undefined) throw new Error(`没有登记 ${key}`);
-    const reply = typeof route === "function" ? route(body) : Array.isArray(route) ? (route.shift() as Reply) : route;
-    if (reply === "network") throw new TypeError("network down");
-    return new Response(JSON.stringify(reply.body), {
-      status: reply.status ?? 200,
-      headers: { "content-type": "application/json" },
-    });
-  });
-  vi.stubGlobal("fetch", fetcher);
-  return { calls, fetcher };
-}
+import { fakeServer, type Reply } from "./fakeServer.js";
 
 const SIGNED_OUT: Reply = { status: 401, body: { error: "unauthorized", message: "请先登录" } };
 const ME: Reply = { body: { id: "u1", nickname: "阿哲" } };
@@ -109,7 +87,8 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(screen.getByText("ABCD-EFGH-2345-6789")).toBeTruthy();
     expect(screen.getByText(/恢复码只显示这一次/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
-    expect(leaveIsGuarded()).toBe(true);
+    // 离页确认挂在 effect 里，标题出来时 effect 可能还没执行，等它挂上。
+    await waitFor(() => expect(leaveIsGuarded()).toBe(true));
     expect(button("继续").disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("我已保存恢复码"));
     expect(button("继续").disabled).toBe(false);

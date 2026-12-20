@@ -19,6 +19,8 @@ afterEach(() => {
 const TABLES = [
   "codeword_versions",
   "codewords",
+  "entry_closures",
+  "entry_refusals",
   "group_codes",
   "groups",
   "invites",
@@ -31,9 +33,11 @@ const TABLES = [
   "reaction_closures",
   "reaction_removals",
   "reactions",
+  "reports",
   "sessions",
   "super_reactions",
   "transfer_codes",
+  "user_blocks",
   "users",
 ];
 
@@ -339,11 +343,96 @@ describe("表情回应、暗号和通知的迁移", () => {
   });
 });
 
-describe("超级回应的迁移", () => {
-  it("在已到表情回应（C-19）的库上升级，原有回应不动、没有超级回应标记；一条回应只能挂一个超级回应", () => {
+describe("隐私、屏蔽、举报与撤回的迁移", () => {
+  it("在已到表情回应（C-19）、有群聊和投稿数据的库上升级，原有数据不动、默认没撤回，新表可用", () => {
     const path = tempDbPath();
     const old = openDatabase(path);
     runMigrations(old.db, migrationsUpTo("0003_reactions_codewords"));
+    old.close();
+    expect(tableNames(path)).not.toContain("reports");
+
+    const seed = new Database(path);
+    seed.prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h1',1)").run();
+    seed.prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('v','小满','h2',1)").run();
+    seed.prepare("insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',1)").run();
+    seed.prepare("insert into memberships (group_id, user_id, joined_at) values ('g','u',1), ('g','v',1)").run();
+    seed
+      .prepare(
+        "insert into messages (id, group_id, author_id, kind, text, created_at, withdrawn_at) values ('m','g','u','text','十点吃面',2,null), ('m2','g','u','text','旧的撤回',3,4)",
+      )
+      .run();
+    seed
+      .prepare(
+        "insert into photos (id, group_id, author_id, width, height, thumb_width, thumb_height, created_at) values ('p','g','u',1,1,1,1,5)",
+      )
+      .run();
+    seed
+      .prepare("insert into photo_comments (id, photo_id, author_id, text, created_at) values ('c','p','v','好吃',6)")
+      .run();
+    seed
+      .prepare(
+        "insert into profile_entries (id, group_id, author_id, recipient_id, kind, source_message_id, status, created_at) values ('e','g','u','v','quote','m','accepted',7)",
+      )
+      .run();
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(
+      check.prepare("select id, text, withdrawn_at, withdrawn_by, withdraw_reason from messages order by id").all(),
+    ).toEqual([
+      { id: "m", text: "十点吃面", withdrawn_at: null, withdrawn_by: null, withdraw_reason: null },
+      { id: "m2", text: "旧的撤回", withdrawn_at: 4, withdrawn_by: null, withdraw_reason: null },
+    ]);
+    expect(check.prepare("select id, withdrawn_by, withdraw_reason from photo_comments").all()).toEqual([
+      { id: "c", withdrawn_by: null, withdraw_reason: null },
+    ]);
+    expect(check.prepare("select id, status from profile_entries").all()).toEqual([{ id: "e", status: "accepted" }]);
+    check.prepare("insert into entry_closures (user_id, group_id, closed_at) values ('v','g',8)").run();
+    check.prepare("insert into entry_refusals (recipient_id, author_id, created_at) values ('v','u',8)").run();
+    check.prepare("insert into user_blocks (blocker_id, blocked_id, created_at) values ('v','u',8)").run();
+    check
+      .prepare(
+        "insert into reports (id, reporter_id, group_id, target_kind, target_id, reported_user_id, reason, created_at) values ('r','v','g','message','m','u','offensive',9)",
+      )
+      .run();
+    expect(check.prepare("select count(*) as n from reports").get()).toEqual({ n: 1 });
+    check.close();
+  });
+
+  it("不能拒收、屏蔽自己；举报对象种类和原因只能是规定的几种，同一个人同一对象只记一条", () => {
+    const handle = openDatabase(":memory:");
+    runMigrations(handle.db);
+    const sqlite = (handle.db as unknown as { $client: Database.Database }).$client;
+    sqlite.prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h',0)").run();
+    sqlite.prepare("insert into groups (id, name, created_by, created_at) values ('g','深夜食堂','u',0)").run();
+    expect(() =>
+      sqlite.prepare("insert into entry_refusals (recipient_id, author_id, created_at) values ('u','u',0)").run(),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      sqlite.prepare("insert into user_blocks (blocker_id, blocked_id, created_at) values ('u','u',0)").run(),
+    ).toThrow(/CHECK/);
+    const report = sqlite.prepare(
+      "insert into reports (id, reporter_id, group_id, target_kind, target_id, reason, created_at) values (?,'u','g',?,'t',?,0)",
+    );
+    expect(() => report.run("r1", "video", "offensive")).toThrow(/CHECK/);
+    expect(() => report.run("r2", "photo", "boring")).toThrow(/CHECK/);
+    report.run("r3", "photo", "offensive");
+    expect(() => report.run("r4", "photo", "other")).toThrow(/UNIQUE/);
+    expect(() => report.run("r5", "caption", "other")).not.toThrow();
+    handle.close();
+  });
+});
+
+describe("超级回应的迁移", () => {
+  it("在已到隐私与举报（C-23）的库上升级，原有回应不动、没有超级回应标记；一条回应只能挂一个超级回应", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0004_privacy_moderation"));
     old.close();
     expect(tableNames(path)).not.toContain("super_reactions");
 

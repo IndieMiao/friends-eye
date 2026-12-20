@@ -5,7 +5,7 @@ import {
   type PhotoVariant,
   type TimelineItem,
 } from "@friends-eye/shared";
-import { and, desc, eq, gte, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { groups, memberships, messages, photos, users } from "../db/schema.js";
 import type { PhotoStore } from "../storage/photo-store.js";
@@ -128,8 +128,12 @@ function feedSelect(q: Q, userId: string) {
     .from(photos)
     .innerJoin(memberships, and(eq(memberships.groupId, photos.groupId), eq(memberships.userId, userId)))
     .innerJoin(groups, eq(groups.id, photos.groupId))
-    .innerJoin(users, eq(users.id, photos.authorId));
+    .innerJoin(users, eq(users.id, photos.authorId))
+    .innerJoin(messages, eq(messages.photoId, photos.id));
 }
+
+/** 照片还在：发它的那条时间线条目没撤回（作者撤回、被拍的人请求移除都记在那条上）。 */
+const photoNotWithdrawn = isNull(messages.withdrawnAt);
 
 type FeedRow = Awaited<ReturnType<ReturnType<typeof feedSelect>["all"]>>[number];
 
@@ -152,13 +156,16 @@ function toFeedItems(q: Q, rows: FeedRow[], userId: string): PhotoFeedItem[] {
 /** 照片对当前用户可见的条件：是该群成员、照片发在他入群之后。 */
 const visibleToMember = gte(photos.createdAt, memberships.joinedAt);
 
-/** 跨群的“照片”流：本人所在各群、入群之后发的照片，按时间从新到旧，每张带所属群。 */
+/**
+ * 跨群的“照片”流：本人所在各群、入群之后发的照片，按时间从新到旧，每张带所属群。撤回了的不列。
+ * 游标那张后来撤回了也照样能往下翻。
+ */
 export function listPhotoFeed(
   db: Db,
   userId: string,
   query: { before?: string | undefined; limit: number },
 ): PhotoFeedResponse {
-  const conditions: SQL[] = [visibleToMember];
+  const conditions: SQL[] = [visibleToMember, photoNotWithdrawn];
   if (query.before !== undefined) {
     const cursor = db
       .select({ createdAt: photos.createdAt, rowid: photoRowid })
@@ -182,8 +189,9 @@ export function listPhotoFeed(
 }
 
 /**
- * 当前用户在地址里这个群看得到的一张照片。照片不存在、照片不属于这个群、
+ * 当前用户在地址里这个群看得到的一张照片。照片不存在、已撤回或被移除、照片不属于这个群、
  * 不是该群成员、照片发在他入群之前，一律 403，不暴露照片是否存在。
+ * 讨论页、照片文件、评论、回应、举报都先过这一关，所以撤回之后这些一起读不到。
  */
 export function checkVisiblePhoto(q: Q, groupId: string, photoId: string, userId: string): FeedRow {
   const row = q
@@ -191,7 +199,8 @@ export function checkVisiblePhoto(q: Q, groupId: string, photoId: string, userId
     .from(photos)
     .innerJoin(groups, eq(groups.id, photos.groupId))
     .innerJoin(users, eq(users.id, photos.authorId))
-    .where(eq(photos.id, photoId))
+    .innerJoin(messages, eq(messages.photoId, photos.id))
+    .where(and(eq(photos.id, photoId), photoNotWithdrawn))
     .get();
   if (!row || row.groupId !== groupId) throw forbidden();
   if (!canSeeGroupContent(joinedAtOf(q, row.groupId, userId), row.createdAt)) throw forbidden();
@@ -214,6 +223,7 @@ export async function readPhotoImage(
   const { groupId, photoId } = target;
   checkVisiblePhoto(db, groupId, photoId, userId);
   const file = await store.read(photoId, variant);
-  if (!file) throw new Error(`照片 ${photoId} 的 ${variant} 文件不见了`);
+  // 查完权限到读文件之间照片刚好被撤回、文件已删：和撤回之后一样按无权访问处理。
+  if (!file) throw forbidden();
   return file;
 }

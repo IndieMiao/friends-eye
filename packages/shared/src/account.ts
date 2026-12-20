@@ -54,6 +54,7 @@ export type ApiErrorCode =
   | "reaction_limit"
   | "codeword_limit"
   | "codeword_taken"
+  | "entries_closed"
   | "super_reaction_limit";
 
 export interface ApiError {

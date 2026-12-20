@@ -21,6 +21,7 @@ import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerInviteRoutes } from "./routes/invites.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
+import { registerPrivacyRoutes } from "./routes/privacy.js";
 import { registerProfileRoutes } from "./routes/profile.js";
 import { registerReactionRoutes } from "./routes/reactions.js";
 import { LocalDiskPhotoStore, type PhotoStore } from "./storage/photo-store.js";
@@ -84,5 +85,6 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   app.register(async (scoped) => registerChatRoutes(scoped, ctx));
   registerReactionRoutes(app, ctx);
   registerNotificationRoutes(app, ctx);
+  registerPrivacyRoutes(app, ctx);
   return app;
 }

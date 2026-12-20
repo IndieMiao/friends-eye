@@ -1,0 +1,578 @@
+import {
+  COMMENT_MAX_LENGTH,
+  MESSAGE_MAX_LENGTH,
+  type PhotoComment,
+  type PhotoDiscussionResponse,
+  type TimelineItem,
+  type WithdrawnTimelineItem,
+} from "@friends-eye/shared";
+import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchGroup, fetchMe } from "../api/account.js";
+import { fetchDiscussion, fetchMyGroups, fetchTimeline } from "../api/chat.js";
+import type { ApiFailure } from "../api/client.js";
+import { useLoad } from "../api/useLoad.js";
+import { useParam } from "../app/current.js";
+import { Page } from "../app/Page.js";
+import { pathTo } from "../app/routes.js";
+import { type CommentDraft, draftKeys, groupDraftText, type ReplyTarget, useDraft } from "../state/drafts.js";
+import {
+  type CommentEntry,
+  discardSend,
+  type OutboxEntry,
+  queueComment,
+  queueMessage,
+  retrySend,
+  useOutbox,
+} from "../state/outbox.js";
+import { Avatar, Button, Empty, SendState, TextAction } from "../ui/atoms.js";
+import { Composer } from "../ui/Composer.js";
+import { List, Row } from "../ui/List.js";
+import { NavAction } from "../ui/NavBar.js";
+import { Section } from "../ui/Section.js";
+import { PendingPhotoPost, PendingTextBubble, PhotoPost, ReactionSlot, TextBubble } from "./chatParts.js";
+import { excerpt, postTime } from "./chatText.js";
+import { UnavailablePage } from "./parts.js";
+
+/** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
+export const CHAT_POLL_MS = 15_000;
+/** 一次补拉最多接着翻几页。 */
+const CATCH_UP_PAGES = 5;
+
+/** B1 群聊列表：我所在的群；有没发出去的消息或评论时显示 [草稿]。 */
+export function ChatsPage() {
+  const [groups, reload] = useLoad(fetchMyGroups, "groups");
+  const actions = <NavAction icon="plus" label="新建群" to={pathTo("groupNew")} />;
+  let body: ReactNode = null;
+  if (groups.state === "error" && groups.failure.error.error === "network") {
+    body = (
+      <>
+        <Empty>网络连不上</Empty>
+        <div className="actions">
+          <Button variant="secondary" onClick={reload}>
+            重试
+          </Button>
+        </div>
+      </>
+    );
+  } else if (groups.state === "error" || (groups.state === "ok" && groups.data.groups.length === 0)) {
+    body = <Empty>没有群聊</Empty>;
+  } else if (groups.state === "ok") {
+    body = (
+      <List label="群聊">
+        {groups.data.groups.map((group) => {
+          const draft = groupDraftText(group.id);
+          return (
+            <Row
+              key={group.id}
+              to={pathTo("group", { groupId: group.id })}
+              leading={<Avatar name={group.name} />}
+              title={group.name}
+              detail={
+                draft ? (
+                  <>
+                    <span className="draft">[草稿]</span>
+                    {draft}
+                  </>
+                ) : undefined
+              }
+            />
+          );
+        })}
+      </List>
+    );
+  }
+  return (
+    <Page title="群聊" actions={actions}>
+      {body}
+    </Page>
+  );
+}
+
+function byTime(a: { createdAt: string; id: string }, b: { createdAt: string; id: string }): number {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** 合并两批条目：按编号去重，按时间从早到晚。 */
+function mergeItems<T extends { id: string; createdAt: string }>(current: readonly T[], incoming: readonly T[]): T[] {
+  const map = new Map(current.map((item) => [item.id, item]));
+  for (const item of incoming) map.set(item.id, item);
+  return [...map.values()].sort(byTime);
+}
+
+type TimelineState =
+  | { state: "loading" }
+  | { state: "error"; failure: ApiFailure }
+  | { state: "ok"; items: TimelineItem[]; hasMore: boolean; loadingOlder: boolean; olderError: boolean };
+
+/** 群时间线：先读最新一页，往上翻更早的，开着时和回到前台时用 after 补拉新的。以服务器为准。 */
+function useTimeline(groupId: string) {
+  const [timeline, setTimeline] = useState<TimelineState>({ state: "loading" });
+  const [round, setRound] = useState(0);
+  const latest = useRef<TimelineState>(timeline);
+  latest.current = timeline;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: round 用来手动重读。
+  useEffect(() => {
+    let live = true;
+    setTimeline({ state: "loading" });
+    fetchTimeline(groupId).then((result) => {
+      if (!live) return;
+      setTimeline(
+        result.ok
+          ? {
+              state: "ok",
+              items: mergeItems([], result.data.items),
+              hasMore: result.data.hasMore,
+              loadingOlder: false,
+              olderError: false,
+            }
+          : { state: "error", failure: result },
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [groupId, round]);
+
+  // 补拉新消息：开着时定时拉，切回前台立刻拉。
+  useEffect(() => {
+    let live = true;
+    let busy = false;
+    const catchUp = async () => {
+      const current = latest.current;
+      if (busy || current.state !== "ok" || document.visibilityState === "hidden") return;
+      busy = true;
+      let last = current.items.at(-1);
+      // 离开期间新消息超过一页时接着拉，最多 CATCH_UP_PAGES 页，剩下的等下一轮。
+      for (let page = 0; page < CATCH_UP_PAGES; page += 1) {
+        const after = last?.id;
+        const result = await fetchTimeline(groupId, after ? { after } : {});
+        if (!live || !result.ok) break;
+        const fresh = result.data.items;
+        setTimeline((now) => (now.state === "ok" ? { ...now, items: mergeItems(now.items, fresh) } : now));
+        last = fresh.at(-1) ?? last;
+        // 不带 after 时 hasMore 指的是更早的，不用接着拉。
+        if (!after || !result.data.hasMore || fresh.length === 0) break;
+      }
+      busy = false;
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void catchUp();
+    };
+    const timer = window.setInterval(() => void catchUp(), CHAT_POLL_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [groupId]);
+
+  const loadOlder = useCallback(async () => {
+    const current = latest.current;
+    if (current.state !== "ok" || current.loadingOlder) return;
+    const first = current.items[0];
+    if (!first) return;
+    setTimeline({ ...current, loadingOlder: true, olderError: false });
+    const result = await fetchTimeline(groupId, { before: first.id });
+    setTimeline((now) => {
+      if (now.state !== "ok") return now;
+      if (!result.ok) return { ...now, loadingOlder: false, olderError: true };
+      return {
+        ...now,
+        items: mergeItems(now.items, result.data.items),
+        hasMore: result.data.hasMore,
+        loadingOlder: false,
+      };
+    });
+  }, [groupId]);
+
+  const reload = useCallback(() => setRound((value) => value + 1), []);
+  return { timeline, loadOlder, reload };
+}
+
+const isBlank = (text: string) => text.trim() === "";
+
+function scrollToEnd() {
+  window.scrollTo(0, document.documentElement.scrollHeight);
+}
+
+/** 把某一条滚到底部输入条上方能看见的位置（顶部导航栏下面），已经看得见就不动。 */
+function reveal(element: Element | null) {
+  if (!element) return;
+  const rect = element.getBoundingClientRect();
+  const footer = document.querySelector(".page-footer")?.getBoundingClientRect().top ?? window.innerHeight;
+  const header = document.querySelector(".navbar")?.getBoundingClientRect().bottom ?? 0;
+  const gap = REVEAL_GAP;
+  const below = rect.bottom + gap - footer;
+  if (below > 0) {
+    // 太高放不下时让顶部对齐导航栏下沿，至少看得到开头和作者。
+    window.scrollBy(0, Math.min(below, rect.top - header - gap));
+    return;
+  }
+  const above = header + gap - rect.top;
+  if (above > 0) window.scrollBy(0, -above);
+}
+
+/** reveal 时和导航栏、输入条之间留的空（像素），等于 --space-4。 */
+const REVEAL_GAP = 16;
+
+/** B2 群聊时间线：文字和照片混排，照片卡只显示评论数；C3 发送中和失败重试在原位。 */
+function GroupTimeline({ groupId }: { groupId: string }) {
+  const [me] = useLoad(fetchMe, "me");
+  const { timeline, loadOlder, reload } = useTimeline(groupId);
+  const outbox = useOutbox();
+
+  const mine = useMemo(
+    () => outbox.filter((entry) => entry.groupId === groupId && entry.kind !== "comment"),
+    [outbox, groupId],
+  );
+  const items = useMemo(() => {
+    if (timeline.state !== "ok") return [];
+    const sent = mine.flatMap((entry) => (entry.kind !== "comment" && entry.sent ? [entry.sent] : []));
+    return mergeItems(timeline.items, sent);
+  }, [timeline, mine]);
+  const pending = mine.filter((entry) => entry.status !== "sent");
+
+  // 第一次读到时滚到最底下。
+  const loaded = timeline.state === "ok";
+  useEffect(() => {
+    if (loaded) scrollToEnd();
+  }, [loaded]);
+  // 发出新内容、或者没发出去时滚到最底下，让原位的状态和“重试”看得见。
+  const pendingKey = pending.map((entry) => `${entry.clientId}:${entry.status}`).join(",");
+  useEffect(() => {
+    if (pendingKey) scrollToEnd();
+  }, [pendingKey]);
+
+  if (timeline.state === "loading") return null;
+  if (timeline.state === "error") {
+    const network = timeline.failure.error.error === "network";
+    return (
+      <>
+        <Empty>{network ? "网络连不上" : "没有读到消息"}</Empty>
+        {network ? (
+          <div className="actions">
+            <Button variant="secondary" onClick={reload}>
+              重试
+            </Button>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  const meId = me.state === "ok" ? me.data.id : null;
+  const nickname = me.state === "ok" ? me.data.nickname : "";
+  return (
+    <>
+      {timeline.hasMore ? (
+        <div className="actions">
+          <Button variant="secondary" disabled={timeline.loadingOlder} onClick={() => void loadOlder()}>
+            {timeline.olderError ? "没读到，重试" : "更早的消息"}
+          </Button>
+        </div>
+      ) : null}
+      {items.length === 0 && pending.length === 0 ? <Empty>没有消息</Empty> : null}
+      {items.map((item) =>
+        item.kind === "text" ? (
+          <TextBubble key={item.id} item={item} mine={item.author.id === meId} />
+        ) : item.kind === "photo" ? (
+          <PhotoPost key={item.id} photo={item.photo} />
+        ) : (
+          <WithdrawnLine key={item.id} id={item.id} text={withdrawnText(item)} />
+        ),
+      )}
+      {pending.map((entry) =>
+        entry.kind === "photo" ? (
+          <PendingPhotoPost key={entry.clientId} entry={entry} nickname={nickname} onImageLoad={scrollToEnd} />
+        ) : entry.kind === "message" ? (
+          <PendingTextBubble key={entry.clientId} entry={entry} />
+        ) : null,
+      )}
+    </>
+  );
+}
+
+/**
+ * 群聊页的展示模式。现在只有聊天时间线；以后加“照片墙”等模式时在这里登记一项，
+ * 再在页面上加切换入口，路由和底部输入条不用改。
+ */
+export const GROUP_VIEWS = {
+  timeline: { label: "聊天", Component: GroupTimeline },
+} as const satisfies Record<string, { label: string; Component: ComponentType<{ groupId: string }> }>;
+
+type GroupViewId = keyof typeof GROUP_VIEWS;
+const DEFAULT_GROUP_VIEW: GroupViewId = "timeline";
+
+/** B2 群聊页：D 组回应、E3 长按暗号、C3 发送中和 S 组各状态都在这一页上。没发出去的消息离开后保留草稿。 */
+export function GroupPage() {
+  const groupId = useParam("groupId") ?? "";
+  const [group, reloadGroup] = useLoad(() => fetchGroup(groupId), groupId);
+  const [draft, setDraft] = useDraft<string>(draftKeys.message(groupId), "", isBlank);
+
+  if (group.state === "error")
+    return <UnavailablePage title="群聊" failure={group.failure} retry={reloadGroup} missing="没有这个群" />;
+  if (group.state === "loading") return <Page title="群聊">{null}</Page>;
+
+  const view = GROUP_VIEWS[DEFAULT_GROUP_VIEW];
+  const send = (text: string) => {
+    queueMessage(groupId, text);
+    setDraft("");
+  };
+  return (
+    <Page
+      title={group.data.name}
+      subtitle={`${group.data.members.length} 人`}
+      actions={<NavAction icon="more" label="群设置" to={pathTo("groupSettings", { groupId })} />}
+      footer={
+        <Composer
+          placeholder="发消息"
+          value={draft}
+          onChange={setDraft}
+          onSend={send}
+          maxLength={MESSAGE_MAX_LENGTH}
+          leading={<NavAction icon="plus" label="发照片" to={`${pathTo("compose")}?group=${groupId}`} />}
+        />
+      }
+    >
+      <div className="timeline" data-view={DEFAULT_GROUP_VIEW}>
+        <view.Component groupId={groupId} />
+      </div>
+    </Page>
+  );
+}
+
+const EMPTY_COMMENT: CommentDraft = { text: "", replyTo: null };
+const isEmptyComment = (draft: CommentDraft) => isBlank(draft.text) && draft.replyTo === null;
+
+/** 讨论里的一条：服务器上的评论，或者正在发、没发出去的那条。 */
+type CommentLine =
+  { kind: "comment"; comment: PhotoComment; reply: boolean } | { kind: "pending"; entry: CommentEntry; reply: boolean };
+
+/** 把服务器的讨论和本机发出的评论排成一列：直接评论在前，它的回复缩进一级跟在后面（FEY-C-3#21）。 */
+function discussionLines(data: PhotoDiscussionResponse, entries: readonly OutboxEntry[], photoId: string) {
+  const comments = entries.filter(
+    (entry): entry is CommentEntry => entry.kind === "comment" && entry.photoId === photoId,
+  );
+  const sent = comments.flatMap((entry) => (entry.sent ? [entry.sent] : []));
+  const known = new Set(data.threads.flatMap((thread) => [thread.id, ...thread.replies.map((reply) => reply.id)]));
+  // 刚发出、服务器那份还没重读的，按 parentId 挂到对应的讨论下。
+  const extra = sent.filter((comment) => !known.has(comment.id));
+  const rootOf = new Map<string, string>();
+  for (const thread of data.threads) {
+    rootOf.set(thread.id, thread.id);
+    for (const reply of thread.replies) rootOf.set(reply.id, thread.id);
+  }
+  const threads = data.threads.map((thread) => ({ root: thread as PhotoComment, replies: [...thread.replies] }));
+  for (const comment of extra) {
+    const rootId = comment.parentId ? rootOf.get(comment.parentId) : undefined;
+    const thread = rootId ? threads.find((candidate) => candidate.root.id === rootId) : undefined;
+    if (thread) {
+      thread.replies.push(comment);
+      rootOf.set(comment.id, thread.root.id);
+    } else {
+      threads.push({ root: comment, replies: [] });
+      rootOf.set(comment.id, comment.id);
+    }
+  }
+  const pending = comments.filter((entry) => entry.status !== "sent");
+  const lines: CommentLine[] = [];
+  for (const thread of threads) {
+    lines.push({ kind: "comment", comment: thread.root, reply: false });
+    for (const reply of thread.replies) lines.push({ kind: "comment", comment: reply, reply: true });
+    for (const entry of pending) {
+      const target = entry.replyTo ? rootOf.get(entry.replyTo.commentId) : undefined;
+      if (target === thread.root.id) lines.push({ kind: "pending", entry, reply: true });
+    }
+  }
+  for (const entry of pending) {
+    const target = entry.replyTo ? rootOf.get(entry.replyTo.commentId) : undefined;
+    if (!target) lines.push({ kind: "pending", entry, reply: entry.replyTo !== null });
+  }
+  const count = threads.reduce((sum, thread) => sum + 1 + thread.replies.length, 0);
+  return { lines, count };
+}
+
+/** B3 以照片为根的讨论、B4 定向回复：回复缩进一级并写明“回复 某人”；评论点了就提交，失败原位重试。 */
+export function PhotoPage() {
+  const groupId = useParam("groupId") ?? "";
+  const photoId = useParam("photoId") ?? "";
+  const [discussion, reload] = useLoad(() => fetchDiscussion(groupId, photoId), `${groupId}/${photoId}`);
+  const [me] = useLoad(fetchMe, "me");
+  const outbox = useOutbox();
+  const [draft, setDraft] = useDraft(draftKeys.comment(groupId, photoId), EMPTY_COMMENT, isEmptyComment);
+  const input = useRef<HTMLInputElement>(null);
+  // 刚发出的那条：发出、发送中、失败、发出去以后都滚到输入条上方看得见的位置（回复插在中间时滚到那条回复）。
+  const [revealId, setRevealId] = useState<string | null>(null);
+  const revealEntry = revealId ? outbox.find((entry) => entry.clientId === revealId) : undefined;
+  const revealSent = revealEntry?.kind === "comment" ? revealEntry.sent?.id : undefined;
+  const revealKey = revealEntry ? `${revealEntry.clientId}:${revealEntry.status}:${revealSent ?? ""}` : "";
+  useEffect(() => {
+    if (!revealKey) return;
+    const selector = revealSent ? `[data-comment-id="${revealSent}"]` : `[data-client-id="${revealId}"]`;
+    reveal(document.querySelector(selector));
+  }, [revealKey, revealId, revealSent]);
+
+  if (discussion.state === "error")
+    return <UnavailablePage title="照片" failure={discussion.failure} retry={reload} missing="没有这张照片" />;
+  if (discussion.state === "loading") return <Page title="照片">{null}</Page>;
+
+  const { photo } = discussion.data;
+  const { lines, count } = discussionLines(discussion.data, outbox, photoId);
+  const meId = me.state === "ok" ? me.data.id : null;
+  const meName = me.state === "ok" ? me.data.nickname : "";
+  const replyTo = (target: ReplyTarget) => {
+    setDraft({ ...draft, replyTo: target });
+    input.current?.focus();
+  };
+  const send = (text: string) => {
+    setRevealId(queueComment(groupId, photoId, text, draft.replyTo));
+    setDraft(EMPTY_COMMENT);
+  };
+
+  return (
+    <Page
+      title="照片"
+      subtitle={photo.group.name}
+      actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "photo", targetId: photo.id })} />}
+      footer={
+        <Composer
+          placeholder="写评论"
+          value={draft.text}
+          onChange={(text) => setDraft({ ...draft, text })}
+          onSend={send}
+          maxLength={COMMENT_MAX_LENGTH}
+          inputRef={input}
+          quote={
+            draft.replyTo
+              ? {
+                  text: `回复 ${draft.replyTo.nickname}：${draft.replyTo.excerpt}`,
+                  onCancel: () => setDraft({ ...draft, replyTo: null }),
+                }
+              : null
+          }
+        />
+      }
+    >
+      <PhotoPost photo={photo} linked={false} />
+      <Section title={count ? `评论 ${count}` : "评论"}>
+        {lines.length ? (
+          <div className="comments">
+            {lines.map((line) =>
+              line.kind === "comment" ? (
+                <CommentItem
+                  key={line.comment.id}
+                  comment={line.comment}
+                  reply={line.reply}
+                  mine={line.comment.author.id === meId}
+                  targeted={draft.replyTo?.commentId === line.comment.id}
+                  onReply={() =>
+                    replyTo({
+                      commentId: line.comment.id,
+                      nickname: line.comment.author.nickname,
+                      excerpt: excerpt(line.comment.text ?? ""),
+                    })
+                  }
+                />
+              ) : (
+                <PendingCommentItem key={line.entry.clientId} entry={line.entry} reply={line.reply} nickname={meName} />
+              ),
+            )}
+          </div>
+        ) : (
+          <p className="muted">没有评论</p>
+        )}
+      </Section>
+    </Page>
+  );
+}
+
+function CommentHead({ name, replyTo, time }: { name: string; replyTo?: string | undefined; time?: string }) {
+  return (
+    <span className="message__author">
+      {name}
+      {replyTo ? (
+        <>
+          {" "}
+          <span className="comment__reply-to">回复 {replyTo}</span>
+        </>
+      ) : null}
+      {time ? <span className="comment__time"> {time}</span> : null}
+    </span>
+  );
+}
+
+/** 撤回了的消息、照片只留一行占位（交互稿 I3）。 */
+function withdrawnText(item: WithdrawnTimelineItem): string {
+  if (item.withdrawnBy === "subject") return "一张照片已按被拍的人要求移除";
+  return `${item.author.nickname}撤回了${item.was === "photo" ? "一张照片" : "一条消息"}`;
+}
+
+function WithdrawnLine({ id, text }: { id: string; text: string }) {
+  return (
+    <p className="muted" data-item-id={id} data-withdrawn>
+      {text}
+    </p>
+  );
+}
+
+function CommentItem({
+  comment,
+  reply,
+  mine,
+  targeted,
+  onReply,
+}: {
+  comment: PhotoComment;
+  reply: boolean;
+  mine: boolean;
+  targeted: boolean;
+  onReply: () => void;
+}) {
+  const name = mine ? `${comment.author.nickname}（我）` : comment.author.nickname;
+  if (comment.withdrawn) {
+    return (
+      <div className="comment" data-comment-id={comment.id} data-reply={reply || undefined} data-withdrawn>
+        <p className="muted">{comment.author.nickname}撤回了一条评论</p>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="comment"
+      data-comment-id={comment.id}
+      data-reply={reply || undefined}
+      data-targeted={targeted || undefined}
+    >
+      <Avatar name={comment.author.nickname} size="s" />
+      <div className="message__stack">
+        <CommentHead name={name} replyTo={comment.replyTo?.author.nickname} time={postTime(comment.createdAt)} />
+        <p className="message__body">{comment.text}</p>
+        <div className="comment__foot">
+          <ReactionSlot />
+          <TextAction onClick={onReply}>回复</TextAction>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PendingCommentItem({ entry, reply, nickname }: { entry: CommentEntry; reply: boolean; nickname: string }) {
+  return (
+    <div className="comment" data-client-id={entry.clientId} data-reply={reply || undefined} data-state={entry.status}>
+      <Avatar name={nickname} size="s" />
+      <div className="message__stack">
+        <CommentHead name={`${nickname}（我）`} replyTo={entry.replyTo?.nickname} />
+        <p className="message__body">{entry.text}</p>
+        <SendState
+          status={entry.status}
+          error={entry.error}
+          onRetry={entry.retryable ? () => retrySend(entry.clientId) : undefined}
+          onDiscard={() => discardSend(entry.clientId)}
+        />
+      </div>
+    </div>
+  );
+}

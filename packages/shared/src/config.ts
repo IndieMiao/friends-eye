@@ -77,3 +77,5 @@ export const NOTIFICATION_EXCERPT_LENGTH = 60;
 /** 朋友投稿：直接写的一条、标签的长度上限（按字符计）（FEY-C-21）。 */
 export const PROFILE_STORY_MAX_LENGTH = 1000;
 export const PROFILE_TAG_MAX_LENGTH = 20;
+/** 举报的补充说明长度上限（按字符计）（FEY-C-23）。 */
+export const REPORT_NOTE_MAX_LENGTH = 200;

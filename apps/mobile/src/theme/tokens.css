@@ -60,6 +60,7 @@
   /* 尺寸与布局 */
   --tap-min: 44px;
   --icon-size: 24px;
+  --icon-size-l: 48px;
   --avatar-size: 40px;
   --avatar-size-s: 28px;
   --avatar-size-l: 64px;
@@ -68,6 +69,7 @@
   --content-max-width: 600px;
   --photo-aspect: 4 / 3;
   --viewfinder-aspect: 3 / 4;
+  --photo-max-height: 480px;
   --border-width: 1px;
   --focus-ring-width: 2px;
   --blur-bar: 12px;

@@ -1,0 +1,653 @@
+import type {
+  PhotoComment,
+  PhotoDiscussionResponse,
+  PhotoFeedItem,
+  PhotoInfo,
+  TextTimelineItem,
+  TimelineItem,
+} from "@friends-eye/shared";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../src/app/App.js";
+import { postTime } from "../src/pages/chatText.js";
+import { releasePhoto } from "../src/state/compose.js";
+import { draftKeys, writeDraft } from "../src/state/drafts.js";
+import { resetOutbox } from "../src/state/outbox.js";
+import { fakeServer, type Reply } from "./fakeServer.js";
+
+const XIAOMAN = { id: "u1", nickname: "小满" };
+const AZHE = { id: "u2", nickname: "阿哲" };
+const XIAOLU = { id: "u3", nickname: "小鹿" };
+const AQI = { id: "u4", nickname: "阿琪" };
+
+const ME: Reply = { body: XIAOMAN };
+const FORBIDDEN: Reply = { status: 403, body: { error: "forbidden", message: "没有权限" } };
+const SIGNED_OUT: Reply = { status: 401, body: { error: "unauthorized", message: "请先登录" } };
+
+const T0 = "2026-12-20T13:10:00.000Z";
+/** 表情回应由 C-20 接上，这里的内容都还没有回应。 */
+const NO_REACTIONS = { closed: false, counts: [] };
+
+function groupDetail(id: string, name: string, size: number): Reply {
+  return {
+    body: {
+      id,
+      name,
+      createdAt: T0,
+      members: Array.from({ length: size }, (_, index) => ({
+        id: `u${index + 1}`,
+        nickname: `人${index}`,
+        joinedAt: T0,
+      })),
+    },
+  };
+}
+
+const MY_GROUPS: Reply = {
+  body: {
+    groups: [
+      { id: "g1", name: "深夜食堂" },
+      { id: "g2", name: "404 宿舍" },
+    ],
+  },
+};
+
+function photoInfo(id: string, groupId: string, author: typeof XIAOMAN, caption: string, commentCount = 0): PhotoInfo {
+  return {
+    id,
+    groupId,
+    author,
+    caption,
+    createdAt: T0,
+    full: { width: 2560, height: 1920 },
+    thumb: { width: 480, height: 360 },
+    commentCount,
+    reactions: NO_REACTIONS,
+  };
+}
+
+function photoItem(info: PhotoInfo, itemId = `i-${info.id}`, createdAt = info.createdAt): TimelineItem {
+  return { kind: "photo", id: itemId, groupId: info.groupId, author: info.author, createdAt, photo: info };
+}
+
+function textItem(id: string, author: typeof XIAOMAN, text: string, createdAt: string): TextTimelineItem {
+  return { kind: "text", id, groupId: "g1", author, text, createdAt, reactions: NO_REACTIONS };
+}
+
+const P1 = photoInfo("p1", "g1", XIAOMAN, "十点吃面吗？这家开到两点。", 2);
+const TIMELINE_G1: Reply = {
+  body: {
+    items: [
+      photoItem(P1, "i1", "2026-12-20T13:10:00.000Z"),
+      textItem("i2", AQI, "我十点半才下班 😭", "2026-12-20T13:11:00.000Z"),
+      textItem("i3", XIAOMAN, "那就十点半，等你", "2026-12-20T13:12:00.000Z"),
+    ],
+    hasMore: false,
+  },
+};
+const EMPTY_TIMELINE: Reply = { body: { items: [], hasMore: false } };
+
+function comment(
+  id: string,
+  author: typeof XIAOMAN,
+  text: string,
+  replyTo: { commentId: string; author: typeof XIAOMAN } | null = null,
+): PhotoComment {
+  return {
+    id,
+    photoId: "p1",
+    author,
+    text,
+    withdrawn: false,
+    createdAt: T0,
+    parentId: replyTo?.commentId ?? null,
+    replyTo,
+    reactions: NO_REACTIONS,
+  };
+}
+
+const C1 = comment("c1", AZHE, "她每次都说随便吃，收藏夹里有 47 家面馆。");
+const C2 = comment("c2", XIAOLU, "还按营业时间分好了组。", { commentId: "c1", author: AZHE });
+const DISCUSSION: PhotoDiscussionResponse = {
+  photo: { ...P1, group: { id: "g1", name: "深夜食堂" } },
+  threads: [{ ...C1, replies: [C2] }],
+};
+
+/** 假的上传请求：记下发出的表单，由测试决定进度、成功或失败。 */
+class FakeXhr {
+  static sent: FakeXhr[] = [];
+  readonly upload = new EventTarget();
+  private readonly events = new EventTarget();
+  method = "";
+  url = "";
+  status = 0;
+  responseText = "";
+  withCredentials = false;
+  form: FormData | null = null;
+
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader() {}
+  addEventListener(type: string, listener: EventListener) {
+    this.events.addEventListener(type, listener);
+  }
+  send(form: FormData) {
+    this.form = form;
+    FakeXhr.sent.push(this);
+  }
+  progress(loaded: number, total: number) {
+    act(() => {
+      this.upload.dispatchEvent(Object.assign(new Event("progress"), { lengthComputable: true, loaded, total }));
+    });
+  }
+  async respond(status: number, body: unknown) {
+    this.status = status;
+    this.responseText = JSON.stringify(body);
+    await act(async () => {
+      this.events.dispatchEvent(new Event("load"));
+    });
+  }
+  async fail() {
+    await act(async () => {
+      this.events.dispatchEvent(new Event("error"));
+    });
+  }
+}
+
+function openAt(path: string) {
+  window.history.replaceState(null, "", path);
+  return render(<App />);
+}
+
+const heading = () => screen.getByRole("heading", { level: 1 });
+const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const type = (label: string, value: string) => fireEvent.change(field(label), { target: { value } });
+const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const page = () => document.querySelector(".page") as HTMLElement;
+
+beforeEach(() => {
+  window.scrollTo = vi.fn();
+  window.scrollBy = vi.fn();
+  window.localStorage.clear();
+  resetOutbox();
+  releasePhoto();
+  FakeXhr.sent = [];
+  vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  URL.createObjectURL = vi.fn(() => "blob:preview");
+  URL.revokeObjectURL = vi.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("B1 群聊列表", () => {
+  it("列出我所在的群；有没发出去的消息或评论时显示 [草稿]", async () => {
+    fakeServer({ "GET /api/groups": MY_GROUPS });
+    writeDraft(draftKeys.comment("g2", "p9"), { text: "还按营业时间分好了", replyTo: null });
+    openAt("/chats");
+    const list = await screen.findByRole("list", { name: "群聊" });
+    const rows = within(list).getAllByRole("link");
+    expect(rows.map((row) => row.getAttribute("href"))).toEqual(["/groups/g1", "/groups/g2"]);
+    expect(rows[0]?.textContent).toBe("深深夜食堂");
+    expect(rows[1]?.textContent).toContain("[草稿]还按营业时间分好了");
+  });
+
+  it("没登录时没有群聊；网络连不上可以重试", async () => {
+    fakeServer({ "GET /api/groups": [SIGNED_OUT] });
+    openAt("/chats");
+    expect(await screen.findByText("没有群聊")).toBeTruthy();
+    cleanup();
+    fakeServer({ "GET /api/groups": ["network", MY_GROUPS] });
+    openAt("/chats");
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("list", { name: "群聊" })).toBeTruthy();
+  });
+});
+
+describe("B2 群聊时间线", () => {
+  it("文字和照片混排，照片卡只显示评论数，点照片或评论数进讨论页", async () => {
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": TIMELINE_G1,
+    });
+    openAt("/groups/g1");
+    await screen.findByText("我十点半才下班 😭");
+    expect(heading().textContent).toBe("深夜食堂");
+    expect(screen.getByText("6 人")).toBeTruthy();
+    const card = screen.getByRole("article");
+    const image = within(card).getByRole("img") as HTMLImageElement;
+    expect(image.getAttribute("src")).toBe("/api/groups/g1/photos/p1/image/thumb");
+    expect(image.alt).toBe("小满 的照片：十点吃面吗？这家开到两点。");
+    expect(within(card).getByText("十点吃面吗？这家开到两点。")).toBeTruthy();
+    const comments = within(card).getByRole("link", { name: "💬 2 条评论" });
+    expect(comments.getAttribute("href")).toBe("/groups/g1/photos/p1");
+    expect(within(card).queryByText(/她每次都说/)).toBeNull();
+    // 自己发的靠右、不带名字；别人的带名字。每条下面都有 🙂＋。
+    expect(screen.getByText("那就十点半，等你").closest(".message")?.hasAttribute("data-mine")).toBe(true);
+    expect(screen.getByText("阿琪")).toBeTruthy();
+    expect(screen.getAllByText("🙂＋")).toHaveLength(3);
+    // 顺序：从早到晚
+    const order = Array.from(page().querySelectorAll(".card, .message__body")).map((node) => node.textContent);
+    expect(order.at(-2)).toBe("我十点半才下班 😭");
+    expect(order.at(-1)).toBe("那就十点半，等你");
+  });
+
+  it("回到前台时补拉别人新发的消息，以服务器为准", async () => {
+    const server = fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": TIMELINE_G1,
+      "GET /api/groups/g1/messages?after=i3": {
+        body: { items: [textItem("i4", AZHE, "我也去", "2026-12-20T13:20:00.000Z")], hasMore: true },
+      },
+      "GET /api/groups/g1/messages?after=i4": {
+        body: { items: [textItem("i5", AQI, "我晚点到", "2026-12-20T13:21:00.000Z")], hasMore: false },
+      },
+    });
+    openAt("/groups/g1");
+    await screen.findByText("那就十点半，等你");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText("我也去")).toBeTruthy();
+    // 新消息超过一页时接着拉完。
+    expect(await screen.findByText("我晚点到")).toBeTruthy();
+    expect(server.calls.slice(-2).map((call) => call.url)).toEqual([
+      "/api/groups/g1/messages?after=i3",
+      "/api/groups/g1/messages?after=i4",
+    ]);
+  });
+
+  it("发消息点了就提交；失败在那条旁边原位提示，重试带同一个 clientId", async () => {
+    const sent = textItem("i9", XIAOMAN, "我先去排队", "2026-12-20T13:30:00.000Z");
+    const server = fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": EMPTY_TIMELINE,
+      "POST /api/groups/g1/messages": ["network", { status: 201, body: sent }],
+    });
+    openAt("/groups/g1");
+    await screen.findByText("没有消息");
+    expect(button("发送").disabled).toBe(true);
+    type("发消息", "我先去排队");
+    fireEvent.click(button("发送"));
+    expect(field("发消息").value).toBe("");
+    expect(screen.getByText("我先去排队")).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toBe("⚠ 没发出去");
+    const failed = screen.getByText("我先去排队").closest(".message") as HTMLElement;
+    expect(failed.dataset.state).toBe("failed");
+    fireEvent.click(within(failed).getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByText("我先去排队").closest(".message")?.getAttribute("data-state")).toBeNull();
+    const posts = server.calls.filter((call) => call.key === "POST /api/groups/g1/messages");
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.body?.text).toBe("我先去排队");
+    expect(posts[1]?.body?.clientId).toBe(posts[0]?.body?.clientId);
+  });
+
+  it("没发出去的消息刷新页面后还在原位，可以重试", async () => {
+    const sent = textItem("i9", XIAOMAN, "门口见", "2026-12-20T13:30:00.000Z");
+    const server = fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": EMPTY_TIMELINE,
+      "POST /api/groups/g1/messages": ["network", { status: 201, body: sent }],
+    });
+    openAt("/groups/g1");
+    await screen.findByText("没有消息");
+    type("发消息", "门口见");
+    fireEvent.click(button("发送"));
+    await screen.findByRole("alert");
+    cleanup();
+    resetOutbox({ restore: true });
+    openAt("/groups/g1");
+    expect((await screen.findByRole("alert")).textContent).toBe("⚠ 没发出去");
+    fireEvent.click(button("重试"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    const posts = server.calls.filter((call) => call.key === "POST /api/groups/g1/messages");
+    expect(posts[1]?.body?.clientId).toBe(posts[0]?.body?.clientId);
+    expect(window.localStorage.getItem("fey.outbox")).toBeNull();
+  });
+
+  it("没发出去的消息离开后保留草稿，群列表显示 [草稿]，回来还在", async () => {
+    fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": EMPTY_TIMELINE,
+    });
+    openAt("/groups/g1");
+    await screen.findByText("没有消息");
+    type("发消息", "十点半门口见");
+    fireEvent.click(button("返回"));
+    expect(window.location.pathname).toBe("/chats");
+    const row = await screen.findByRole("link", { name: /深夜食堂/ });
+    expect(row.textContent).toContain("[草稿]十点半门口见");
+    fireEvent.click(row);
+    await screen.findByText("没有消息");
+    expect(field("发消息").value).toBe("十点半门口见");
+  });
+
+  it("群不存在或不是成员时只显示空状态", async () => {
+    fakeServer({
+      "GET /api/groups/zzz": FORBIDDEN,
+      "GET /api/me": ME,
+      "GET /api/groups/zzz/messages": FORBIDDEN,
+    });
+    openAt("/groups/zzz");
+    await screen.findByText("没有这个群");
+    expect(heading().textContent).toBe("群聊");
+    expect(page().textContent).toBe("没有这个群");
+    expect(screen.queryByLabelText("发消息")).toBeNull();
+  });
+});
+
+describe("撤回了的内容只留一行占位（FEY-C-23，交互稿 I3）", () => {
+  it("时间线上撤回的消息、照片和被拍的人移除的照片只写一行，不带原文；讨论里撤回的评论也一样", async () => {
+    const withdrawn = (id: string, was: "text" | "photo", withdrawnBy: "author" | "subject"): TimelineItem => ({
+      kind: "withdrawn",
+      id,
+      groupId: "g1",
+      author: AZHE,
+      createdAt: T0,
+      was,
+      withdrawnBy,
+    });
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": {
+        body: {
+          items: [
+            withdrawn("w1", "text", "author"),
+            withdrawn("w2", "photo", "author"),
+            withdrawn("w3", "photo", "subject"),
+            textItem("i4", AQI, "我十点半才下班 😭", T0),
+          ],
+          hasMore: false,
+        },
+      },
+    });
+    openAt("/groups/g1");
+    await screen.findByText("我十点半才下班 😭");
+    expect(screen.getByText("阿哲撤回了一条消息")).toBeTruthy();
+    expect(screen.getByText("阿哲撤回了一张照片")).toBeTruthy();
+    expect(screen.getByText("一张照片已按被拍的人要求移除")).toBeTruthy();
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getAllByText("🙂＋")).toHaveLength(1);
+    cleanup();
+
+    const gone: PhotoComment = { ...C1, text: null, withdrawn: true };
+    fakeServer({
+      "GET /api/groups/g1/photos/p1": { body: { ...DISCUSSION, threads: [{ ...gone, replies: [] }] } },
+      "GET /api/me": ME,
+    });
+    openAt("/groups/g1/photos/p1");
+    await screen.findByText("阿哲撤回了一条评论");
+    expect(screen.queryByText(/47 家面馆/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "回复" })).toBeNull();
+  });
+});
+
+describe("C 拍照、配文、选群发送", () => {
+  const photoFile = () => new File(["jpeg"], "noodles.jpg", { type: "image/jpeg" });
+
+  it("从群聊进入时自动选中该群并常驻显示范围；发送后进群时间线带进度，失败原位重试不用重选", async () => {
+    const server = fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+      "GET /api/me": ME,
+      "GET /api/groups/g2/messages": EMPTY_TIMELINE,
+    });
+    openAt("/groups/g2");
+    await screen.findByText("没有消息");
+    fireEvent.click(screen.getByRole("link", { name: "发照片" }));
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/camera/compose?group=g2");
+    expect(heading().textContent).toBe("发照片");
+    const target = (await screen.findByLabelText(/404 宿舍/)) as HTMLInputElement;
+    expect(target.checked).toBe(true);
+    expect(screen.getByText("只有 404 宿舍 的 4 人能看到")).toBeTruthy();
+    expect(button("发送").disabled).toBe(true);
+
+    fireEvent.change(field("相册"), { target: { files: [photoFile()] } });
+    expect((screen.getByRole("img", { name: "要发的照片" }) as HTMLImageElement).src).toBe("blob:preview");
+    type("配文", "宿舍阳台");
+    fireEvent.click(button("发送"));
+
+    expect(window.location.pathname).toBe("/groups/g2");
+    await screen.findByText("宿舍阳台");
+    expect(FakeXhr.sent).toHaveLength(1);
+    const first = FakeXhr.sent[0] as FakeXhr;
+    expect(first.url).toBe("/api/groups/g2/photos");
+    expect(first.form?.get("caption")).toBe("宿舍阳台");
+    expect(first.form?.get("photo")).toBeInstanceOf(Blob);
+    first.progress(62, 100);
+    expect(screen.getByText("上传中 62%")).toBeTruthy();
+    await first.fail();
+    expect(screen.getByRole("alert").textContent).toBe("⚠ 没发出去");
+
+    fireEvent.click(button("重试"));
+    expect(FakeXhr.sent).toHaveLength(2);
+    const second = FakeXhr.sent[1] as FakeXhr;
+    expect(second.form?.get("clientId")).toBe(first.form?.get("clientId"));
+    expect(second.form?.get("caption")).toBe("宿舍阳台");
+    const posted = photoInfo("p9", "g2", XIAOMAN, "宿舍阳台");
+    await second.respond(201, photoItem(posted, "i9"));
+    const card = screen.getByRole("article");
+    expect(within(card).getByRole("img").getAttribute("src")).toBe("/api/groups/g2/photos/p9/image/thumb");
+    expect(within(card).getByRole("link", { name: "💬 评论" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // 配文草稿发出去以后就清掉了。
+    expect(window.localStorage.getItem(`fey.draft.${draftKeys.compose}`)).toBeNull();
+    expect(server.calls.some((call) => call.key.startsWith("POST"))).toBe(false);
+  });
+
+  it("内容本身不对（太大）时只能删掉，不给重试", async () => {
+    fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": EMPTY_TIMELINE,
+    });
+    openAt("/camera");
+    fireEvent.change(field("拍照"), { target: { files: [photoFile()] } });
+    expect(window.location.pathname).toBe("/camera/compose");
+    await screen.findByText("只有 深夜食堂 的 6 人能看到");
+    fireEvent.click(button("发送"));
+    await screen.findByText("上传中 0%");
+    await (FakeXhr.sent[0] as FakeXhr).respond(413, { error: "photo_too_large", message: "照片太大" });
+    expect(screen.getByRole("alert").textContent).toBe("⚠ 没发出去，照片太大");
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+    fireEvent.click(button("删除"));
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getByText("没有消息")).toBeTruthy();
+  });
+
+  it("预选的群不存在时选第一个群；配文和所选群离开后保留草稿", async () => {
+    fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+    });
+    openAt("/camera/compose?group=zzz");
+    expect(await screen.findByText("只有 深夜食堂 的 6 人能看到")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/404 宿舍/));
+    expect(screen.getByText("只有 404 宿舍 的 4 人能看到")).toBeTruthy();
+    type("配文", "十点吃面吗？");
+    cleanup();
+    openAt("/camera/compose");
+    expect(await screen.findByText("只有 404 宿舍 的 4 人能看到")).toBeTruthy();
+    expect(field("配文").value).toBe("十点吃面吗？");
+  });
+});
+
+describe("B3 照片讨论、B4 定向回复", () => {
+  it("回复缩进一级并写明回复谁；点“回复”带引用条，发出去带 replyTo；失败原位重试", async () => {
+    const reply = comment("c3", XIAOMAN, "真的，上次还给我发了表格", { commentId: "c1", author: AZHE });
+    const server = fakeServer({
+      "GET /api/groups/g1/photos/p1": { body: DISCUSSION },
+      "GET /api/me": ME,
+      "POST /api/groups/g1/photos/p1/comments": ["network", { status: 201, body: reply }],
+    });
+    openAt("/groups/g1/photos/p1");
+    await screen.findByText("她每次都说随便吃，收藏夹里有 47 家面馆。");
+    expect(heading().textContent).toBe("照片");
+    expect(screen.getByText("深夜食堂")).toBeTruthy();
+    expect(screen.getByRole("img").getAttribute("src")).toBe("/api/groups/g1/photos/p1/image/full");
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("评论 2");
+    const nested = screen.getByText("还按营业时间分好了组。").closest(".comment") as HTMLElement;
+    expect(nested.hasAttribute("data-reply")).toBe(true);
+    expect(within(nested).getByText("回复 阿哲")).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "回复" })[0] as HTMLElement);
+    expect(screen.getByText(/^回复 阿哲：她每次都说随便吃/)).toBeTruthy();
+    const target = screen.getByText("她每次都说随便吃，收藏夹里有 47 家面馆。").closest(".comment") as HTMLElement;
+    expect(target.hasAttribute("data-targeted")).toBe(true);
+    expect(document.activeElement).toBe(field("写评论"));
+
+    type("写评论", "真的，上次还给我发了表格");
+    fireEvent.click(button("发送"));
+    expect(screen.queryByText(/^回复 阿哲：/)).toBeNull();
+    const pending = screen.getByText("真的，上次还给我发了表格").closest(".comment") as HTMLElement;
+    expect(pending.hasAttribute("data-reply")).toBe(true);
+    expect(within(pending).getByText("回复 阿哲")).toBeTruthy();
+    expect((await within(pending).findByRole("alert")).textContent).toBe("⚠ 没发出去");
+    fireEvent.click(within(pending).getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("评论 3");
+    const posts = server.calls.filter((call) => call.key === "POST /api/groups/g1/photos/p1/comments");
+    expect(posts[0]?.body).toMatchObject({ text: "真的，上次还给我发了表格", replyTo: "c1" });
+    expect(posts[1]?.body?.clientId).toBe(posts[0]?.body?.clientId);
+    // 刚发出的回复挂在阿哲那条讨论下面，排在小鹿的回复后面。
+    const texts = Array.from(page().querySelectorAll(".comment .message__body")).map((node) => node.textContent);
+    expect(texts).toEqual([
+      "她每次都说随便吃，收藏夹里有 47 家面馆。",
+      "还按营业时间分好了组。",
+      "真的，上次还给我发了表格",
+    ]);
+  });
+
+  it("发评论后把新评论滚到底部输入条上方，失败提示看得见", async () => {
+    const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.matches(".page-footer")) return box(792, 844);
+      if (this.matches(".navbar")) return box(0, 45);
+      if (this.matches("[data-client-id]")) return box(900, 960);
+      return box(0, 0);
+    });
+    window.scrollBy = vi.fn();
+    fakeServer({
+      "GET /api/groups/g1/photos/p1": { body: DISCUSSION },
+      "GET /api/me": ME,
+      "POST /api/groups/g1/photos/p1/comments": "network",
+    });
+    openAt("/groups/g1/photos/p1");
+    await screen.findByText("还按营业时间分好了组。");
+    type("写评论", "再来一条");
+    fireEvent.click(button("发送"));
+    await screen.findByRole("alert");
+    // 新评论底边 960 + 留空 16 - 输入条顶 792 = 往下滚 184；发送中、失败各滚一次。
+    expect(window.scrollBy).toHaveBeenCalledWith(0, 184);
+    expect(vi.mocked(window.scrollBy).mock.calls.length).toBeGreaterThanOrEqual(2);
+    vi.mocked(Element.prototype.getBoundingClientRect).mockRestore();
+  });
+
+  it("没发出去的评论连同回复对象离开后保留，回来恢复引用条；取消引用变成普通评论", async () => {
+    const server = fakeServer({
+      "GET /api/groups/g1/photos/p1": { body: DISCUSSION },
+      "GET /api/me": ME,
+      "POST /api/groups/g1/photos/p1/comments": { status: 201, body: comment("c4", XIAOMAN, "我也想去") },
+    });
+    openAt("/groups/g1/photos/p1");
+    await screen.findByText("还按营业时间分好了组。");
+    fireEvent.click(screen.getAllByRole("button", { name: "回复" })[1] as HTMLElement);
+    type("写评论", "我也想去");
+    cleanup();
+    openAt("/groups/g1/photos/p1");
+    await screen.findByText("还按营业时间分好了组。");
+    expect(field("写评论").value).toBe("我也想去");
+    expect(screen.getByText("回复 小鹿：还按营业时间分好了组。")).toBeTruthy();
+    fireEvent.click(button("取消回复"));
+    expect(screen.queryByText(/^回复 小鹿：/)).toBeNull();
+    fireEvent.click(button("发送"));
+    await screen.findByText("我也想去");
+    const posts = server.calls.filter((call) => call.key.startsWith("POST"));
+    expect(posts[0]?.body).not.toHaveProperty("replyTo");
+    const added = screen.getByText("我也想去").closest(".comment") as HTMLElement;
+    await waitFor(() => expect(added.dataset.state).toBeUndefined());
+    expect(added.hasAttribute("data-reply")).toBe(false);
+  });
+
+  it("照片不在这个群或看不到时只显示空状态", async () => {
+    fakeServer({ "GET /api/groups/g1/photos/zzz": FORBIDDEN, "GET /api/me": ME });
+    openAt("/groups/g1/photos/zzz");
+    await screen.findByText("没有这张照片");
+    expect(page().textContent).toBe("没有这张照片");
+  });
+});
+
+describe("B5 照片流", () => {
+  it("各群照片从新到旧，群名标签在左上，点进对应群的讨论；还有更早的可以接着翻", async () => {
+    const photo = (info: PhotoInfo, name: string): PhotoFeedItem => ({ ...info, group: { id: info.groupId, name } });
+    const server = fakeServer({
+      "GET /api/photos": {
+        body: { photos: [photo(P1, "深夜食堂")], hasMore: true },
+      },
+      "GET /api/photos?before=p1": {
+        body: { photos: [photo(photoInfo("p0", "g2", XIAOLU, "宿舍阳台"), "404 宿舍")], hasMore: false },
+      },
+    });
+    openAt("/photos");
+    const first = await screen.findByRole("article");
+    expect(within(first).getByText("深夜食堂").className).toBe("card__group");
+    expect(within(first).getByText(postTime(T0))).toBeTruthy();
+    expect(within(first).getAllByRole("link")[0]?.getAttribute("href")).toBe("/groups/g1/photos/p1");
+    fireEvent.click(button("更早的照片"));
+    await screen.findByText("404 宿舍");
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "更早的照片" })).toBeNull();
+    expect(server.calls.map((call) => call.url)).toEqual(["/api/photos", "/api/photos?before=p1"]);
+  });
+
+  it("没登录、没照片时只写事实", async () => {
+    fakeServer({ "GET /api/photos": SIGNED_OUT });
+    openAt("/photos");
+    expect(await screen.findByText("没有登录")).toBeTruthy();
+    cleanup();
+    fakeServer({ "GET /api/photos": { body: { photos: [], hasMore: false } } });
+    openAt("/photos");
+    expect(await screen.findByText("没有照片")).toBeTruthy();
+  });
+});
+
+describe("I4 群设置", () => {
+  it("群名和人数读后端，群不存在时只显示空状态", async () => {
+    fakeServer({ "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6), "GET /api/groups/zzz": FORBIDDEN });
+    openAt("/groups/g1/settings");
+    await waitFor(() => expect(heading().textContent).toBe("深夜食堂"));
+    expect(screen.getByRole("link", { name: /成员/ }).textContent).toContain("6");
+    cleanup();
+    openAt("/groups/zzz/settings");
+    await screen.findByText("没有这个群");
+    expect(page().textContent).toBe("没有这个群");
+  });
+});
+
+describe("postTime", () => {
+  const now = new Date(2026, 11, 20, 22, 0);
+  it.each([
+    [new Date(2026, 11, 20, 21, 10), "21:10"],
+    [new Date(2026, 11, 19, 8, 5), "昨天 08:05"],
+    [new Date(2026, 10, 3, 9, 0), "11月3日 09:00"],
+    [new Date(2025, 0, 2, 9, 0), "2025年1月2日"],
+  ])("%s → %s", (date, text) => {
+    expect(postTime(date.toISOString(), now)).toBe(text);
+  });
+});

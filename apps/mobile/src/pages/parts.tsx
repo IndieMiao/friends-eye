@@ -1,21 +1,19 @@
-import type { ReactNode } from "react";
+import type { ApiFailure } from "../api/client.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import {
   type Entry,
   groupById,
   LENS,
-  ME_ID,
   type Member,
   memberById,
   type Photo,
   QUOTES,
   STORIES,
   TAGS,
-  type TextMessage,
 } from "../placeholder/data.js";
 import { Link } from "../router/Router.js";
-import { Avatar, Chip, Empty, PhotoBox } from "../ui/atoms.js";
+import { Avatar, Button, Chip, Empty, PhotoBox } from "../ui/atoms.js";
 import { List, Row } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
 
@@ -32,6 +30,36 @@ export function MissingPage({
   return (
     <Page title={title} subtitle={subtitle}>
       <Empty>{children}</Empty>
+    </Page>
+  );
+}
+
+/** 读接口失败时的整页提示：没登录、网络连不上（可重试），其余（不是成员、不存在）按 missing 显示。 */
+export function UnavailablePage({
+  title,
+  subtitle,
+  failure,
+  retry,
+  missing,
+}: {
+  title: string;
+  subtitle?: string | undefined;
+  failure: ApiFailure;
+  retry: () => void;
+  missing: string;
+}) {
+  const network = failure.error.error === "network";
+  const text = network ? "网络连不上" : failure.status === 401 ? "没有登录" : missing;
+  return (
+    <Page title={title} subtitle={subtitle}>
+      <Empty>{text}</Empty>
+      {network ? (
+        <div className="actions">
+          <Button variant="secondary" onClick={retry}>
+            重试
+          </Button>
+        </div>
+      ) : null}
     </Page>
   );
 }
@@ -95,39 +123,6 @@ export function PhotoCard({ photo, showGroup = false, linked = true }: PhotoCard
         ) : null}
       </div>
     </article>
-  );
-}
-
-export function MessageBubble({ message }: { message: TextMessage }) {
-  const author = memberById(message.authorId);
-  const mine = message.authorId === ME_ID;
-  return (
-    <div className="message" data-mine={mine || undefined}>
-      {mine ? null : (
-        <Link
-          to={pathTo("memberProfile", { groupId: message.groupId, memberId: author.id })}
-          className="message__avatar tap-target"
-          aria-label={author.name}
-        >
-          <Avatar name={author.name} size="s" />
-        </Link>
-      )}
-      <div className="message__stack">
-        {mine ? null : <span className="message__author">{author.name}</span>}
-        <p className="message__body">{message.text}</p>
-        <ReactionBar groupId={message.groupId} messageId={message.id} empty />
-      </div>
-    </div>
-  );
-}
-
-/** 底部输入条占位，只展示结构，不能发送。 */
-export function Composer({ placeholder, extra }: { placeholder: string; extra?: ReactNode }) {
-  return (
-    <div className="composer">
-      {extra}
-      <input className="field__input composer__input" readOnly placeholder={placeholder} aria-label={placeholder} />
-    </div>
   );
 }
 
