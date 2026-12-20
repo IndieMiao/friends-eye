@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!.github"]
+    "includes": ["**", "!.github", "!apps/mobile/public/noto/*.json"]
   },
   "formatter": {
     "enabled": true,

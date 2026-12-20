@@ -36,6 +36,8 @@ export default defineConfig({
       workbox: {
         // 接口请求一律走网络，不进 Service Worker 缓存，也不回退到首页。
         navigateFallbackDenylist: [/^\/api\//],
+        // Noto 动态表情的播放器按需下载（FEY-C-38），不进离线预缓存；素材 noto/*.json 本来就不在预缓存的类型里。
+        globIgnores: ["**/node_modules/**/*", "**/lottie_light_canvas-*.js"],
       },
     }),
   ],

@@ -10,7 +10,11 @@
  * 所有动效播完都把元素恢复原样（不留光效、角标），回到 v2 的静止样子。
  * 手机开了“减少动态效果”时只有轻微变化：按钮亮一下，气泡外圈淡淡亮一下。
  * 浏览器不支持 Web Animations（测试环境）时什么都不播，界面状态照常变化。
+ *
+ * 大表情和粒子里的表情用 Noto 动态表情（FEY-C-38，见 noto.ts），没加载好或加载失败时用系统表情字形。
  */
+
+import { type NotoArt, notoArt, notoWithin } from "./noto.js";
 
 export const TAP_FX_MS = 600;
 export const WITHDRAW_FX_MS = 240;
@@ -22,6 +26,11 @@ export const OTHERS_STRENGTH = 0.7;
 export const QUEUE_LIMIT = 3;
 /** 次数用完的提示停多久。 */
 export const OUT_PILL_MS = 1600;
+/** 暗号含义字幕：从回应条右侧弹出，停 0.8 秒后淡出，共 1.3 秒（设计说明第 4、6 节，原型 codeTag）。 */
+export const TAGLINE_MS = 1300;
+const TAGLINE_PEAK = 1.15;
+/** 别人发的、重播的超级回应开播前最多等 Noto 表情加载多久，超时就用系统字形播。 */
+const NOTO_WAIT_MS = 250;
 
 /** 大表情放大 1 倍时字形宽度的一半（52px 的彩色表情字形约 60px 宽）。 */
 const BIG_HALF = 30;
@@ -36,6 +45,8 @@ const LABELLED_MIN_SCALE = 0.5;
 /** 盖章字盖下来时最大放大到几倍；停住时往左歪几度（绕左边中点转，右端会抬起来）。 */
 const STAMP_PEAK = 1.25;
 const STAMP_TILT = 6;
+/** 盖章字在整段炸场的什么时刻开始出现。 */
+const STAMP_FROM = 0.34;
 
 // ---------- 小工具 ----------
 
@@ -161,7 +172,7 @@ type Particle = {
   fadeAt: number;
 } & (
   | { kind: "dot"; size: number; color: string }
-  | { kind: "emoji"; glyph: string; size: number; grow: boolean }
+  | { kind: "emoji"; glyph: string; size: number; grow: boolean; art: NotoArt | null }
   | { kind: "confetti"; w: number; h: number; flip: number; color: string }
   | { kind: "ring"; r0: number; r1: number; width: number; color: string }
 );
@@ -195,6 +206,12 @@ function sprite(glyph: string): HTMLCanvasElement {
 
 function spawn(init: ParticleInit & { kind: Particle["kind"] }, delay = 0): void {
   backLayer();
+  if (init.kind === "emoji") {
+    // 出生时 Noto 表情已经加载好就一直用它（会动），否则整段都用系统字形，中途不换。
+    const art = notoArt(String(init.glyph));
+    art?.keep((init.life + delay) * 1000);
+    init.art = art;
+  }
   particles.push({
     vx: 0,
     vy: 0,
@@ -238,7 +255,9 @@ function draw(context: CanvasRenderingContext2D, p: Particle, t: number, offset:
       context.save();
       context.translate(x, y);
       context.rotate(p.rot);
-      context.drawImage(sprite(p.glyph), -s * 0.65, -s * 0.65, s * 1.3, s * 1.3);
+      // Noto 画布四周留的空比系统字形的小，画小一点，两者看起来一样大。
+      if (p.art) context.drawImage(p.art.canvas, -s * 0.55, -s * 0.55, s * 1.1, s * 1.1);
+      else context.drawImage(sprite(p.glyph), -s * 0.65, -s * 0.65, s * 1.3, s * 1.3);
       context.restore();
       break;
     }
@@ -713,7 +732,62 @@ function shakeNo(element: HTMLElement): void {
   );
 }
 
-/** 次数气泡：蓄力时出现在回应条旁（别人的消息在回应条右边，自己的在左边）。 */
+/** 回应条那一行里的浮层（次数气泡、暗号字幕）和旁边元素之间的空。 */
+const ROW_GAP = 8;
+/** 浮层离屏幕左右边的最小距离。 */
+const EDGE = 6;
+
+/**
+ * 次数气泡、暗号字幕在回应条那一行的位置（左上角）：
+ * - 别人的消息、照片卡：放在按下的表情所在那一行最后一个按钮的右边；自己的消息放在第一个按钮的左边。
+ * - 照片卡右边是“💬 N 条评论”，浮层不越过它（离它 8px），也不出卡片；放不下时贴着评论入口左边放，
+ *   盖住的是后面几个表情按钮（不是内容），尽量不盖按下的那个（蓄力时它放大到 1.55 倍）。
+ */
+function rowSpot(
+  parts: BurstHost | null,
+  anchor: HTMLElement,
+  width: number,
+  height: number,
+): { spot: Spot; clear: boolean } {
+  const own = box(anchor);
+  const y = own.cy - height / 2;
+  const viewport = document.documentElement.clientWidth;
+  // 同一行的按钮：竖直方向和按下的表情重叠的。
+  const line = (parts ? chipsOf(parts.bar) : [anchor])
+    .map(box)
+    .filter((chip) => chip.y < own.b && chip.b > own.y && chip.w > 0);
+  const first = line[0] ?? own;
+  const lastChip = line.at(-1) ?? own;
+  const card = parts?.host.classList.contains("card") ? box(parts.bubble) : null;
+  if (parts?.mine && !card) return { spot: [Math.max(EDGE, first.x - ROW_GAP - width), y], clear: true };
+  const comments = parts?.host.querySelector(".card__comments");
+  const left = card ? card.x + LABEL_INSET : EDGE;
+  const right = comments ? box(comments).x - ROW_GAP : card ? card.r - LABEL_INSET : viewport - EDGE;
+  const after = lastChip.r + ROW_GAP;
+  if (after + width <= right) return { spot: [after, y], clear: true };
+  // 放不下：先贴着右边界，不盖按下的表情（放大后左右各多出约 0.3 倍宽）；再试按下的表情左边；
+  // 都不行就贴右边界（clear 为 false：会盖住按下的表情，次数气泡这时改用紧凑的样子再试一次）。
+  const grow = Math.min(own.w * 0.3, 20);
+  const flush = right - width;
+  if (flush >= own.r + grow + ROW_GAP / 2) return { spot: [flush, y], clear: true };
+  const before = own.x - grow - ROW_GAP / 2 - width;
+  if (before >= left) return { spot: [before, y], clear: true };
+  return { spot: [Math.max(left, flush), y], clear: false };
+}
+
+interface Floating {
+  element: HTMLElement;
+  /** after 毫秒后淡出（0.18 秒）；已经约好更早的就不变。 */
+  fade: (after: number) => void;
+}
+
+/** 正在显示的次数气泡：超级回应要放盖章字、发送人时，先让它在盖章字出现前淡出，两者不叠在一起。 */
+let shownPill: Floating | null = null;
+
+/**
+ * 次数气泡：蓄力时出现在回应条那一行（位置见 rowSpot）。那一行挤得放不下、只能盖住按下的表情（手指正按着）时，
+ * 改成紧凑的样子（只留 ✦ 和次数点，data-compact）再放一次。
+ */
 function pill(parts: BurstHost | null, anchor: HTMLElement, content: (element: HTMLElement) => void, out: boolean) {
   const { root, remove } = scene();
   const element = document.createElement("div");
@@ -721,14 +795,13 @@ function pill(parts: BurstHost | null, anchor: HTMLElement, content: (element: H
   if (out) element.dataset.tone = "out";
   content(element);
   root.append(element);
-  const chips = parts ? chipsOf(parts.bar) : [anchor];
-  const first = box(chips[0] ?? anchor);
-  const lastChip = box(chips.at(-1) ?? anchor);
-  const width = element.offsetWidth;
-  const height = element.offsetHeight;
-  const viewport = document.documentElement.clientWidth;
-  const x = parts?.mine ? Math.max(6, first.x - width - 10) : Math.min(viewport - width - 6, lastChip.r + 10);
-  const y = box(anchor).cy - height / 2;
+  let placed = rowSpot(parts, anchor, element.offsetWidth, element.offsetHeight);
+  if (!placed.clear && !out) {
+    element.dataset.compact = "true";
+    content(element);
+    placed = rowSpot(parts, anchor, element.offsetWidth, element.offsetHeight);
+  }
+  const [x, y] = placed.spot;
   const at = `translate(${x}px, ${y}px)`;
   element.style.transform = at;
   element.animate(
@@ -740,13 +813,51 @@ function pill(parts: BurstHost | null, anchor: HTMLElement, content: (element: H
         ],
     { duration: 160, fill: "both" },
   );
-  const fade = (after: number) =>
-    window.setTimeout(() => {
-      element
-        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" })
-        .finished.then(remove, remove);
-    }, after);
-  return { element, fade };
+  let due = Number.POSITIVE_INFINITY;
+  let timer = 0;
+  const shown: Floating = {
+    element,
+    fade: (after) => {
+      const when = performance.now() + after;
+      if (when >= due) return;
+      due = when;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (shownPill === shown) shownPill = null;
+        element
+          .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" })
+          .finished.then(remove, remove);
+      }, after);
+    },
+  };
+  shownPill = shown;
+  return shown;
+}
+
+/**
+ * 点暗号表情时的含义字幕“🥢 算我一个”：从回应条右侧弹出（自己的消息在左侧），停 0.8 秒后淡出，共 1.3 秒；
+ * 减少动态效果时原地淡入淡出，不缩放。读屏用页面里的 Caption，这里只是画面。
+ */
+export function taglineFx(parts: BurstHost | null, anchor: HTMLElement, text: string): void {
+  if (!fxSupported()) return;
+  const { root, remove } = scene();
+  const element = document.createElement("div");
+  element.className = "fx-tagline";
+  element.textContent = text;
+  root.append(element);
+  // 按弹出时最大的样子（1.15 倍，从左边中点放大）留位置，放大时也不碰评论入口。
+  const [x, y] = rowSpot(parts, anchor, element.offsetWidth * TAGLINE_PEAK, element.offsetHeight).spot;
+  element.style.translate = `${x}px ${y}px`;
+  const frames = reducedMotion()
+    ? [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
+    : [
+        { opacity: 0, transform: "scale(0.4) rotate(-10deg)" },
+        { opacity: 1, transform: `scale(${TAGLINE_PEAK}) rotate(3deg)`, offset: 0.14 },
+        { opacity: 1, transform: "scale(1) rotate(0)", offset: 0.24 },
+        { opacity: 1, transform: "scale(1)", offset: 0.82 },
+        { opacity: 0, transform: "translateY(-6px) scale(0.95)" },
+      ];
+  element.animate(frames, { duration: TAGLINE_MS, easing: "ease-out", fill: "forwards" }).finished.then(remove, remove);
 }
 
 function dots(element: HTMLElement, limit: number, remaining: number): void {
@@ -757,7 +868,12 @@ function dots(element: HTMLElement, limit: number, remaining: number): void {
     if (index >= remaining) dot.dataset.used = "true";
     row.append(dot);
   }
-  element.replaceChildren("✦ 超级回应", row);
+  element.replaceChildren(pillLabel(element), row);
+}
+
+/** 次数气泡开头的字：紧凑时只有 ✦。 */
+function pillLabel(element: HTMLElement): string {
+  return element.dataset.compact ? "✦" : "✦ 超级回应";
 }
 
 /** 次数用完时长按：按钮摇头，回应条旁出现“今天的超级回应用完了”，停 1.6 秒，不进入蓄力。 */
@@ -824,7 +940,7 @@ export function chargeFx(
   } else if (quota) {
     counter = pill(parts, element, (pillElement) => dots(pillElement, quota.limit, quota.remaining), false);
   } else {
-    counter = pill(parts, element, (pillElement) => pillElement.replaceChildren("✦ 超级回应"), false);
+    counter = pill(parts, element, (pillElement) => pillElement.replaceChildren(pillLabel(pillElement)), false);
   }
 
   const startedAt = performance.now();
@@ -946,7 +1062,7 @@ const at = (x: number, y: number, scale = 1, rotate = 0, sx = 1, sy = 1) =>
  * A「炸场」（约 1.6 秒）：0–0.16 秒大表情沿回应条横移到留白处再升到落点；0.16–0.58 秒挤压、抖动、胀大蓄势；
  * 约 0.58 秒两道冲击波，24 个表情和 64 片彩纸从气泡四边炸开，气泡抖一下、外圈发光 1 秒；1.1–1.6 秒大表情回到按钮。
  */
-function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise<void> {
+function burstA(parts: BurstHost, emoji: string, options: BurstOptions, art: NotoArt | null): Promise<void> {
   const landed = landing(parts, options.chip?.() ?? null);
   const colors = colorsOf(emoji);
   const k = (options.strength ?? 1) * lowEnd();
@@ -955,7 +1071,8 @@ function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise
 
   const big = document.createElement("div");
   big.className = "fx-big";
-  big.textContent = emoji;
+  const stopArt = art ? showArt(big, art) : null;
+  if (!stopArt) big.textContent = emoji;
   root.append(big);
   // 别人发的：写发送人；本群暗号：盖章字。两者都不跟着大表情缩放，位置见 placeLabels。
   let who: HTMLDivElement | null = null;
@@ -973,6 +1090,8 @@ function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise
     root.append(stamp);
   }
   const { land, ...spots } = placeLabels(landed, who, stamp);
+  // 盖章字从 0.34 处开始出现：次数气泡（发出后本该再停 0.65 秒）提前在那之前淡完，两者不叠在一起。
+  if (stamp && shownPill) shownPill.fade(Math.max(0, BURST_MS * STAMP_FROM - 200));
   if (who && spots.who) {
     who.style.transform = `translate(${spots.who[0]}px, ${spots.who[1]}px)`;
     who.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], {
@@ -1015,7 +1134,7 @@ function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise
   stamp?.animate(
     [
       { opacity: 0, scale: "0.3", rotate: "-14deg" },
-      { opacity: 0, offset: 0.34 },
+      { opacity: 0, offset: STAMP_FROM },
       { opacity: 1, scale: String(STAMP_PEAK), rotate: tilt, offset: 0.42 },
       { opacity: 1, scale: "1", rotate: tilt, offset: 0.5 },
       { opacity: 1, scale: "1", rotate: tilt, offset: 0.82 },
@@ -1109,9 +1228,29 @@ function burstA(parts: BurstHost, emoji: string, options: BurstOptions): Promise
   );
 
   return sleep(BURST_MS).then(() => {
+    stopArt?.();
     remove();
     landChip(options.chip?.());
   });
+}
+
+/** 大表情放 Noto 动态表情：每画完一帧复制到大表情自己的画布上。返回停止复制的函数；画布用不了时返回 null。 */
+function showArt(big: HTMLElement, art: NotoArt): (() => void) | null {
+  const canvas = document.createElement("canvas");
+  canvas.className = "fx-big__art";
+  canvas.width = art.canvas.width;
+  canvas.height = art.canvas.height;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  const copy = () => {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(art.canvas, 0, 0);
+  };
+  copy();
+  big.dataset.art = "noto";
+  big.append(canvas);
+  art.keep(BURST_MS);
+  return art.onFrame(copy);
 }
 
 /** 减少动态效果：不飞、不炸、不抖，气泡外圈用表情主色淡淡亮一下（0.9 秒）。 */
@@ -1139,11 +1278,13 @@ export function playBurst(parts: BurstHost, emoji: string, options: BurstOptions
     });
   }
   playing += 1;
-  const run = parts.bubble.isConnected
-    ? reducedMotion()
+  const run = reducedMotion()
+    ? parts.bubble.isConnected
       ? reducedBurst(parts, emoji)
-      : burstA(parts, emoji, options)
-    : Promise.resolve();
+      : Promise.resolve()
+    : notoWithin(emoji, NOTO_WAIT_MS).then((art) =>
+        parts.bubble.isConnected ? burstA(parts, emoji, options, art) : undefined,
+      );
   return run.finally(() => {
     playing -= 1;
     if (playing === 0) queue.shift()?.();
