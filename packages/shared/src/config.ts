@@ -50,3 +50,7 @@ export const CHAT_DEFAULTS = {
 export const MESSAGE_MAX_LENGTH = 2000;
 export const CAPTION_MAX_LENGTH = 500;
 export const COMMENT_MAX_LENGTH = 1000;
+
+/** 朋友投稿：直接写的一条、标签的长度上限（按字符计）（FEY-C-21）。 */
+export const PROFILE_STORY_MAX_LENGTH = 1000;
+export const PROFILE_TAG_MAX_LENGTH = 20;

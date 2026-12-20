@@ -15,6 +15,13 @@
       "when": 1797741590825,
       "tag": "0001_chat_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797744112825,
+      "tag": "0002_profile_entries",
+      "breakpoints": true
     }
   ]
 }

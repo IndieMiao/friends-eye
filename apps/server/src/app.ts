@@ -17,6 +17,7 @@ import type { RouteContext } from "./routes/context.js";
 import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerInviteRoutes } from "./routes/invites.js";
+import { registerProfileRoutes } from "./routes/profile.js";
 import { LocalDiskPhotoStore, type PhotoStore } from "./storage/photo-store.js";
 
 export interface AppDeps {
@@ -66,6 +67,7 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   registerAccountRoutes(app, ctx);
   registerGroupRoutes(app, ctx);
   registerInviteRoutes(app, ctx);
+  registerProfileRoutes(app, ctx);
   // 只有发照片用 multipart；大小上限在读取时按 photoSettings 再设一次。
   app.register(multipart, { limits: { fileSize: ctx.photoSettings.maxBytes, files: 1 } });
   app.register(async (scoped) => registerChatRoutes(scoped, ctx));
