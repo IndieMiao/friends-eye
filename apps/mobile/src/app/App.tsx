@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchHealth, type HealthState } from "./health.js";
+import { fetchHealth, type HealthState } from "../api/health.js";
 
 const LABELS: Record<HealthState, string> = {
   checking: "正在连接后端",

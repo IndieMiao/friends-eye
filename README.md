@@ -7,8 +7,8 @@
 ## 目录
 
 ```
-apps/mobile/      手机端（React + Vite）
-apps/server/      后端（Fastify）
+apps/mobile/      手机端（React + Vite + vite-plugin-pwa）
+apps/server/      后端（Fastify + SQLite/Drizzle）
 packages/shared/  前后端共用的类型和常量
 e2e/              Playwright 端到端测试（模拟 iPhone 14 和 Pixel 7）
 ```
@@ -35,7 +35,7 @@ pnpm dev
 
 用电脑浏览器打开 <http://127.0.0.1:5173>，在开发者工具里切到手机机型。后端和数据库正常时首页显示“后端正常”，后端没启动或数据库打不开时显示“连不上后端”。
 
-本机数据库默认在 `apps/server/data/friends-eye.db`，`data/` 目录不进仓库。
+本机数据库默认在 `apps/server/data/friends-eye.db`，`data/` 目录不进仓库。表定义写在 `apps/server/src/db/schema.ts`，改动后用 `pnpm --filter @friends-eye/server db:generate` 生成迁移文件（drizzle-kit）。
 
 也可以分开启动：
 

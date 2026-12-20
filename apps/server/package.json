@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch --import tsx src/index.ts",
     "build": "tsc -b",
-    "start": "node dist/src/index.js"
+    "start": "node dist/src/index.js",
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "@friends-eye/shared": "workspace:*",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
+    "drizzle-kit": "0.31.11",
     "tsx": "4.23.16"
   }
 }
