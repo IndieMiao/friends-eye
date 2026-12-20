@@ -216,7 +216,9 @@ test("真实触摸在面板里按住表情蓄满松手：关面板发一次超�
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.waitForTimeout(800);
   };
-  const supers = () => calls.filter((call) => call.method === "POST").map((call) => call.path);
+  // 回应的写请求（记“用长按回应过”的那次不算）
+  const supers = () =>
+    calls.filter((call) => call.method === "POST" && call.path.includes("/reactions/")).map((call) => call.path);
 
   // 长按面板的快捷表情
   await hold(bubble, 650);
