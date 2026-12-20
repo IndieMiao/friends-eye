@@ -64,6 +64,13 @@
       "when": 1797765343888,
       "tag": "0008_super_reaction_views",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797778766092,
+      "tag": "0009_earlier_entry_shares",
+      "breakpoints": true
     }
   ]
 }

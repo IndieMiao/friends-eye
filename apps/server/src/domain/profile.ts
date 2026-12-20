@@ -13,13 +13,20 @@ import {
   type SentEntryStatus,
   type SentProfileEntry,
 } from "@friends-eye/shared";
-import { and, desc, eq, gte, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "../db/index.js";
 import { groups, memberships, messages, photoComments, photos, profileEntries, users } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { forbidden, invalidInput } from "./errors.js";
-import { blockedBetweenSql, entriesClosed, isBlockedBetween, isEntriesClosed } from "./privacy.js";
+import {
+  blockedBetweenSql,
+  earlierEntriesSharedSql,
+  entriesClosed,
+  isBlockedBetween,
+  isEarlierEntriesShared,
+  isEntriesClosed,
+} from "./privacy.js";
 import { randomId } from "./secrets.js";
 import { cleanLine, cleanText } from "./text.js";
 import type { Created } from "./timeline.js";
@@ -111,6 +118,17 @@ const liveEntry = and(
   isNull(sourcePhotoMessage.withdrawnAt),
   not(blockedBetweenSql(profileEntries.authorId, profileEntries.recipientId)),
 ) as SQL;
+
+/**
+ * 访客按入群时间能看到的条目：原内容发在他入群之后；或者本人在这个群打开了“新成员能看到入群前的条目”（FEY-C-40）。
+ * 只管主页条目，群聊内容仍按 visibility.ts 的入群时间。
+ */
+function seenSinceJoining(viewerJoinedAt: Date): SQL {
+  return or(
+    gte(contentCreatedAt, viewerJoinedAt.getTime()),
+    earlierEntriesSharedSql(profileEntries.recipientId, profileEntries.groupId),
+  ) as SQL;
+}
 
 function sourceOf(row: EntryRow): ProfileEntrySource | null {
   if (row.sourceMessageId !== null) return { kind: "message", id: row.sourceMessageId };
@@ -420,7 +438,8 @@ export function removeEntry(db: Db, userId: string, entryId: string, now: Date):
 
 /**
  * 同群访客视图：请求者和本人都得是这个群的成员；只列这个群里、本人已收下且没隐藏的条目，
- * 并且原内容发在请求者入群之后（新人默认不补看入群前的内容）。本人自己看就是“以这个群的成员看”的预览。
+ * 并且原内容发在请求者入群之后（新人默认不补看入群前的内容，本人在这个群打开了“新成员能看到入群前的条目”时不限）。
+ * 本人自己看就是“以这个群的成员看”的预览。
  */
 export function getMemberProfile(db: Db, groupId: string, ownerId: string, viewerId: string): MemberProfileResponse {
   const viewerJoinedAt = requireJoinedAt(db, groupId, viewerId);
@@ -441,7 +460,7 @@ export function getMemberProfile(db: Db, groupId: string, ownerId: string, viewe
         eq(profileEntries.groupId, groupId),
         eq(profileEntries.status, "accepted"),
         liveEntry,
-        gte(contentCreatedAt, viewerJoinedAt.getTime()),
+        seenSinceJoining(viewerJoinedAt),
       ),
     )
     .orderBy(...newestFirst)
@@ -462,7 +481,7 @@ export interface ReportableEntry {
 
 /**
  * 主页上的一条对 viewerId 可见：本人看得到自己的待收、已收下、已隐藏的；
- * 别的同群成员只看得到访客视图里的那些（已收下没隐藏、发在他入群之后、和本人之间没有屏蔽）。
+ * 别的同群成员只看得到访客视图里的那些（已收下没隐藏、发在他入群之后或本人放开了入群前的、和本人之间没有屏蔽）。
  */
 export function findVisibleEntry(q: Q, groupId: string, entryId: string, viewerId: string): ReportableEntry | null {
   const row = entrySelect(q)
@@ -473,7 +492,36 @@ export function findVisibleEntry(q: Q, groupId: string, entryId: string, viewerI
   if (row.recipientId === viewerId) return ["pending", "accepted", "hidden"].includes(row.status) ? found : null;
   if (row.status !== "accepted") return null;
   const joinedAt = joinedAtOf(q, groupId, viewerId);
-  if (!canSeeGroupContent(joinedAt, new Date(Number(row.visibleFrom)))) return null;
+  if (joinedAt === null) return null;
+  if (
+    !canSeeGroupContent(joinedAt, new Date(Number(row.visibleFrom))) &&
+    !isEarlierEntriesShared(q, row.recipientId, groupId)
+  )
+    return null;
   if (isBlockedBetween(q, viewerId, row.recipientId)) return null;
   return found;
+}
+
+/**
+ * 这张照片是 viewerId 在访客视图里看得到的某条照片条目的照片。本人放开了入群前的条目时，
+ * 新成员靠这个读到条目里的照片文件；讨论页、评论、回应仍按入群时间（FEY-C-40）。
+ */
+export function isPhotoOnVisibleEntry(q: Q, groupId: string, photoId: string, viewerId: string): boolean {
+  const joinedAt = joinedAtOf(q, groupId, viewerId);
+  if (joinedAt === null) return false;
+  const row = entrySelect(q)
+    .where(
+      and(
+        eq(profileEntries.sourcePhotoId, photoId),
+        eq(profileEntries.groupId, groupId),
+        eq(profileEntries.kind, "photo"),
+        eq(profileEntries.status, "accepted"),
+        liveEntry,
+        seenSinceJoining(joinedAt),
+        not(blockedBetweenSql(profileEntries.recipientId, viewerId)),
+      ),
+    )
+    .limit(1)
+    .get();
+  return row !== undefined;
 }

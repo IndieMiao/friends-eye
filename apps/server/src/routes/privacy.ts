@@ -19,10 +19,11 @@ import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { leaveGroup } from "../domain/groups.js";
 import {
   blockUser,
+  getGroupEntrySetting,
   getPrivacySettings,
   listEntryRecipients,
   refuseAuthor,
-  setGroupEntriesOpen,
+  setGroupEntrySetting,
   unblockUser,
   unrefuseAuthor,
 } from "../domain/privacy.js";
@@ -37,6 +38,8 @@ type UserParams = { Params: { userId: string } };
 type PhotoParams = { Params: { groupId: string; photoId: string } };
 
 const idField = { type: "string", minLength: 1, maxLength: 64 } as const;
+/** 只认 JSON 的 true、false：不写 type，校验时就不会把 "true"、1、null 转成布尔值。 */
+const strictBoolean = { enum: [true, false] } as const;
 
 /**
  * 撤回或移除照片后删掉磁盘上的原图和缩略图。数据库已经提交，读取早就 403 了；
@@ -60,14 +63,19 @@ export function registerPrivacyRoutes(app: FastifyInstance, ctx: RouteContext): 
     return getPrivacySettings(db, user.id);
   });
 
+  app.get<GroupParams>(PRIVACY_API_PATHS.groupEntries(":groupId"), async (request): Promise<GroupEntrySetting> => {
+    const { user } = requireSession(db, request, ctx.now());
+    return getGroupEntrySetting(db, request.params.groupId, user.id);
+  });
+
   app.put<GroupParams & { Body: SetGroupEntriesRequest }>(
     PRIVACY_API_PATHS.groupEntries(":groupId"),
     {
       schema: {
         body: {
           type: "object",
-          required: ["entriesOpen"],
-          properties: { entriesOpen: { type: "boolean" } },
+          properties: { entriesOpen: strictBoolean, newMembersSeeEarlier: strictBoolean },
+          anyOf: [{ required: ["entriesOpen"] }, { required: ["newMembersSeeEarlier"] }],
           additionalProperties: false,
         },
       },
@@ -75,7 +83,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, ctx: RouteContext): 
     async (request): Promise<GroupEntrySetting> => {
       const now = ctx.now();
       const { user } = requireSession(db, request, now);
-      return setGroupEntriesOpen(db, request.params.groupId, user.id, request.body.entriesOpen, now);
+      return setGroupEntrySetting(db, request.params.groupId, user.id, request.body, now);
     },
   );
 

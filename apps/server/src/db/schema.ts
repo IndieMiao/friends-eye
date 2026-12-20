@@ -568,6 +568,24 @@ export const entryClosures = sqliteTable(
 );
 
 /**
+ * 本人允许这个群的新成员看到自己主页上原内容发在他入群前的条目（FEY-C-40）。默认不允许，没有这一行就是关着。
+ * 只放开主页条目，群聊里的消息、照片、评论、回应仍按入群时间；退群时删掉。
+ */
+export const earlierEntryShares = sqliteTable(
+  "earlier_entry_shares",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    sharedAt: timestamp("shared_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.groupId] })],
+);
+
+/**
  * 本人拒收某人的投稿，跨群有效。对方看到的和本人关闭投稿时一样，看不出被拒收（FEY-C-3#21）。
  */
 export const entryRefusals = sqliteTable(
