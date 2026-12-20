@@ -45,10 +45,13 @@ import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState } fr
 import { EmojiGrid } from "../ui/EmojiGrid.js";
 import {
   type Charge,
+  type ChipLayout,
   chargeFx,
+  chipLayout,
   failFx,
   fxSupported,
   hostOf,
+  makeRoomFx,
   OTHERS_STRENGTH,
   outOfQuotaFx,
   playBurst,
@@ -195,6 +198,8 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
   const chips = useRef(new Map<string, HTMLButtonElement>());
   const pendingFx = useRef<{ emoji: string; kind: "new" | "follow" | "withdraw" } | null>(null);
   const charge = useRef<Charge | null>(null);
+  /** 撤回到 0 人、按钮拿掉之前回应条里其它按钮的位置：画出新的回应条以后让它们从这里滑过去。 */
+  const room = useRef<ChipLayout | null>(null);
   const [replay, setReplay] = useState<ReplayRequest | null>(null);
   const unseen = unseenSupers(reactions.counts);
   const unseenKey = unseen.map((mark) => mark.id).join(" ");
@@ -220,6 +225,16 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
     if (!chip) return;
     const done = pending.kind === "withdraw" ? withdrawFx(chip) : tapFx(chip, pending.emoji, pending.kind === "new");
     noteAnimation(pending.emoji, done);
+  });
+
+  // 撤回的按钮拿掉以后旁边的按钮让位。同一次点击里回应条可能重排两次（重新折叠），两次都从撤回前的位置出发。
+  useLayoutEffect(() => {
+    const before = room.current;
+    if (!before) return;
+    makeRoomFx(before);
+    window.setTimeout(() => {
+      if (room.current === before) room.current = null;
+    });
   });
 
   // 失败恢复后按钮轻抖一下；原位提示被输入条挡住时（最后一条）把这一行滚到看得见的地方。
@@ -308,9 +323,12 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
     if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
     else if (current.count > 1) pendingFx.current = { emoji, kind: "withdraw" };
     else {
-      // 撤回后没人了，按钮马上拿掉：原处放一个替身缩小消失。
+      // 撤回后没人了，按钮马上拿掉：原处放一个替身退场，旁边的按钮等一会儿再滑过来；没撤回时等退场播完再恢复。
       const chip = chips.current.get(emoji);
-      if (chip) vanishFx(chip);
+      if (chip) {
+        room.current = chipLayout(fold.ref.current, chip);
+        noteAnimation(emoji, vanishFx(chip));
+      }
     }
     scope.pick(emoji, meaningFor(emoji, codeword));
   };
@@ -354,32 +372,44 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
    * 回应条上的表情（panelSend 不传）和面板里的表情都能长按蓄力。
    * 面板里发出时先关面板（panelSend），再在回应条那里播。
    */
-  const superPress = (emoji: string, codeword: CodewordMeaning | null, panelSend?: () => void): PressProps =>
-    pressProps({
+  const superPress = (emoji: string, codeword: CodewordMeaning | null, panelSend?: () => void): PressProps => {
+    const where = () => ({
+      parts: panelSend || !fold.ref.current ? null : hostOf(fold.ref.current),
+      panelRow: panelSend
+        ? (document.querySelector('[data-ui="super-quota"]')?.closest<HTMLElement>(".row") ?? null)
+        : null,
+    });
+    const usedUp = () => (currentQuota()?.remaining ?? 1) <= 0;
+    // 按下时次数还没读回来、蓄满松手前才读到今天用完了：不发出，和一开始就用完一样提示。
+    let refused = false;
+    return pressProps({
       onDown: () => {
         ensureQuota();
         // 按下就开始加载 Noto 动态表情：点按的小表情、蓄满后的大表情用得上。
         void preloadNoto(emoji);
       },
       onChargeStart: (element) => {
-        const quota = currentQuota();
-        const parts = panelSend || !fold.ref.current ? null : hostOf(fold.ref.current);
-        const panelRow = panelSend
-          ? (document.querySelector('[data-ui="super-quota"]')?.closest<HTMLElement>(".row") ?? null)
-          : null;
-        if (quota && quota.remaining <= 0) {
+        const { parts, panelRow } = where();
+        refused = false;
+        if (usedUp()) {
           outOfQuotaFx(element, parts, panelRow);
           return false;
         }
-        charge.current = chargeFx(element, emoji, parts, quota, panelRow);
+        charge.current = chargeFx(element, emoji, parts, currentQuota(), panelRow);
         return true;
       },
       onChargeFull: () => charge.current?.full(),
       onChargeEnd: (sent) => {
-        charge.current?.stop(sent);
+        refused = sent && usedUp();
+        charge.current?.stop(sent && !refused);
         charge.current = null;
       },
       onSend: (element) => {
+        if (refused) {
+          const { parts, panelRow } = where();
+          outOfQuotaFx(element, parts, panelRow);
+          return;
+        }
         if (panelSend) {
           panelSend();
           fire(emoji, codeword, null);
@@ -388,6 +418,7 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
         }
       },
     });
+  };
 
   scope.fx.current = { pick, quick, press: superPress };
 

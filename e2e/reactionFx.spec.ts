@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 
 /**
- * 表情动效（FEY-C-38）：Noto 动态表情、暗号含义字幕的位置、照片卡上的次数气泡。
+ * 表情动效（FEY-C-38、FEY-C-50）：Noto 动态表情、暗号含义字幕的位置、照片卡上的次数气泡；
+ * 撤回的退场、次数用完时按住的提示、回应条放满时字幕不盖住旁边的回应块。
  * 接口在浏览器里拦截，用固定的合成数据（一个群，一张照片卡和两条文字消息），不连后端的数据库。
  * iphone 项目（WebKit）以远程预检为准；本机只有 Chromium。
  */
@@ -19,13 +20,21 @@ const USERS = {
 type UserId = keyof typeof USERS;
 const ME = USERS.u2;
 const CHOP = { codewordId: "cw1", versionId: "cv1", meaning: "算我一个", description: "约饭时点它报名" };
+const MOON = { codewordId: "cw2", versionId: "cv2", meaning: "今晚夜爬", description: null };
 
 interface Entry {
   emoji: string;
   users: UserId[];
-  codeword: typeof CHOP | null;
+  codeword: { codewordId: string; versionId: string; meaning: string; description: string | null } | null;
   supers: { id: string; user: { id: string; nickname: string }; sentAt: string }[];
 }
+
+const entry = (emoji: string, users: UserId[], codeword: Entry["codeword"] = null): Entry => ({
+  emoji,
+  users,
+  codeword,
+  supers: [],
+});
 
 interface Fake {
   targets: Record<string, Entry[]>;
@@ -258,22 +267,30 @@ test("点暗号表情：含义字幕从回应条右侧弹出，过一会儿收�
   const tagline = page.locator(".fx-tagline");
   await expect(tagline).toHaveText("🥢 算我一个");
   await page.waitForTimeout(450);
-  const [tag, chips, tapped] = await Promise.all([
+  const [tag, chips, tapped, strip] = await Promise.all([
     tagline.boundingBox(),
     bar.evaluate((element) =>
       [...element.querySelectorAll(".chip")].map((chip) => chip.getBoundingClientRect().toJSON()),
     ),
     chipOf(page, "我十点半才下班", "🥢").boundingBox(),
+    bar.boundingBox(),
   ]);
-  if (!tag || !tapped) throw new Error("没有字幕");
+  if (!tag || !tapped || !strip) throw new Error("没有字幕");
   const last = chips.at(-1) as DOMRect;
   const width = page.viewportSize()?.width ?? 0;
-  // 紧跟在这一行最后一个按钮右边 8px；放不下时贴着屏幕右边（离边 6px，按弹出时 1.15 倍的宽度留位置），
-  // 不盖住点的那个暗号；竖直方向和这一行居中对齐。
-  expect(tag.x).toBeCloseTo(Math.min(last.right + 8, width - 6 - tag.width * 1.15), 0);
-  expect(tag.x).toBeGreaterThanOrEqual(tapped.x + tapped.width);
-  expect(Math.abs(tag.y + tag.height / 2 - (last.top + last.height / 2))).toBeLessThan(2);
   expect(tag.x + tag.width).toBeLessThanOrEqual(width);
+  if (last.right + 4 + tag.width * 1.15 <= width - 6) {
+    // 紧跟在这一行最后一个按钮右边 8px；挤一点时贴着屏幕右边（离边 6px，按弹出时 1.15 倍的宽度留位置），
+    // 和最后一个按钮至少隔 4px；竖直方向和这一行居中对齐。
+    expect(tag.x).toBeCloseTo(Math.min(last.right + 8, width - 6 - tag.width * 1.15), 0);
+    expect(tag.x).toBeGreaterThanOrEqual(last.right + 4);
+    expect(tag.x).toBeGreaterThanOrEqual(tapped.x + tapped.width);
+    expect(Math.abs(tag.y + tag.height / 2 - (last.top + last.height / 2))).toBeLessThan(2);
+  } else {
+    // 这一行放不下（字体宽一些的浏览器）：在回应条下面新起一行，和回应条左边对齐，不盖住按钮（FEY-C-50）。
+    expect(tag.x).toBeCloseTo(strip.x, 0);
+    expect(tag.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+  }
   await expect(page.getByRole("status").filter({ hasText: "算我一个" })).toHaveText("🥢 算我一个 · 约饭时点它报名");
   await expect(tagline).toHaveCount(0, { timeout: 3000 });
   expect(state.posts).toEqual(["message/m2"]);
@@ -320,4 +337,177 @@ test("照片卡上蓄力：次数气泡不盖住评论入口；自己发暗号�
 test("设置页“关于”里有 Noto 动态表情的署名", async ({ page }) => {
   await page.goto("/me/settings");
   await expect(page.getByText("Animated Noto Emoji © Google · CC BY 4.0")).toBeVisible();
+});
+
+for (const reduced of [false, true]) {
+  test(`撤回只有自己点的回应：按钮原处退场，旁边的按钮等一会儿再让位${reduced ? "（减少动态效果：淡出）" : ""}`, async ({
+    page,
+  }) => {
+    const state = fake();
+    state.targets["message/m2"] = [entry("👀", ["u2"]), ...(state.targets["message/m2"] ?? [])];
+    if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+    await openChat(page, state);
+    const laugh = chipOf(page, "我十点半才下班", "😂");
+    const was = await laugh.boundingBox();
+    await chipOf(page, "我十点半才下班", "👀").click();
+    const ghost = page.locator(".fx-ghost");
+    await expect(ghost).toHaveCount(1);
+    const [exit, room] = await Promise.all([
+      ghost.evaluate((element) =>
+        element.getAnimations().map((animation) => ({
+          duration: Number(animation.effect?.getComputedTiming().duration),
+          moves: (animation.effect as KeyframeEffect).getKeyframes().some((frame) => frame.transform),
+        })),
+      ),
+      laugh.evaluate((element) =>
+        element
+          .getAnimations()
+          .filter((animation) => animation.id === "fx-make-room")
+          .map((animation) => ({
+            delay: Number(animation.effect?.getComputedTiming().delay),
+            from: String((animation.effect as KeyframeEffect).getKeyframes()[0]?.transform ?? ""),
+            fades: (animation.effect as KeyframeEffect).getKeyframes()[0]?.opacity === "0",
+          })),
+      ),
+    ]);
+    if (reduced) {
+      // 原地淡出，不缩放、不滑动；旁边的按钮在新位置淡入。
+      expect(exit).toEqual([{ duration: 320, moves: false }]);
+      expect(room).toEqual([{ delay: 0, from: "", fades: true }]);
+    } else {
+      // 退场 0.48 秒；旁边的按钮先在原处停 0.24 秒，再从原来的位置滑过去。
+      expect(exit).toContainEqual({ duration: 480, moves: true });
+      expect(room).toHaveLength(1);
+      expect(room[0]?.delay).toBe(240);
+      expect(room[0]?.from).toMatch(/^translate\([1-9]/);
+    }
+    await expect(ghost).toHaveCount(0, { timeout: 2000 });
+    const now = await laugh.boundingBox();
+    if (!was || !now) throw new Error("没有 😂");
+    expect(now.x).toBeLessThan(was.x);
+    await expect(chipOf(page, "我十点半才下班", "👀")).toHaveCount(0);
+    expect(state.posts).toEqual(["message/m2/withdraw"]);
+  });
+}
+
+/** 按住 locator 期间（不松手）做 during，再松手。 */
+async function holding(page: Page, target: Locator, during: () => Promise<void>) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (!box) throw new Error("没有找到表情");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await during();
+  await page.mouse.up();
+}
+
+test("今天的超级回应用完了：面板里和回应条上按住表情马上提示用完了，不发出", async ({ page }) => {
+  const state = fake();
+  state.used = 5;
+  await openChat(page, state);
+
+  // 全部表情面板（打开时读到今天用完了）：提示弹在按住的表情上方，在面板里看得见；面板不关。
+  await page
+    .locator(".message")
+    .filter({ hasText: "我十点半才下班" })
+    .getByRole("button", { name: "添加回应" })
+    .click();
+  const sheet = page.locator(".sheet");
+  await expect(sheet.getByText("✦ 超级回应 今天用完了")).toBeVisible();
+  const key = sheet.locator(".emoji-key").filter({ hasText: "😭" }).first();
+  await holding(page, key, async () => {
+    const pill = sheet.locator(".fx-pill[data-tone='out']");
+    await expect(pill).toHaveText("今天的超级回应用完了", { timeout: 600 });
+    await page.waitForTimeout(250);
+    const [tip, under] = await Promise.all([pill.boundingBox(), key.boundingBox()]);
+    if (!tip || !under) throw new Error("没有提示");
+    expect(tip.y + tip.height).toBeLessThanOrEqual(under.y);
+    expect(tip.x).toBeGreaterThanOrEqual(0);
+    expect(tip.x + tip.width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+    await page.waitForTimeout(500);
+  });
+  await expect(sheet).toBeVisible();
+  expect(state.posts).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  // 回应条上：提示弹在那一行，不蓄力。
+  await holding(page, chipOf(page, "我十点半才下班", "😂"), async () => {
+    await expect(page.locator(".fx-pill[data-tone='out']")).toHaveText("今天的超级回应用完了", { timeout: 600 });
+    await expect(page.locator(".fx-ring")).toHaveCount(0);
+    await page.waitForTimeout(800);
+  });
+  await page.waitForTimeout(300);
+  expect(state.posts).toEqual([]);
+  await expect(chipOf(page, "我十点半才下班", "😂")).toHaveText("😂 1");
+});
+
+test("回应条放满时，暗号含义字幕不盖住旁边的回应块：别人的消息、照片卡、自己的消息", async ({ page }) => {
+  const state = fake();
+  state.targets["message/m2"] = [
+    entry("😂", ["u3"]),
+    entry("🔥", ["u1", "u3"]),
+    entry("👍", ["u1"]),
+    entry("🎉", ["u4"]),
+    entry("🥢", ["u3"], CHOP),
+    entry("❤️", ["u3"]),
+    entry("👀", ["u1"]),
+    entry("🙏", ["u4"]),
+  ];
+  state.targets["photo/p1"] = [
+    entry("🔥", ["u1", "u3"]),
+    entry("😂", ["u4"]),
+    entry("🥢", ["u3", "u4"], CHOP),
+    entry("👍", ["u1"]),
+    entry("🎉", ["u4"]),
+    entry("❤️", ["u3"]),
+  ];
+  state.targets["message/m3"] = [
+    entry("🥢", ["u3"], CHOP),
+    entry("🌙", ["u4"], MOON),
+    entry("👍", ["u1"]),
+    entry("🔥", ["u3"]),
+    entry("😂", ["u4"]),
+    entry("🎉", ["u1"]),
+  ];
+  await openChat(page, state);
+  const cases = [
+    { text: "我十点半才下班", emoji: "🥢", meaning: "算我一个" },
+    { text: "十点吃面吗", emoji: "🥢", meaning: "算我一个" },
+    { text: "那就十点半", emoji: "🌙", meaning: "今晚夜爬" },
+  ];
+  for (const { text, emoji, meaning } of cases) {
+    await chipOf(page, text, emoji).scrollIntoViewIfNeeded();
+    await chipOf(page, text, emoji).click();
+    const tagline = page.locator(".fx-tagline");
+    await expect(tagline).toHaveText(`${emoji} ${meaning}`);
+    await page.waitForTimeout(600);
+    // 停住时的字幕和页面上所有按钮、气泡、名字、头像、评论入口都不重叠，不出屏幕，不被输入条挡住。
+    const layout = await page.evaluate(() => {
+      const tag = document.querySelector(".fx-tagline")?.getBoundingClientRect();
+      if (!tag) return null;
+      const covered = [
+        ...document.querySelectorAll(
+          ".page .chip, .page .message__body, .page .message__author, .page .avatar, .page .card__comments",
+        ),
+      ]
+        .map((element) => ({ text: element.textContent ?? "", box: element.getBoundingClientRect() }))
+        .filter(
+          ({ box }) =>
+            Math.min(tag.right, box.right) - Math.max(tag.left, box.left) > 0.5 &&
+            Math.min(tag.bottom, box.bottom) - Math.max(tag.top, box.top) > 0.5,
+        )
+        .map(({ text }) => text);
+      const footer = document.querySelector(".page-footer")?.getBoundingClientRect().top ?? window.innerHeight;
+      return {
+        covered,
+        inside: tag.left >= 0 && tag.right <= document.documentElement.clientWidth,
+        aboveFooter: tag.bottom <= footer,
+        scroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      };
+    });
+    expect(layout).toEqual({ covered: [], inside: true, aboveFooter: true, scroll: true });
+    await expect(tagline).toHaveCount(0, { timeout: 3000 });
+  }
+  expect(state.posts).toEqual(["message/m2", "photo/p1", "message/m3"]);
 });

@@ -142,6 +142,29 @@ describe("长按回应条上的表情发超级回应（FEY-C-26）", () => {
     expect(server.calls.some((call) => call.key === `POST ${MSG}/super`)).toBe(false);
   });
 
+  it("按下时次数还没读回来、松手前才读到今天用完了：不发出，也不当成点按（FEY-C-50）", async () => {
+    const server = openChat({ [QUOTA_PATH]: { body: quota(0) } });
+    await screen.findByText("我十点半才下班");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.pointerDown(laugh(), { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    // 到了蓄力的时刻次数还没读回来：照常蓄力。
+    act(() => {
+      vi.advanceTimersByTime(TAP_MAX_MS + 10);
+    });
+    expect(currentQuota()).toBeNull();
+    await waitFor(() => expect(currentQuota()?.remaining).toBe(0));
+    act(() => {
+      vi.advanceTimersByTime(CHARGE_MS);
+    });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.click(laugh());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(server.calls.some((call) => call.key.startsWith("POST"))).toBe(false);
+    expect(laugh().textContent).toBe("😂 2");
+  });
+
   it("没发出去：恢复原状，原位“⚠ 超级回应没发出去 重试”，次数不扣；重试重新提交", async () => {
     const server = openChat({
       [QUOTA_PATH]: { body: quota(4) },
