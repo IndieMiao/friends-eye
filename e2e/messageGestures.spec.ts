@@ -1,0 +1,168 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+/**
+ * 消息手势（FEY-C-33，交互补稿 FEY-C-29 v1.2 第 5 节）在 iPhone（WebKit）和 Pixel（Chromium）上各跑一遍：
+ * 长按出操作面板、按住不够不出、双击只加不撤、单击照片确认不是双击再进讨论页、系统选字和长按菜单关掉。
+ * 接口用固定的假数据在浏览器里回答（不登录、不写库），只测手势判定。
+ */
+
+const T0 = "2026-12-20T13:10:00.000Z";
+const ME = { id: "u2", nickname: "阿哲" };
+const XIONG = { id: "u5", nickname: "大熊" };
+const NONE = { closed: false, counts: [] as unknown[] };
+
+const PHOTO = {
+  id: "p1",
+  groupId: "g1",
+  author: XIONG,
+  caption: "上次山顶日出",
+  createdAt: T0,
+  full: { width: 480, height: 360 },
+  thumb: { width: 480, height: 360 },
+  commentCount: 0,
+  reactions: NONE,
+};
+
+const ITEMS = [
+  { kind: "photo", id: "i1", groupId: "g1", author: XIONG, createdAt: T0, photo: PHOTO },
+  { kind: "text", id: "m2", groupId: "g1", author: XIONG, text: "那我先去占位置", createdAt: T0, reactions: NONE },
+];
+
+// 假数据走页面里的拦截，不让 Service Worker 接手请求。
+test.use({ serviceWorkers: "block" });
+
+interface Call {
+  method: string;
+  path: string;
+  body: { emoji?: string } | null;
+}
+
+async function mockApi(page: Page): Promise<Call[]> {
+  const calls: Call[] = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const body = request.postData() ? (JSON.parse(request.postData() ?? "{}") as Call["body"]) : null;
+      calls.push({ method: request.method(), path, body });
+      const json = (data: unknown, status = 200) => route.fulfill({ status, json: data });
+      if (path.includes("/image/"))
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"/>',
+        });
+      if (path === "/api/me") return json(ME);
+      if (path === "/api/groups/g1")
+        return json({
+          id: "g1",
+          name: "周末去爬山",
+          createdAt: T0,
+          members: [ME, XIONG].map((m) => ({ ...m, joinedAt: T0 })),
+        });
+      if (path === "/api/groups/g1/messages") return json({ items: ITEMS, hasMore: false });
+      if (path === "/api/groups/g1/codewords")
+        return json({ codewords: [], limit: 6, editableBy: "member", canEdit: true });
+      if (path === "/api/groups/g1/gestures")
+        return json({ quickReaction: null, longPressHint: { shown: 2, limit: 2, used: false, show: false } });
+      if (path.startsWith("/api/groups/g1/reactions/") && request.method() === "POST") {
+        const [, , , , type, id] = path.split("/");
+        const mine = !path.endsWith("/withdraw");
+        return json({
+          target: { type, id },
+          reactions: {
+            closed: false,
+            counts: mine ? [{ emoji: body?.emoji, count: 1, mine: true, codeword: null, supers: [] }] : [],
+          },
+        });
+      }
+      if (path.startsWith("/api/groups/g1/reactions/"))
+        return json({ target: {}, closed: false, removedEmojis: [], canManage: false, groups: [] });
+      if (path === "/api/groups/g1/photos/p1")
+        return json({ photo: { ...PHOTO, group: { id: "g1", name: "周末去爬山" } }, threads: [] });
+      return json({ error: "not_found", message: "没有" }, 404);
+    },
+  );
+  return calls;
+}
+
+/** 用触屏的指针事件模拟一根手指：按下、按住 hold 毫秒、抬起。 */
+async function touch(page: Page, target: Locator, hold: number) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error("看不到要按的消息");
+  const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+  const init = { pointerId: 7, pointerType: "touch", isPrimary: true, button: 0, ...at };
+  await target.dispatchEvent("pointerdown", init);
+  await page.waitForTimeout(hold);
+  await target.dispatchEvent("pointerup", init);
+}
+
+async function openChat(page: Page) {
+  const calls = await mockApi(page);
+  await page.goto("/groups/g1");
+  const bubble = page.locator(".message__body", { hasText: "那我先去占位置" });
+  await expect(bubble).toBeVisible();
+  await bubble.scrollIntoViewIfNeeded();
+  return { calls, bubble };
+}
+
+test("长按消息 0.45 秒出操作面板、整行高亮；按住不够就松手不出；返回关上", async ({ page }) => {
+  const { bubble } = await openChat(page);
+  await touch(page, bubble, 250);
+  await page.waitForTimeout(400);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await touch(page, bubble, 600);
+  await expect(page.getByRole("dialog", { name: "操作" })).toBeVisible();
+  await expect(page.locator(".message[data-focused]")).toHaveCount(1);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "举报" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/groups\/g1$/);
+});
+
+test("双击消息用双击表情快速回应，再双击不撤回", async ({ page }) => {
+  const { calls, bubble } = await openChat(page);
+  // 等本群暗号和手势设置读到（双击表情按它们定）
+  await expect.poll(() => calls.some((call) => call.path === "/api/groups/g1/gestures")).toBe(true);
+  for (let round = 0; round < 2; round += 1) {
+    await touch(page, bubble, 30);
+    await page.waitForTimeout(60);
+    await touch(page, bubble, 30);
+    await page.waitForTimeout(400);
+  }
+  const posts = calls.filter((call) => call.method === "POST");
+  expect(posts.map((call) => [call.path, call.body?.emoji])).toEqual([["/api/groups/g1/reactions/message/m2", "❤️"]]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("单击照片等确认不是双击才进讨论页", async ({ page }) => {
+  await openChat(page);
+  const photo = page.locator(".card__link").first();
+  await photo.scrollIntoViewIfNeeded();
+  await touch(page, photo, 30);
+  await photo.dispatchEvent("click");
+  await expect(page).toHaveURL(/\/groups\/g1$/);
+  await expect(page).toHaveURL(/\/groups\/g1\/photos\/p1$/);
+});
+
+test("消息区关掉系统选字和长按菜单", async ({ page }) => {
+  const { bubble } = await openChat(page);
+  const styles = await bubble.evaluate((element) => {
+    const style = getComputedStyle(element) as CSSStyleDeclaration & {
+      webkitTouchCallout?: string;
+      webkitUserSelect?: string;
+    };
+    return {
+      userSelect: style.userSelect || style.webkitUserSelect,
+      callout: CSS.supports("-webkit-touch-callout", "none") ? style.webkitTouchCallout : "none",
+      touchAction: style.touchAction,
+    };
+  });
+  expect(styles).toEqual({ userSelect: "none", callout: "none", touchAction: "manipulation" });
+  const prevented = await bubble.evaluate((element) => {
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+});
