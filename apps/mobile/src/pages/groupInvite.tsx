@@ -16,7 +16,7 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { forgetInactive, hasContactPicker, type LocalInvite, readLocalInvites } from "../state/contacts.js";
-import { Avatar, Button, ButtonLink, Chip, Empty, ErrorText, Field } from "../ui/atoms.js";
+import { Button, ButtonLink, Chip, Empty, ErrorText, Field } from "../ui/atoms.js";
 import { useCopy } from "../ui/copy.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
@@ -309,7 +309,7 @@ export function GroupInvitePage() {
   );
 }
 
-/** 一份邀请在“我发出的”里的标题：本机记得名字就写名字；通讯录邀请换了手机写“邀请 · 时间”；单份链接写印象。 */
+/** 一份邀请在“我发出的”里的标题（P6 这一列不放头像）：本机记得名字就写名字；通讯录邀请换了手机写“邀请 · 时间”；单份链接写印象。 */
 function inviteTitle(invite: InviteSummary, local: LocalInvite | undefined): string {
   if (local) return local.name;
   if (invite.source === "contacts") return `邀请 · ${postTime(invite.createdAt)}`;
@@ -355,7 +355,6 @@ function InviteRow({
     ) : null;
   return (
     <Row
-      leading={<Avatar name={local?.name ?? "?"} />}
       title={inviteTitle(invite, local)}
       detail={error ? <ErrorText>{error}</ErrorText> : status}
       trailing={

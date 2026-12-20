@@ -417,6 +417,20 @@ a.row__action {
   text-decoration: none;
 }
 
+/* 只有图形的行尾按钮（✕）：点按区补足 44×44 */
+.row__action[data-shape="icon"] {
+  min-width: var(--tap-min);
+  padding: 0;
+  justify-content: center;
+}
+
+/* 行尾有两个按钮时状态文字可以换行，窄屏下不截断 */
+.row:has(.row__action + .row__action) .row__detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
 /* 并排的几个行尾按钮：只有最后一个往外伸，点按区不重叠 */
 .row__action:not(:last-child) {
   margin-right: 0;
@@ -1125,6 +1139,23 @@ textarea.field__input {
   height: var(--space-1);
   border-radius: var(--radius-full);
   background: var(--color-border);
+}
+
+.sheet__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sheet__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.sheet__detail {
+  margin: 0;
 }
 
 /* 表情网格：每格不小于 44，放不下就少一列 */

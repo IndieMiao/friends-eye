@@ -47,7 +47,19 @@ export function inviteMessage(inviter: string, groupName: string, url: string, c
   return `${inviter}邀请你加入「${groupName}」：${url} 内测码 ${code}，${days} 天内有效`;
 }
 
+/** 短信链接按哪种写法拼：iPhone 的“信息”认 `&body=`，安卓认 `?body=`。 */
+export type SmsPlatform = "ios" | "android";
+
+/** 看浏览器是不是 iPhone / iPad（iPadOS 13 起自称 Mac，用触点数区分）。 */
+export function smsPlatform(nav: Pick<Navigator, "userAgent" | "maxTouchPoints"> = navigator): SmsPlatform {
+  const ua = nav.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua)) return "ios";
+  if (/Macintosh/.test(ua) && nav.maxTouchPoints > 1) return "ios";
+  return "android";
+}
+
 /** 打开手机自带短信，收件人和内容预填好，由用户自己按发送。 */
-export function smsHref(phone: string, text: string): string {
-  return `sms:${phone.replace(/[^\d+]/g, "")}?body=${encodeURIComponent(text)}`;
+export function smsHref(phone: string, text: string, platform: SmsPlatform = smsPlatform()): string {
+  const separator = platform === "ios" ? "&" : "?";
+  return `sms:${phone.replace(/[^\d+]/g, "")}${separator}body=${encodeURIComponent(text)}`;
 }
