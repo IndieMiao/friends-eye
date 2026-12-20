@@ -31,7 +31,26 @@ export const GESTURE = {
   vibrateMs: 10,
   /** 长按松手后多久内的那一次 click 吞掉：触屏松手时浏览器补发的 click 会落到刚弹出的面板上。 */
   swallowClickMs: 400,
+  /** 点了立即换页的链接（照片墙的评论缩略）：换页后这么久里的点按都不响应，双击的第二下不落到新页面上。 */
+  afterNavigateMs: 500,
 } as const;
+
+const TAP_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const;
+
+/**
+ * 接下来 ms 毫秒里的点按在捕获阶段全部拦下：点了马上换页的地方，手指的第二下会落到新页面上
+ * （讨论页的“回复”、照片）。只拦点按，不拦滚动。
+ */
+export function ignoreTaps(ms: number): void {
+  const block = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  for (const type of TAP_EVENTS) window.addEventListener(type, block, true);
+  window.setTimeout(() => {
+    for (const type of TAP_EVENTS) window.removeEventListener(type, block, true);
+  }, ms);
+}
 
 /**
  * 长按成立后松手，浏览器会在手指位置补发一次 mousedown/mouseup/click。面板是按着的时候弹出来的，

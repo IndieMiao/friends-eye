@@ -18,6 +18,8 @@ import { compareAnchor, readGroupView, saveViewAnchor, saveWallSeen, type ViewAn
 import { type CommentEntry, discardSend, type OutboxEntry, retrySend, useOutbox } from "../state/outbox.js";
 import { Avatar, Button, Chip, Empty, PhotoFailed, PhotoImage, SendState } from "../ui/atoms.js";
 import { Composer } from "../ui/Composer.js";
+import { GESTURE, ignoreTaps } from "../ui/gestures.js";
+import { NavAction } from "../ui/NavBar.js";
 import { scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
 import { PendingPhotoPost } from "./chatParts.js";
 import { postTime } from "./chatText.js";
@@ -230,12 +232,13 @@ type PreviewLine = { kind: "comment"; comment: PhotoComment } | { kind: "pending
 /**
  * 这张照片的评论缩略：讨论里没撤回的评论和回复按时间排，取最新几条；本机刚发出、服务器那份还没重读的也算上。
  * 总数以服务器为准，加上刚发出去的；没读到讨论时用照片上的评论数。
+ * “共 N 条评论 ›”：读到讨论后，有没列出来的就写；没读到时缩略还是空的，总数超过缩略条数才写。
  */
 function previewOf(
   discussion: PhotoDiscussionResponse | null,
   outbox: readonly OutboxEntry[],
   photo: PhotoInfo,
-): { lines: PreviewLine[]; count: number } {
+): { lines: PreviewLine[]; count: number; more: boolean } {
   const entries = outbox.filter(
     (entry): entry is CommentEntry => entry.kind === "comment" && entry.photoId === photo.id,
   );
@@ -249,7 +252,9 @@ function previewOf(
   const lines: PreviewLine[] = comments.slice(-WALL_COMMENT_PREVIEW).map((comment) => ({ kind: "comment", comment }));
   for (const entry of entries) if (entry.status !== "sent") lines.push({ kind: "pending", entry });
   const base = discussion ? comments.length - extra.length : photo.commentCount;
-  return { lines, count: base + extra.length };
+  const count = base + extra.length;
+  const shown = Math.min(comments.length, WALL_COMMENT_PREVIEW);
+  return { lines, count, more: count > (discussion ? shown : WALL_COMMENT_PREVIEW) };
 }
 
 /** 照片墙的一条。消息区只有配文和大图：长按出操作面板（整张卡片高亮），双击快速回应，单击进讨论页（FEY-C-29 v1.2 第 5、7 节）。 */
@@ -294,8 +299,11 @@ function WallPost({
     <article className="card" data-ui="wall-post" data-item-id={itemId} data-photo-id={photo.id} {...message.row}>
       <div className="card__meta">
         <Avatar name={photo.author.nickname} size="s" />
-        <span className="card__author">{name}</span>
-        <span className="card__time">{postTime(photo.createdAt)}</span>
+        <div className="card__byline">
+          <span className="card__author">{name}</span>
+          <span className="card__time">{postTime(photo.createdAt)}</span>
+        </div>
+        <NavAction icon="more" label="更多操作" onClick={message.openActions} />
       </div>
       {photo.caption ? (
         <Link to={to} className="card__link" aria-haspopup="dialog" {...message.area}>
@@ -324,7 +332,14 @@ function WallPost({
       )}
       {message.strip ? <div className="card__foot">{message.strip}</div> : null}
       <div className="wall-comments" ref={watch}>
-        <WallComments to={to} photo={photo} lines={preview.lines} count={preview.count} nickname={nickname} />
+        <WallComments
+          to={to}
+          photo={photo}
+          lines={preview.lines}
+          count={preview.count}
+          more={preview.more}
+          nickname={nickname}
+        />
       </div>
       {message.overlays}
     </article>
@@ -353,29 +368,34 @@ function useDiscussion(groupId: string, photoId: string, enabled: boolean): Phot
   return data;
 }
 
-/** 评论缩略：最新两条，超过时“共 N 条评论 ›”；没发出去的原位“没发出去 重试”；最下面“写评论…”。评论行不属于消息区，点了进讨论页。 */
+/**
+ * 评论缩略：最新两条，超过时“共 N 条评论 ›”；没发出去的原位“没发出去 重试”；最下面“写评论…”。
+ * 评论行不属于消息区，点了立即进讨论页，之后一小会儿的点按不响应。
+ */
 function WallComments({
   to,
   photo,
   lines,
   count,
+  more,
   nickname,
 }: {
   to: string;
   photo: PhotoInfo;
   lines: readonly PreviewLine[];
   count: number;
+  /** 写不写“共 N 条评论 ›”。 */
+  more: boolean;
   nickname: string;
 }) {
   const { reply } = useMessageActions();
   const { navigate } = useRouter();
   const comments = lines.filter((line) => line.kind === "comment");
-  const shown = comments.length;
-  const more = count > shown;
   let list: ReactNode = null;
-  if (shown > 0 || more) {
+  if (comments.length > 0 || more) {
     list = (
-      <Link to={to} className="wall-comments__list">
+      // 点了立即进讨论页：双击的第二下不落到讨论页的“回复”、照片上。
+      <Link to={to} className="wall-comments__list" onClick={() => ignoreTaps(GESTURE.afterNavigateMs)}>
         {comments.map((line) => (
           <PreviewText
             key={line.comment.id}
