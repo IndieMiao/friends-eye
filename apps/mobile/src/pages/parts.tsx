@@ -220,3 +220,24 @@ export function ProfileSections({ pronoun, groupId, manageable = false }: Profil
     </>
   );
 }
+
+/** 邀请卡：只露邀请人和群名。A4 打开链接时显示；A3 用 framed 展示“外部看到的样子”。 */
+export function InviteHead({
+  inviter,
+  groupName,
+  framed = false,
+}: {
+  inviter: string;
+  groupName: string;
+  framed?: boolean;
+}) {
+  return (
+    <div className="invite-head" data-framed={framed || undefined}>
+      <Avatar name={inviter} size="l" />
+      <p>
+        <b>{inviter}</b> 邀请你加入
+      </p>
+      <p className="invite-head__group">{groupName}</p>
+    </div>
+  );
+}

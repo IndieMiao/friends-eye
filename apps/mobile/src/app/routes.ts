@@ -86,10 +86,9 @@ export const ROUTES = [
     parent: "/groups/:groupId/contribute",
   },
 
-  // 邀请链接（从群外打开）
-  { id: "invite", path: "/invite/:code", screens: ["A4"], parent: "/chats" },
-  { id: "inviteImpression", path: "/invite/:code/impression", screens: ["A5"], parent: "/invite/:code" },
-  { id: "inviteJoined", path: "/invite/:code/joined", screens: ["A6"], parent: "/chats" },
+  // 邀请链接（从群外打开）。地址和后端生成的 linkPath（INVITE_LINK_PREFIX + 令牌）一致；
+  // A4 输码 → A5 首条印象 → 保存恢复码 → A6 进群都在这一页里走完，中途离开再打开从头开始。
+  { id: "invite", path: "/i/:token", screens: ["A4", "A5", "A6"], parent: "/chats" },
 
   // 拍照
   { id: "camera", path: "/camera", screens: ["C1"], tab: "camera" },

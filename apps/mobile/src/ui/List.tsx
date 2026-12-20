@@ -51,3 +51,44 @@ export function Row({ title, detail, leading, trailing, to, tone = "default" }: 
     </li>
   );
 }
+
+interface RowActionProps {
+  children: ReactNode;
+  onClick: () => void;
+  tone?: "default" | "danger";
+  disabled?: boolean;
+}
+
+/** 行尾的文字按钮（撤销、复制等），放进 Row 的 trailing；整行不能再传 to。 */
+export function RowAction({ children, onClick, tone = "default", disabled = false }: RowActionProps) {
+  return (
+    <button type="button" className="row__action" data-tone={tone} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+interface CheckRowProps {
+  title: ReactNode;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+/** 带勾选框的一行，整行都可以点。 */
+export function CheckRow({ title, checked, onChange }: CheckRowProps) {
+  return (
+    <li>
+      <label className="row" data-ui="row">
+        <input
+          type="checkbox"
+          className="row__check"
+          checked={checked}
+          onChange={(event) => onChange(event.currentTarget.checked)}
+        />
+        <span className="row__text">
+          <span className="row__title">{title}</span>
+        </span>
+      </label>
+    </li>
+  );
+}

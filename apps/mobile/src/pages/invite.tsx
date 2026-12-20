@@ -1,64 +1,180 @@
+import {
+  INVITE_CODE_LENGTH,
+  type InviteAcceptResponse,
+  type InvitePreviewResponse,
+  NICKNAME_MAX_LENGTH,
+} from "@friends-eye/shared";
+import { type FormEvent, useState } from "react";
+import { acceptFailureText, acceptInvite, fetchMe, isInviteGone, previewInvite } from "../api/account.js";
+import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
-import { GROUPS, INVITE_CODE, MEMBERS } from "../placeholder/data.js";
-import { ButtonLink, Field } from "../ui/atoms.js";
-import { List, Row } from "../ui/List.js";
+import { useRouter } from "../router/Router.js";
+import { Button, Empty, ErrorText, Field, Quote } from "../ui/atoms.js";
 import { NavAction } from "../ui/NavBar.js";
+import { InviteHead } from "./parts.js";
+import { RecoveryCodeStep } from "./recovery.js";
 
-const INVITER = MEMBERS[1] ?? { id: "", name: "朋友", handle: "" };
-const INVITE_GROUP = GROUPS[0] ?? { id: "", name: "群聊", memberCount: 0, preview: "", time: "" };
+/** 内测码里允许的分隔符（空格、连字符）不算长度。 */
+const codeLength = (code: string) => code.replace(/[\s-]/g, "").length;
 
-/** A4 接受邀请：内测码 + 昵称和 ID。 */
+type Step = { kind: "join" } | { kind: "recovery" } | { kind: "impression" } | { kind: "joined" };
+
+/**
+ * 打开邀请链接 /i/<令牌>：A4 输内测码和昵称 → 新账号先保存恢复码 → A5 首条印象（有才显示）→ A6 进群。
+ * 加入成功后账号已经建好，恢复码只在这一刻拿得到，所以紧接着先显示它，确认已保存之前不能离开。
+ * 整个流程只存在这个页面的内存里：中途离开再打开同一链接从头开始，已输入的码不保留。
+ */
 export function InvitePage() {
-  const code = useParam("code") ?? INVITE_CODE;
+  const token = useParam("token") ?? "";
+  const [preview, reloadPreview] = useLoad(() => previewInvite(token), token);
+  const [joined, setJoined] = useState<InviteAcceptResponse | null>(null);
+  const [step, setStep] = useState<Step>({ kind: "join" });
+
+  if (joined && step.kind !== "join") {
+    const afterRecovery = () => setStep(joined.impression ? { kind: "impression" } : { kind: "joined" });
+    if (step.kind === "recovery" && joined.recoveryCode) {
+      return <RecoveryCodeStep code={joined.recoveryCode} onDone={afterRecovery} />;
+    }
+    if (step.kind === "impression")
+      return <ImpressionStep joined={joined} onDecide={() => setStep({ kind: "joined" })} />;
+    return <JoinedStep joined={joined} />;
+  }
+
+  if (preview.state === "loading") return <Page title="邀请">{null}</Page>;
+  if (preview.state === "error") {
+    const network = preview.failure.error.error === "network";
+    return (
+      <Page title="邀请">
+        <Empty>{network ? "网络连不上" : preview.failure.error.message}</Empty>
+        {network ? (
+          <div className="actions">
+            <Button variant="secondary" onClick={reloadPreview}>
+              重试
+            </Button>
+          </div>
+        ) : null}
+      </Page>
+    );
+  }
   return (
-    <Page title={`加入 ${INVITE_GROUP.name}`}>
-      <List>
-        <Row title={`${INVITER.name} 邀请你加入`} detail={INVITE_GROUP.name} />
-      </List>
-      <Field label="内测码" placeholder="输入内测码" />
-      <Field label="昵称" placeholder="朋友怎么叫你" />
-      <Field label="ID" placeholder="设置你的 ID" />
-      <div className="actions">
-        <ButtonLink to={pathTo("inviteImpression", { code })}>加入</ButtonLink>
-      </div>
+    <JoinStep
+      token={token}
+      preview={preview.data}
+      onJoined={(result) => {
+        setJoined(result);
+        if (result.recoveryCode) setStep({ kind: "recovery" });
+        else setStep(result.impression ? { kind: "impression" } : { kind: "joined" });
+      }}
+    />
+  );
+}
+
+/** A4 接受邀请：只看到邀请人和群名；输内测码、设昵称，点“加入”一次提交。 */
+function JoinStep({
+  token,
+  preview,
+  onJoined,
+}: {
+  token: string;
+  preview: InvitePreviewResponse;
+  onJoined: (result: InviteAcceptResponse) => void;
+}) {
+  const [me] = useLoad(fetchMe, "me");
+  const [code, setCode] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 撤销、过期、用完、锁定后再提交也只会得到同一条提示，按钮置灰；码错和网络失败仍可重试。
+  const [gone, setGone] = useState(false);
+  const signedIn = me.state === "ok";
+  const needsNickname = me.state === "error";
+  const ready =
+    me.state !== "loading" && codeLength(code) >= INVITE_CODE_LENGTH && (!needsNickname || nickname.trim() !== "");
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready || sending || gone) return;
+    setSending(true);
+    setError(null);
+    const result = await acceptInvite(signedIn ? { token, code } : { token, code, nickname: nickname.trim() });
+    setSending(false);
+    if (result.ok) {
+      onJoined(result.data);
+      return;
+    }
+    setError(acceptFailureText(result));
+    setGone(isInviteGone(result));
+  };
+
+  return (
+    <Page title={`加入 ${preview.groupName}`}>
+      <InviteHead inviter={preview.inviterNickname} groupName={preview.groupName} />
+      <form className="form" onSubmit={submit} noValidate>
+        <Field
+          label="内测码"
+          name="code"
+          value={code}
+          onChange={setCode}
+          placeholder={`${INVITE_CODE_LENGTH} 位内测码`}
+          maxLength={INVITE_CODE_LENGTH + 4}
+          autoComplete="one-time-code"
+          autoCapitalize="characters"
+        />
+        {needsNickname ? (
+          <Field
+            label="昵称"
+            name="nickname"
+            value={nickname}
+            onChange={setNickname}
+            placeholder="朋友怎么叫你"
+            maxLength={NICKNAME_MAX_LENGTH}
+            autoComplete="nickname"
+          />
+        ) : null}
+        <div className="actions">
+          <Button type="submit" disabled={!ready || sending || gone}>
+            {sending ? "正在加入" : "加入"}
+          </Button>
+          {error ? <ErrorText>{error}</ErrorText> : null}
+        </div>
+      </form>
     </Page>
   );
 }
 
-/** A5 首条印象：收下或跳过，写明可见范围。 */
-export function InviteImpressionPage() {
-  const code = useParam("code") ?? INVITE_CODE;
+/**
+ * A5 首条印象：收下或先跳过。
+ * 收下还没有写入后端（等主页投稿那张卡），所以这里和 A6 都不写“谁能看到”“已放进主页”这类结果。
+ */
+function ImpressionStep({ joined, onDecide }: { joined: InviteAcceptResponse; onDecide: () => void }) {
+  const { group, inviterNickname } = joined;
   return (
     <Page
-      title={`${INVITER.name}写给你`}
-      actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "impression", targetId: code })} />}
+      title={`${inviterNickname}写给你`}
+      actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "impression", targetId: group.id })} />}
     >
-      <blockquote className="quote">“她每次都说随便吃，收藏夹里有 47 家面馆。”</blockquote>
-      <List>
-        <Row title="署名" trailing={INVITER.name} />
-        <Row title="可见范围" trailing={`${INVITE_GROUP.name} 的成员`} />
-      </List>
+      <Quote by={`${inviterNickname} · ${group.name}`}>“{joined.impression}”</Quote>
       <div className="actions">
-        <ButtonLink to={pathTo("inviteJoined", { code })}>收下</ButtonLink>
-        <ButtonLink to={pathTo("inviteJoined", { code })} variant="secondary">
-          跳过
-        </ButtonLink>
+        <Button onClick={onDecide}>收下</Button>
+        <Button variant="secondary" onClick={onDecide}>
+          先跳过
+        </Button>
       </div>
     </Page>
   );
 }
 
-/** A6 进群：可选“也写一句给 TA”。 */
-export function InviteJoinedPage() {
+/** A6 已进群。 */
+function JoinedStep({ joined }: { joined: InviteAcceptResponse }) {
+  const { navigate } = useRouter();
   return (
-    <Page title={`已加入 ${INVITE_GROUP.name}`}>
+    <Page title={`已加入 ${joined.group.name}`} hideBack>
       <div className="actions">
-        <ButtonLink to={pathTo("group", { groupId: INVITE_GROUP.id })}>进群</ButtonLink>
-        <ButtonLink to={pathTo("contributeTo", { groupId: INVITE_GROUP.id, memberId: INVITER.id })} variant="secondary">
-          也写一句给 {INVITER.name}
-        </ButtonLink>
+        <Button onClick={() => navigate(pathTo("group", { groupId: joined.group.id }), { replace: true })}>
+          进群看看
+        </Button>
       </div>
     </Page>
   );

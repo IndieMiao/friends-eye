@@ -7,7 +7,6 @@ import {
   findMember,
   GROUPS,
   type Group,
-  INVITE_CODE,
   ME_ID,
   MEMBERS,
   memberById,
@@ -56,20 +55,6 @@ export function ChatsPage() {
       ) : (
         <Empty>没有群聊</Empty>
       )}
-    </Page>
-  );
-}
-
-/** A1 建群：内测码、群名、第一个暗号（可跳过）。 */
-export function GroupNewPage() {
-  return (
-    <Page title="新建群">
-      <Field label="内测码" placeholder="输入内测码" />
-      <Field label="群名" placeholder="给群起个名字" />
-      <Field label="第一个暗号（可跳过）" placeholder="选一个表情，写上含义" />
-      <div className="actions">
-        <ButtonLink to={pathTo("groupInvite", { groupId: GROUPS[0]?.id ?? "" })}>建好了，去邀请</ButtonLink>
-      </div>
     </Page>
   );
 }
@@ -143,37 +128,6 @@ export function GroupSettingsPage() {
       <List>
         <Row title="举报" to={pathTo("report", { kind: "group", targetId: groupId })} />
         <Row title="退出群" tone="danger" />
-      </List>
-    </Page>
-  );
-}
-
-/** A2 邀请朋友：可选首条印象，限次和过期。 */
-export function GroupInvitePage() {
-  const group = useGroupParam();
-  if (!group) return <MissingPage title="邀请朋友">{NO_GROUP}</MissingPage>;
-  return (
-    <Page title="邀请朋友" subtitle={group.name}>
-      <Field label="先写一句印象（可选）" placeholder="写给要邀请的朋友" />
-      <List>
-        <Row title="可用次数" trailing="1 次" />
-        <Row title="有效期" trailing="3 天" />
-      </List>
-      <List>
-        <Row title="已发出的邀请" to={pathTo("groupInvites", { groupId: group.id })} />
-      </List>
-    </Page>
-  );
-}
-
-/** A3 已发出的邀请：外部只露邀请人和群名，可撤销。 */
-export function GroupInvitesPage() {
-  const group = useGroupParam();
-  if (!group) return <MissingPage title="已发出的邀请">{NO_GROUP}</MissingPage>;
-  return (
-    <Page title="已发出的邀请" subtitle={group.name}>
-      <List>
-        <Row title="邀请链接" detail="剩 1 次 · 3 天后过期" to={pathTo("invite", { code: INVITE_CODE })} />
       </List>
     </Page>
   );

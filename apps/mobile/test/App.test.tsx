@@ -125,11 +125,10 @@ describe("设置里的两份名单", () => {
 });
 
 describe("地址里的内容不存在", () => {
+  // 邀请朋友、已发出的邀请读的是后端，群不存在时的空状态在 invite.test.tsx。
   it.each([
     ["/groups/zzz", "群聊", "没有这个群"],
     ["/groups/zzz/settings", "群设置", "没有这个群"],
-    ["/groups/zzz/invite", "邀请朋友", "没有这个群"],
-    ["/groups/zzz/invites", "已发出的邀请", "没有这个群"],
     ["/groups/zzz/codes", "本群暗号", "没有这个群"],
     ["/groups/zzz/codes/new", "新建暗号", "没有这个群"],
     ["/groups/zzz/codes/c1", "修改暗号", "没有这个群"],

@@ -8,10 +8,7 @@ import {
   GroupCodeEditPage,
   GroupCodeNewPage,
   GroupCodesPage,
-  GroupInvitePage,
-  GroupInvitesPage,
   GroupMembersPage,
-  GroupNewPage,
   GroupPage,
   GroupSettingsPage,
   MemberProfilePage,
@@ -19,7 +16,8 @@ import {
   PhotoWithdrawPage,
   ReactionsPage,
 } from "./chats.js";
-import { InviteImpressionPage, InviteJoinedPage, InvitePage } from "./invite.js";
+import { GroupInvitePage, GroupInvitesPage, GroupNewPage } from "./groupInvite.js";
+import { InvitePage } from "./invite.js";
 import {
   BlockedPage,
   EntryPage,
@@ -57,8 +55,6 @@ export const PAGES: Record<RouteId, ComponentType> = {
   contribute: ContributePage,
   contributeTo: ContributeToPage,
   invite: InvitePage,
-  inviteImpression: InviteImpressionPage,
-  inviteJoined: InviteJoinedPage,
   camera: CameraPage,
   compose: ComposePage,
   me: MePage,

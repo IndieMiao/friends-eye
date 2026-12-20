@@ -309,6 +309,45 @@ a.row:active {
   height: var(--space-5);
 }
 
+.row__action {
+  min-height: var(--tap-min);
+  margin-right: calc(var(--space-2) * -1);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.row__action[data-tone="danger"] {
+  color: var(--color-danger);
+}
+
+.row__action:active {
+  background: var(--color-surface-pressed);
+}
+
+.row__action:disabled {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
+label.row {
+  cursor: pointer;
+}
+
+.row__check {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
 .draft {
   margin-right: var(--space-1);
   color: var(--color-danger);
@@ -405,6 +444,18 @@ a.row:active {
   white-space: nowrap;
 }
 
+button.chip {
+  border: 0;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+/* 可点的胶囊（tap-target 上下各扩出 6px）换行时行距留够，扩出的点按区不重叠。 */
+.chips:has(> button.chip) {
+  row-gap: var(--space-3);
+}
+
 .chip[data-selected="true"] {
   background: var(--color-accent-soft);
   color: var(--color-accent);
@@ -452,6 +503,12 @@ a.row:active {
   text-align: center;
 }
 
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -480,12 +537,49 @@ a.row:active {
   color: var(--color-text-tertiary);
 }
 
+textarea.field__input {
+  padding: var(--space-2) var(--space-3);
+  line-height: var(--line-height-body);
+  resize: none;
+}
+
+.error-text {
+  font-size: var(--font-size-footnote);
+  color: var(--color-danger);
+}
+
 .quote {
   margin: 0;
   padding: var(--space-4);
   border-radius: var(--radius-l);
   background: var(--color-surface);
   font-size: var(--font-size-title);
+}
+
+.quote__text {
+  margin: 0;
+}
+
+.quote__by {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.code-block {
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  font-size: var(--font-size-large);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
 }
 
 /* 照片卡、消息、评论 */
@@ -649,4 +743,45 @@ a.row:active {
   display: block;
   min-width: 0;
   text-decoration: none;
+}
+
+/* 只给读屏和复制用，不显示 */
+.visually-hidden {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--border-width);
+  height: var(--border-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 邀请 */
+.invite-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  text-align: center;
+}
+
+.invite-head[data-framed] {
+  padding: var(--space-4);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+}
+
+.invite-head p {
+  margin: 0;
+}
+
+.invite-head b {
+  font-weight: var(--font-weight-bold);
+}
+
+.invite-head__group {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
 }
