@@ -203,32 +203,47 @@ export function sentStatusText(recipient: string, status: SentEntryStatus): stri
 /**
  * 某个群的访客视图（H2 预览、H3 同群访客）：只有这个群里、本人已收下没隐藏的条目。本人预览时小标题写“我”。
  * reportable：别人的主页上每条可以举报（署名行末尾 ⋯）。
+ * 预览专用：earlierHidden 以刚进群的新成员看、本人没在这个群放开入群前的条目，现有条目都不显示，只数出几条；
+ * note 是写在最后的被隐去条数（“404 宿舍 的 2 条不显示”），访客视图里不出现。
  */
 export function VisitorView({
   groupId,
   userId,
   pronoun = "TA",
   reportable = false,
+  earlierHidden = false,
+  note = "",
 }: {
   groupId: string;
   userId: string;
   pronoun?: "我" | "TA";
   reportable?: boolean;
+  earlierHidden?: boolean;
+  note?: string;
 }) {
   const [view, reload] = useLoad(() => fetchMemberProfile(groupId, userId), `visitor/${groupId}/${userId}`);
   if (view.state === "loading") return null;
   if (view.state === "error") return <UnavailableBody failure={view.failure} retry={reload} />;
   const { entries } = view.data;
+  const shown = earlierHidden ? [] : entries;
+  const hiddenText = [earlierHidden && entries.length ? `入群前的 ${entries.length} 条不显示` : "", note]
+    .filter(Boolean)
+    .join(" · ");
   const moreFor = reportable
     ? (entry: ProfileEntry) => ({
         label: "举报这条",
         to: reportPath(groupId, { kind: "entry", id: entry.id, owner: userId }),
       })
     : undefined;
-  return entries.length ? (
-    <ProfileSections entries={entries} pronoun={pronoun} moreFor={moreFor} />
-  ) : (
-    <Empty>主页上没有内容</Empty>
+  return (
+    <>
+      {shown.length ? (
+        <ProfileSections entries={shown} pronoun={pronoun} moreFor={moreFor} />
+      ) : (
+        <Empty>主页上没有内容</Empty>
+      )}
+      {hiddenText ? <p className="muted">{hiddenText}</p> : null}
+    </>
   );
 }
 
