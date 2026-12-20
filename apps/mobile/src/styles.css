@@ -238,6 +238,8 @@ html:has(.page[data-tone="preview"]) body {
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-tight);
   font-variant-numeric: tabular-nums;
+  /* 两位数和 99+ 也只占一行，按内容变宽 */
+  white-space: nowrap;
 }
 
 .tabbar__icon {

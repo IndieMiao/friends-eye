@@ -208,7 +208,10 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
     expect(button("🍜 人形美食地图").getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(button("送给 小满"));
-    expect((await screen.findByRole("alert")).textContent).toBe("没送出，网络连不上");
+    const sendAlert = await screen.findByRole("alert");
+    expect(sendAlert.textContent).toBe("没送出，网络连不上");
+    // 失败提示在“送给 小满”上方，紧挨着它。
+    expect(sendAlert.nextElementSibling).toBe(button("送给 小满"));
     expect(button("🍜 人形美食地图").getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(button("送给 小满"));
 
@@ -450,6 +453,22 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
     await waitFor(() => expect(meTab().querySelector(".badge")).toBeNull());
     expect(meTab().getAttribute("aria-label")).toBeNull();
     expect(meTab().textContent).toBe("关于我");
+  });
+
+  it.each([
+    [12, "12"],
+    [99, "99"],
+    [120, "99+"],
+  ])("待收 %i 条时角标写 %s", async (count, text) => {
+    const many = Array.from({ length: count }, (_, index) => entry(`m${index}`));
+    fakeServer({
+      "GET /api/photos": { body: { photos: [], hasMore: false } },
+      "GET /api/me/profile/inbox": { body: { entries: many } },
+    });
+    openAt("/photos");
+    const meTab = () => document.querySelector('.tabbar [data-tab="me"]') as HTMLElement;
+    await waitFor(() => expect(meTab().querySelector(".badge")?.textContent).toBe(text));
+    expect(meTab().getAttribute("aria-label")).toBe(`关于我，${count} 条待收`);
   });
 
   it("预览：以某个群的成员看，只有那个群的条目，提示别的群隐去几条；可以换群", async () => {

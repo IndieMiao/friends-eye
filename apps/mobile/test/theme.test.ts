@@ -178,6 +178,16 @@ describe("深色主题与设计变量", () => {
     expect(contrast(parseColor(colors.get("color-text-tertiary") ?? "", bg), pressed)).toBeGreaterThanOrEqual(3);
   });
 
+  it("角标只占一行：两位数和 99+ 按内容变宽，不竖着叠", () => {
+    const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
+    const badge = rules.find((rule) => rule.selectors.includes(".badge"));
+    expect(badge?.body).toMatch(/white-space:\s*nowrap/);
+    expect(badge?.body).toMatch(/min-width:\s*var\(--badge-size\)/);
+    // 入口栏里的角标只定左边和上边，不限宽度
+    const placed = rules.find((rule) => rule.selectors.includes(".tabbar__icon .badge"));
+    expect(placed?.body).not.toMatch(/(?<![-\w])(width|right):/);
+  });
+
   it("页面不写内联样式", () => {
     for (const file of walk(srcRoot).filter((path) => path.endsWith(".tsx"))) {
       expect(readFileSync(file, "utf8"), relative(srcRoot, file)).not.toMatch(/style=\{/);

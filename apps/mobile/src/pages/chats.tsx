@@ -17,7 +17,7 @@ import { pathTo } from "../app/routes.js";
 import { findGroup, type Group, photoById } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
 import { draftKeys, useDraft, writeDraft } from "../state/drafts.js";
-import { Avatar, Button, ButtonLink, Chip, Empty, ErrorText, Field, Quote } from "../ui/atoms.js";
+import { Avatar, Button, ButtonLink, Chip, Empty, FailableAction, Field, Quote } from "../ui/atoms.js";
 import { List, RadioRow, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
@@ -327,10 +327,14 @@ const isEmptyEntry = (draft: EntryDraft) => draft.text.trim() === "" && draft.ta
 /** 原话锁定只读的说明（交互稿 v2 F3）：“🔒 你在 深夜食堂 的评论 · 不可改”。 */
 const lockNote = (groupName: string, label: Original["label"]) => `🔒 你在 ${groupName} 的${label} · 不可改`;
 
-/** 对方主页上已有的标签（这个群里自己看得到的），F3 配标签时做成胶囊直接选。读不到就只有“＋ 新标签”。 */
-function useExistingTags(groupId: string, userId: string): string[] {
+/**
+ * 对方主页上已有的标签（这个群里自己看得到的），F3 配标签时做成胶囊直接选。
+ * 还在读时为 null；读不到就是空的，只有“＋ 新标签”。
+ */
+function useExistingTags(groupId: string, userId: string): string[] | null {
   const [profile] = useLoad(() => fetchMemberProfile(groupId, userId), `tags/${groupId}/${userId}`);
-  if (profile.state !== "ok") return [];
+  if (profile.state === "loading") return null;
+  if (profile.state === "error") return [];
   return [...new Set(profile.data.entries.flatMap((entry) => (entry.tag ? [entry.tag] : [])))];
 }
 
@@ -364,7 +368,8 @@ function ContributeForm({
   const name = target.recipient.nickname;
   const ready = source !== null || draft.text.trim() !== "";
   // 草稿里的标签不是已有标签时，是上次写到一半的新标签：输入框展开着。
-  const customTag = draft.tag !== "" && !existingTags.includes(draft.tag);
+  // 标签还没读回来时先不判定，免得已有标签的草稿让输入框闪一下。
+  const customTag = existingTags !== null && draft.tag !== "" && !existingTags.includes(draft.tag);
   const writingTag = adding || customTag;
   const pickTag = (tag: string) => {
     setAdding(false);
@@ -429,7 +434,7 @@ function ContributeForm({
       )}
       <Section title="配一个标签（可选）">
         <div className="chips">
-          {existingTags.map((tag) => (
+          {(existingTags ?? []).map((tag) => (
             <Chip key={tag} selected={draft.tag === tag} onClick={() => pickTag(tag)}>
               {tag}
             </Chip>
@@ -450,10 +455,11 @@ function ContributeForm({
       </Section>
       <p className="scope">🔒 {name} 收下前，只有你们两人能看到</p>
       <div className="actions">
-        <Button disabled={!ready || sending} onClick={() => void send()}>
-          {sending ? "正在送出" : `送给 ${name}`}
-        </Button>
-        {error ? <ErrorText>{error}</ErrorText> : null}
+        <FailableAction error={error}>
+          <Button disabled={!ready || sending} onClick={() => void send()}>
+            {sending ? "正在送出" : `送给 ${name}`}
+          </Button>
+        </FailableAction>
       </div>
     </Page>
   );
