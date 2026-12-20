@@ -10,7 +10,7 @@ import {
   type ReactionTarget,
   type ReactionTargetType,
 } from "@friends-eye/shared";
-import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
 import type { ApiFailure, ApiResult } from "../api/client.js";
 import {
@@ -23,16 +23,45 @@ import {
   updateCodeword,
 } from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
-import { useParam } from "../app/current.js";
+import { useCurrentRoute, useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
-import { pathTo } from "../app/routes.js";
+import { parentPath, pathTo } from "../app/routes.js";
 import { useLeaveGuard, useRouter } from "../router/Router.js";
 import { useCodewordHint } from "../state/codewordHints.js";
 import { foldCounts, useReactions } from "../state/reactions.js";
+import {
+  adjustQuota,
+  currentQuota,
+  ensureQuota,
+  isSuperSeen,
+  loadMeId,
+  markSuperSeen,
+  type ReplayRequest,
+  refreshQuota,
+  requestReplay,
+  setQuota,
+  takeReplay,
+  useSuperQuota,
+} from "../state/superReactions.js";
 import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
-import { List, Row } from "../ui/List.js";
+import {
+  type Charge,
+  chargeFx,
+  failFx,
+  fxSupported,
+  hostOf,
+  OTHERS_STRENGTH,
+  outOfQuotaFx,
+  playBurst,
+  tapFx,
+  vanishFx,
+  withdrawFx,
+} from "../ui/fx.js";
+import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
+import { type PressProps, pressProps } from "../ui/press.js";
+import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
@@ -44,6 +73,12 @@ export const COMMON_EMOJIS = ["🔥", "😂", "👍", "❤️", "😭", "👀", 
 
 /** 点暗号表情后含义字幕停留多久（毫秒）。 */
 export const CAPTION_MS = 3000;
+
+/** 别人发的超级回应：所在内容露出至少 60%，再等 0.2 秒才播（设计说明 FEY-C-16 v2 第 4 节）。 */
+export const SEEN_RATIO = 0.6;
+export const SEEN_DELAY_MS = 200;
+/** 从表情面板发出时，等面板收起再播。 */
+const PANEL_CLOSE_MS = 180;
 
 function meaningOf(codeword: Codeword): CodewordMeaning {
   return {
@@ -120,17 +155,33 @@ function useFold(counts: readonly ReactionCount[]) {
 function ReactionChip({
   count,
   onPick,
+  press,
+  chipRef,
 }: {
   count: ReactionCount;
   onPick: (emoji: string, codeword: CodewordMeaning | null) => void;
+  press: PressProps;
+  chipRef: (element: HTMLButtonElement | null) => void;
 }) {
   // 新人前几次看到这个暗号时，表情后面直接带含义。
   const hint = useCodewordHint(count.codeword?.codewordId ?? null);
   return (
-    <Chip selected={count.mine} onClick={() => onPick(count.emoji, count.codeword)}>
-      {count.emoji} {count.count}
-      {hint && count.codeword ? ` · ${count.codeword.meaning}` : null}
+    <Chip selected={count.mine} onClick={() => onPick(count.emoji, count.codeword)} press={press} ref={chipRef}>
+      {/* 包成一个排版单元：胶囊是 flex，分开的子元素之间会换成 gap，宽度就和原来不一样了。 */}
+      <span>
+        <span className="chip__emoji">{count.emoji}</span> <span className="chip__count">{count.count}</span>
+        {hint && count.codeword ? ` · ${count.codeword.meaning}` : null}
+      </span>
     </Chip>
+  );
+}
+
+/** 这条内容上还没播过的超级回应（含自己的，播之前再按“是不是我”分开）。 */
+function unseenSupers(counts: readonly ReactionCount[]) {
+  return counts.flatMap((count) =>
+    count.supers
+      .filter((mark) => !isSuperSeen(mark.id))
+      .map((mark) => ({ ...mark, emoji: count.emoji, codeword: count.codeword })),
   );
 }
 
@@ -144,14 +195,24 @@ interface ReactionBarProps {
 /**
  * 一条内容下的回应条（文字消息、照片、评论和回复）。没有回应时什么都不显示；
  * 有回应时末尾一个 🙂＋ 打开表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回；
- * 点暗号表情时弹出它的含义字幕。长按表情留给超级回应（FEY-Q-16），这里不绑定。
+ * 点暗号表情时弹出它的含义字幕。长按表情蓄力，蓄满松手发超级回应（FEY-Q-16，FEY-C-26）。
+ * 点了就提交，动画先播不等服务器；失败时动画播完再恢复原状并原位提示，不扣次数。
+ * 别人发的超级回应在这条内容第一次露出时播一次；名单里点“重播”回来后再播一次。
  */
 export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
   const stable = useMemo(() => ({ type: target.type, id: target.id }), [target.type, target.id]);
-  const { reactions, failure, toggle, retry } = useReactions(groupId, stable, summary);
+  const { reactions, failure, toggle, retry, sendSuper, noteAnimation } = useReactions(groupId, stable, summary);
   const fold = useFold(reactions.counts);
   const [panel, setPanel] = useState(false);
   const [caption, setCaption] = useState<{ emoji: string; codeword: CodewordMeaning } | null>(null);
+  const chips = useRef(new Map<string, HTMLButtonElement>());
+  const pendingFx = useRef<{ emoji: string; kind: "new" | "follow" | "withdraw" } | null>(null);
+  const charge = useRef<Charge | null>(null);
+  const [replay, setReplay] = useState<ReplayRequest | null>(null);
+  const unseen = unseenSupers(reactions.counts);
+  const unseenKey = unseen.map((mark) => mark.id).join(" ");
+  const latestUnseen = useRef(unseen);
+  latestUnseen.current = unseen;
 
   useEffect(() => {
     if (!caption) return;
@@ -159,18 +220,186 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
     return () => window.clearTimeout(timer);
   }, [caption]);
 
+  // 点上、跟上、撤回的动画：等这次点击的结果画出来以后再播（首个回应的按钮这时才有）。
+  useLayoutEffect(() => {
+    const pending = pendingFx.current;
+    if (!pending) return;
+    pendingFx.current = null;
+    const chip = chips.current.get(pending.emoji);
+    if (!chip) return;
+    const done = pending.kind === "withdraw" ? withdrawFx(chip) : tapFx(chip, pending.emoji, pending.kind === "new");
+    noteAnimation(pending.emoji, done);
+  });
+
+  // 失败恢复后按钮轻抖一下；原位提示被输入条挡住时（最后一条）把这一行滚到看得见的地方。
+  useEffect(() => {
+    if (!failure) return;
+    const chip = chips.current.get(failure.emoji);
+    if (chip) failFx(chip);
+    reveal(fold.ref.current);
+  }, [failure, fold.ref]);
+
+  // 名单里点了“重播”：回到这里以后取走。
+  useEffect(() => {
+    const request = takeReplay(groupId, stable);
+    if (request) setReplay(request);
+  }, [groupId, stable]);
+
+  // 别人发的超级回应首次露出、名单里点的重播：露出 60% 再等 0.2 秒播一次。
+  useEffect(() => {
+    const element = fold.ref.current;
+    if (!element || (!unseenKey && !replay) || !fxSupported() || typeof IntersectionObserver === "undefined") return;
+    const parts = hostOf(element);
+    if (!parts) return;
+    let cancelled = false;
+    let timer = 0;
+    const play = async () => {
+      observer.disconnect();
+      if (replay) {
+        setReplay(null);
+        const codeword = reactions.counts.find((count) => count.emoji === replay.emoji)?.codeword ?? null;
+        void playBurst(parts, replay.emoji, {
+          own: true,
+          who: replay.who,
+          stamp: codeword?.meaning ?? null,
+          chip: () => chips.current.get(replay.emoji) ?? null,
+        });
+        return;
+      }
+      const me = await loadMeId();
+      if (cancelled || !me) return;
+      const marks = latestUnseen.current;
+      markSuperSeen(marks.map((mark) => mark.id));
+      const others = marks.filter((mark) => mark.user.id !== me);
+      const last = others.at(-1);
+      if (!last) return;
+      // 同一条内容有多人发：合并成一次，写“阿琪 等 3 人”。
+      const people = [...new Set(others.map((mark) => mark.user.nickname))];
+      void playBurst(parts, last.emoji, {
+        own: false,
+        who: people.length > 1 ? `${people[0]} 等 ${people.length} 人` : people[0],
+        stamp: last.codeword?.meaning ?? null,
+        strength: OTHERS_STRENGTH,
+        chip: () => chips.current.get(last.emoji) ?? null,
+      });
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        window.clearTimeout(timer);
+        if (!entry?.isIntersecting) return;
+        // 比屏幕还高的内容露出 60% 的屏幕高度也算。
+        const shown = Math.max(entry.intersectionRatio, entry.intersectionRect.height / window.innerHeight);
+        if (shown >= SEEN_RATIO) timer = window.setTimeout(() => void play(), SEEN_DELAY_MS);
+      },
+      { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] },
+    );
+    observer.observe(parts.host);
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [unseenKey, replay, fold.ref, reactions.counts]);
+
   if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
 
+  const meaningFor = (emoji: string, codeword: CodewordMeaning | null) =>
+    codeword ?? reactions.counts.find((count) => count.emoji === emoji)?.codeword ?? null;
+
   const pick = (emoji: string, codeword: CodewordMeaning | null) => {
-    const meaning = codeword ?? reactions.counts.find((count) => count.emoji === emoji)?.codeword ?? null;
+    const meaning = meaningFor(emoji, codeword);
+    const current = reactions.counts.find((count) => count.emoji === emoji);
+    if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
+    else if (current.count > 1) pendingFx.current = { emoji, kind: "withdraw" };
+    else {
+      // 撤回后没人了，按钮马上拿掉：原处放一个替身缩小消失。
+      const chip = chips.current.get(emoji);
+      if (chip) vanishFx(chip);
+    }
     toggle(emoji, meaning);
     setCaption(meaning ? { emoji, codeword: meaning } : null);
+  };
+
+  /** 发超级回应：次数先在本地减一，动画先播，再提交；失败时动画播完恢复次数（服务器说用完就记成 0）。 */
+  const fire = (emoji: string, codeword: CodewordMeaning | null, from: DOMRect | null) => {
+    const meaning = meaningFor(emoji, codeword);
+    adjustQuota(-1);
+    const play = async () => {
+      if (!from) await new Promise((resolve) => window.setTimeout(resolve, PANEL_CLOSE_MS));
+      const element = fold.ref.current;
+      const parts = element ? hostOf(element) : null;
+      if (!parts) return;
+      await playBurst(parts, emoji, {
+        own: true,
+        from,
+        stamp: meaning?.meaning ?? null,
+        chip: () => chips.current.get(emoji) ?? null,
+      });
+    };
+    noteAnimation(emoji, play());
+    void sendSuper(emoji, meaning).then((result) => {
+      if (result.ok) setQuota(result.data.quota);
+      else if (result.error.error === "super_reaction_limit") adjustQuota("out");
+      else {
+        // 没扣：先加回来，再以服务器为准重读一次（发出时次数可能还没读到，本地减一没生效）。
+        adjustQuota(1);
+        void refreshQuota();
+      }
+    });
+  };
+
+  /** 回应条上的表情（inPanel 为 false）和表情面板里的表情都能长按蓄力。 */
+  const superPress = (emoji: string, codeword: CodewordMeaning | null, inPanel: boolean): PressProps =>
+    pressProps({
+      onDown: ensureQuota,
+      onChargeStart: (element) => {
+        const quota = currentQuota();
+        const parts = inPanel || !fold.ref.current ? null : hostOf(fold.ref.current);
+        const panelRow = inPanel
+          ? (document.querySelector('[data-ui="super-quota"]')?.closest<HTMLElement>(".row") ?? null)
+          : null;
+        if (quota && quota.remaining <= 0) {
+          outOfQuotaFx(element, parts, panelRow);
+          return false;
+        }
+        charge.current = chargeFx(element, emoji, parts, quota, panelRow);
+        return true;
+      },
+      onChargeFull: () => charge.current?.full(),
+      onChargeEnd: (sent) => {
+        charge.current?.stop(sent);
+        charge.current = null;
+      },
+      onSend: (element) => {
+        if (inPanel) {
+          setPanel(false);
+          fire(emoji, codeword, null);
+        } else {
+          fire(emoji, codeword, element.getBoundingClientRect());
+        }
+      },
+    });
+
+  const retryFailure = () => {
+    if (failure?.super)
+      fire(failure.emoji, failure.super.codeword, chips.current.get(failure.emoji)?.getBoundingClientRect() ?? null);
+    else retry();
   };
 
   return (
     <div className="reactions" data-ui="reactions" ref={fold.ref}>
       {fold.shown.map((count) => (
-        <ReactionChip key={count.emoji} count={count} onPick={pick} />
+        <ReactionChip
+          key={count.emoji}
+          count={count}
+          onPick={pick}
+          press={superPress(count.emoji, count.codeword, false)}
+          chipRef={(element) => {
+            if (element) chips.current.set(count.emoji, element);
+            else chips.current.delete(count.emoji);
+          }}
+        />
       ))}
       {fold.hidden > 0 ? (
         <Chip label={`展开另外 ${fold.hidden} 个表情`} onClick={fold.expand}>
@@ -181,7 +410,7 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
         🙂＋
       </Chip>
       {fold.expanded ? <Chip onClick={fold.collapse}>收起</Chip> : null}
-      {failure ? <RetryState text={failure.text} onRetry={failure.retryable ? retry : undefined} /> : null}
+      {failure ? <RetryState text={failure.text} onRetry={failure.retryable ? retryFailure : undefined} /> : null}
       {caption ? (
         <Caption>
           {caption.emoji} {caption.codeword.meaning}
@@ -198,10 +427,45 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
             setPanel(false);
             pick(emoji, codeword);
           }}
+          pressFor={(emoji, codeword) => superPress(emoji, codeword, true)}
         />
       ) : null}
     </div>
   );
+}
+
+/** 表情面板第二行：今天还剩几次超级回应（以服务器为准，打开面板时重新读）。右边固定留 72×28 的空位，现在是空的。 */
+function SuperQuotaRow() {
+  const quota = useSuperQuota(true);
+  let title: ReactNode = "✦ 超级回应";
+  if (quota && quota.remaining > 0) {
+    title = (
+      <>
+        ✦ 超级回应{" "}
+        <span className="quota-dots" data-ui="super-quota" aria-hidden="true">
+          {Array.from({ length: quota.limit }, (_, index) => (
+            <i
+              // biome-ignore lint/suspicious/noArrayIndexKey: 次数点只按位置区分。
+              key={index}
+              data-used={index >= quota.remaining || undefined}
+              data-next-dot={index === quota.remaining - 1 || undefined}
+            />
+          ))}
+        </span>{" "}
+        剩 {quota.remaining} 次
+      </>
+    );
+  } else if (quota) {
+    // 一行放不下（右边留着空位），按设计说明第 7 节换成两行。
+    return (
+      <Row
+        title={<span data-ui="super-quota">✦ 超级回应 今天用完了</span>}
+        detail="明天 0 点恢复"
+        trailing={<span className="quota-slot" aria-hidden="true" />}
+      />
+    );
+  }
+  return <Row title={title} trailing={<span className="quota-slot" aria-hidden="true" />} />;
 }
 
 /** 表情面板：第一行“查看回应”进名单，先列本群暗号和含义，再列常用表情（交互稿 v2 D1）。 */
@@ -211,12 +475,15 @@ function EmojiPanel({
   counts,
   onClose,
   onPick,
+  pressFor,
 }: {
   groupId: string;
   target: ReactionTarget;
   counts: readonly ReactionCount[];
   onClose: () => void;
   onPick: (emoji: string, codeword: CodewordMeaning | null) => void;
+  /** 面板里的暗号和常用表情也能长按发超级回应。 */
+  pressFor: (emoji: string, codeword: CodewordMeaning | null) => PressProps;
 }) {
   const [list] = useLoad(() => fetchCodewords(groupId), `codewords:${groupId}`);
   // 读不到暗号（网络等）时普通表情照常可用。
@@ -227,6 +494,7 @@ function EmojiPanel({
     <Sheet label="回应" onClose={onClose}>
       <List>
         <Row title="查看回应" to={pathTo("reactions", { groupId, targetType: target.type, targetId: target.id })} />
+        <SuperQuotaRow />
       </List>
       {codewords.length ? (
         <Section title="本群暗号">
@@ -239,6 +507,7 @@ function EmojiPanel({
                 detail={codeword.description ?? undefined}
                 selected={mine.has(codeword.emoji)}
                 onClick={() => onPick(codeword.emoji, meaningOf(codeword))}
+                press={pressFor(codeword.emoji, meaningOf(codeword))}
               />
             ))}
           </List>
@@ -249,6 +518,7 @@ function EmojiPanel({
           emojis={COMMON_EMOJIS.filter((emoji) => !taken.has(emoji))}
           selected={mine}
           onPick={(emoji) => onPick(emoji, null)}
+          pressFor={(emoji) => pressFor(emoji, null)}
         />
       </Section>
     </Sheet>
@@ -273,6 +543,8 @@ export function ReactionsPage() {
     `${groupId}/${targetType}/${targetId}`,
   );
   const [me] = useLoad(fetchMe, "me");
+  const resolved = useCurrentRoute();
+  const { back } = useRouter();
   const [filter, setFilter] = useState<string | null>(null);
   // 作者关闭回应、移除表情以后重读的名单；没有时用打开页面时读到的。
   const [fresh, setFresh] = useState<ReactionRosterResponse | null>(null);
@@ -374,21 +646,37 @@ export function ReactionsPage() {
               <List>
                 {group.users.map((entry) => {
                   const self = entry.user.id === meId;
+                  const report = self ? null : (
+                    <NavAction
+                      icon="more"
+                      label={`举报 ${entry.user.nickname} 的回应`}
+                      to={pathTo("report", {
+                        kind: "reaction",
+                        targetId: `${targetType}-${targetId}-${entry.user.id}`,
+                      })}
+                    />
+                  );
+                  // 发了超级回应的人那行多一个 ✦ 和“重播”：回到那条内容所在的页面再播一次。
+                  const replayIt = () => {
+                    requestReplay({ groupId, target, emoji: group.emoji, who: self ? null : entry.user.nickname });
+                    back(resolved ? parentPath(resolved) : pathTo("group", { groupId }));
+                  };
                   return (
                     <Row
                       key={entry.user.id}
                       leading={<Avatar name={entry.user.nickname} size="s" />}
                       title={self ? `${entry.user.nickname}（我）` : entry.user.nickname}
                       trailing={
-                        self ? undefined : (
-                          <NavAction
-                            icon="more"
-                            label={`举报 ${entry.user.nickname} 的回应`}
-                            to={pathTo("report", {
-                              kind: "reaction",
-                              targetId: `${targetType}-${targetId}-${entry.user.id}`,
-                            })}
-                          />
+                        entry.superSentAt ? (
+                          <span className="super-replay">
+                            <span className="super-replay__mark" role="img" aria-label="超级回应">
+                              ✦
+                            </span>
+                            <RowAction onClick={replayIt}>重播</RowAction>
+                            {report}
+                          </span>
+                        ) : (
+                          (report ?? undefined)
                         )
                       }
                     />
