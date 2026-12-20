@@ -85,8 +85,10 @@ function useFold(counts: readonly ReactionCount[]) {
   useLayoutEffect(() => {
     if (measured.current !== key) {
       measured.current = key;
-      if (limit !== null) {
+      // 表情种类或宽度变了：收起重新量，自己点过的照样前移到看得见的位置。
+      if (limit !== null || expanded) {
         setLimit(null);
+        setExpanded(false);
         return;
       }
     }
@@ -144,7 +146,7 @@ interface ReactionBarProps {
 /**
  * 一条内容下的回应条（文字消息、照片、评论和回复）。没有回应时什么都不显示；
  * 有回应时末尾一个 🙂＋ 打开表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回；
- * 点暗号表情时弹出它的含义字幕。长按表情留给超级回应（FEY-Q-16），这里不绑定。
+ * 点上暗号表情时弹出它的含义字幕。长按表情留给超级回应（FEY-Q-16），这里不绑定。
  */
 export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
   const stable = useMemo(() => ({ type: target.type, id: target.id }), [target.type, target.id]);
@@ -162,9 +164,11 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
   if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
 
   const pick = (emoji: string, codeword: CodewordMeaning | null) => {
-    const meaning = codeword ?? reactions.counts.find((count) => count.emoji === emoji)?.codeword ?? null;
+    const current = reactions.counts.find((count) => count.emoji === emoji);
+    const meaning = codeword ?? current?.codeword ?? null;
     toggle(emoji, meaning);
-    setCaption(meaning ? { emoji, codeword: meaning } : null);
+    // 点上暗号时弹含义字幕，撤回时不弹。
+    setCaption(meaning && !current?.mine ? { emoji, codeword: meaning } : null);
   };
 
   return (

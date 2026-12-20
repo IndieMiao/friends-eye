@@ -105,6 +105,11 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
         if (result.ok) {
           latest.current = result.data.reactions;
           setServer(result.data.reactions);
+          // 提交期间没再点：以服务器这次返回的为准，不管它有没有按点的意思变，都不再重发。
+          if (intents.current.get(emoji) === want) {
+            intents.current.delete(emoji);
+            break;
+          }
           continue;
         }
         // 提交期间又点回去了：服务器没变，就是最后的意思，不算失败。

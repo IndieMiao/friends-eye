@@ -302,7 +302,7 @@ describe("D1–D3 回应条", () => {
     expect(chip(bar("我十点半才下班"), /😂/).getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("点暗号表情时弹出它的含义字幕，过一会儿消失", async () => {
+  it("点上暗号表情时弹出它的含义字幕，过一会儿消失；撤回时不弹", async () => {
     fakeServer({
       "GET /api/groups/g1": GROUP,
       "GET /api/me": ME,
@@ -311,19 +311,26 @@ describe("D1–D3 回应条", () => {
       ),
       [`POST ${MSG}`]: (body) =>
         state("message", "m1", body?.emoji === "🥢" ? summary(count("🥢", 4, true, CHOP_MEANING)) : NONE),
+      [`POST ${MSG}/withdraw`]: state("message", "m1", summary(count("🥢", 3, false, CHOP_MEANING))),
     });
     openAt("/groups/g1");
     await screen.findByText("今晚吃面");
-    const timers = vi.spyOn(window, "setTimeout");
     fireEvent.click(chip(bar("今晚吃面"), /😂/));
     expect(screen.queryByRole("status")).toBeNull();
+    // 只在点的这一下记下定时器，到时间就收起：直接执行那个定时器，不真的等。
+    const timers = vi.spyOn(window, "setTimeout");
     fireEvent.click(chip(bar("今晚吃面"), /🥢/));
-    expect(screen.getByRole("status").textContent).toBe("🥢 算我一个 · 约饭时点它报名");
-    // 到时间就收起：直接执行那个定时器，不真的等。
     const hide = timers.mock.calls.find(([, delay]) => delay === CAPTION_MS)?.[0];
+    timers.mockRestore();
+    expect(screen.getByRole("status").textContent).toBe("🥢 算我一个 · 约饭时点它报名");
     expect(hide).toBeTypeOf("function");
+    await waitFor(() => expect(chip(bar("今晚吃面"), /🥢/).getAttribute("aria-pressed")).toBe("true"));
     act(() => (hide as () => void)());
     expect(screen.queryByRole("status")).toBeNull();
+    // 撤回暗号表情时不弹
+    fireEvent.click(chip(bar("今晚吃面"), /🥢/));
+    expect(screen.queryByRole("status")).toBeNull();
+    await waitFor(() => expect(chip(bar("今晚吃面"), /🥢/).getAttribute("aria-pressed")).toBe("false"));
   });
 
   it("超过两行折叠成“+N”，自己点过的前移；展开后末尾“收起”", async () => {
