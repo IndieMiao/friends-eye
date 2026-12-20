@@ -25,6 +25,8 @@ const FORBIDDEN: Reply = { status: 403, body: { error: "forbidden", message: "�
 const SIGNED_OUT: Reply = { status: 401, body: { error: "unauthorized", message: "请先登录" } };
 
 const T0 = "2026-12-20T13:10:00.000Z";
+/** 表情回应由 C-20 接上，这里的内容都还没有回应。 */
+const NO_REACTIONS = { closed: false, counts: [] };
 
 function groupDetail(id: string, name: string, size: number): Reply {
   return {
@@ -60,6 +62,7 @@ function photoInfo(id: string, groupId: string, author: typeof XIAOMAN, caption:
     full: { width: 2560, height: 1920 },
     thumb: { width: 480, height: 360 },
     commentCount,
+    reactions: NO_REACTIONS,
   };
 }
 
@@ -68,7 +71,7 @@ function photoItem(info: PhotoInfo, itemId = `i-${info.id}`, createdAt = info.cr
 }
 
 function textItem(id: string, author: typeof XIAOMAN, text: string, createdAt: string): TextTimelineItem {
-  return { kind: "text", id, groupId: "g1", author, text, createdAt };
+  return { kind: "text", id, groupId: "g1", author, text, createdAt, reactions: NO_REACTIONS };
 }
 
 const P1 = photoInfo("p1", "g1", XIAOMAN, "十点吃面吗？这家开到两点。", 2);
@@ -98,6 +101,7 @@ function comment(
     createdAt: T0,
     parentId: replyTo?.commentId ?? null,
     replyTo,
+    reactions: NO_REACTIONS,
   };
 }
 
