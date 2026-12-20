@@ -271,6 +271,68 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(window.location.pathname).toBe("/groups/g1/photos/p1");
   });
 
+  it("点评论缩略立即进讨论页；之后一小会儿的点按不响应，双击的第二下不落到讨论页的“回复”上", async () => {
+    const server = serve();
+    await openWall();
+    const noodles = post("十点吃面吗？这家开到两点。");
+    fireEvent.click(await within(noodles).findByRole("link", { name: /共 3 条评论/ }));
+    expect(window.location.pathname).toBe("/groups/g1/photos/p1");
+    const first = (await screen.findByText("第一个到")).closest(".comment") as HTMLElement;
+    const reply = within(first).getByRole("button", { name: "回复" });
+    const quoted = () => document.querySelector(".composer__quote-text")?.textContent ?? null;
+    fireEvent.click(reply);
+    expect(quoted()).toBeNull();
+    expect(server.calls.filter((call) => !call.key.startsWith("GET"))).toEqual([]);
+    // 过了这段时间照常响应。
+    await wait(GESTURE.afterNavigateMs + 20);
+    fireEvent.click(reply);
+    expect(quoted()).toBe("回复 阿琪：第一个到");
+  });
+
+  it("评论缩略还没读到：评论不超过两条的不写“共 N 条评论 ›”，超过两条的照写", async () => {
+    const two = { ...SKEWERS, commentCount: 2 };
+    serve({
+      [`GET ${WALL}`]: { body: { items: [photoItem(two), photoItem(NOODLES)], hasMore: false } },
+      "GET /api/groups/g1/photos/p1": "network",
+      "GET /api/groups/g1/photos/p2": "network",
+    });
+    await openWall();
+    const noodles = post("十点吃面吗？这家开到两点。");
+    expect(within(noodles).getByRole("link", { name: "共 3 条评论 ›" }).getAttribute("href")).toBe(
+      "/groups/g1/photos/p1",
+    );
+    const skewers = post("老板说明天不出摊");
+    expect(within(skewers).queryByText(/条评论/)).toBeNull();
+    expect(skewers.querySelector(".wall-comments__list")).toBeNull();
+    expect(within(skewers).getByRole("button", { name: "写评论…" })).toBeTruthy();
+  });
+
+  it("卡头：名字下面是时间，右边 ⋯ 打开和长按同一个操作面板（FEY-C-10 A1）", async () => {
+    serve({
+      "GET /api/groups/g1/reactions/photo/p1": {
+        body: { target: { type: "photo", id: "p1" }, closed: false, removedEmojis: [], canManage: false, groups: [] },
+      },
+    });
+    await openWall();
+    const noodles = post("十点吃面吗？这家开到两点。");
+    const byline = noodles.querySelector(".card__meta .card__byline") as HTMLElement;
+    expect(Array.from(byline.children).map((node) => node.textContent)).toEqual(["小满", postTime(NOODLES.createdAt)]);
+    const more = within(noodles).getByRole("button", { name: "更多操作" });
+    expect(more.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(more);
+    const panel = await screen.findByRole("dialog", { name: "操作" });
+    expect(noodles.hasAttribute("data-focused")).toBe(true);
+    expect(within(panel).getByRole("button", { name: /回复/ })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: /举报/ })).toBeTruthy();
+    // 自己的照片：同一个面板里有撤回。
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(within(post("老板说明天不出摊")).getByRole("button", { name: "更多操作" }));
+    expect(
+      within(await screen.findByRole("dialog", { name: "操作" })).getByRole("button", { name: /撤回/ }),
+    ).toBeTruthy();
+  });
+
   it("长按大图：整张卡片高亮，弹出底部操作面板；面板里“回复”在照片墙底部弹出评论输入条", async () => {
     serve({
       "GET /api/groups/g1/reactions/photo/p1": {

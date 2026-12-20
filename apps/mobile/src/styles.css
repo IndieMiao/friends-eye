@@ -969,6 +969,24 @@ button.message__body {
   text-overflow: ellipsis;
 }
 
+/* 署名两行：名字下面是时间（照片墙卡头，FEY-C-10 A1），右边留给 ⋯ */
+.card__byline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: var(--line-height-tight);
+}
+
+.card__byline .card__author {
+  font-weight: var(--font-weight-medium);
+}
+
+.card__byline .card__time {
+  margin-left: 0;
+  font-size: var(--font-size-caption);
+}
+
 .card__caption {
   margin: 0;
 }
@@ -1988,6 +2006,7 @@ button.message__body {
 /*
  * 长按面板开着：被长按的那一行整行加淡蓝底（上下各出 8，左右到屏幕边），其余内容、顶部标题和输入条调淡。
  * 文字消息这一行本身没有底色，底铺在行后面；照片卡有自己的底色，淡蓝底用卡片外的阴影铺、再裁成整行。
+ * 导航栏和输入条只调淡里面的内容，半透明的底和模糊不变，下面滚过的内容不透上来（FEY-C-42）。
  */
 .message[data-focused],
 .comment[data-focused] {
@@ -2021,7 +2040,7 @@ button.message__body {
 }
 
 /* 调淡的是被长按那条以外的内容：沿着它的每一层往上，同一层的其它内容都调淡 */
-body:has(.sheet[data-ui="message-panel"]) :is(.navbar, .page-footer),
+body:has(.sheet[data-ui="message-panel"]) :is(.navbar, .page-footer) > *,
 body:has(.sheet[data-ui="message-panel"]) .page > :not([data-focused], :has([data-focused])),
 body:has(.sheet[data-ui="message-panel"])
   .page

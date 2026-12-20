@@ -391,6 +391,8 @@ describe("照片墙评论缩略长按（v2 F1，FEY-C-29 v1.2 第 5.1 节）", (
     await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/photos/p1"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.calls.some((call) => call.key.startsWith("POST"))).toBe(false);
+    // 进讨论页后一小会儿的点按不响应（FEY-C-42）：等它过去，不拦下一条用例的点按。
+    await wait(GESTURE.afterNavigateMs + 20);
   });
 
   it("举报别人的评论预选这条；撤回自己的评论确认后从缩略里去掉，重读讨论", async () => {

@@ -235,6 +235,8 @@ export function useMessageRow(options: MessageOptions) {
     row: { ref: row, "data-focused": focused || undefined },
     /** 挂到消息区（气泡、照片卡）上：长按、双击、单击判定。 */
     area: { ...gestures.props, "data-pressing": gestures.pressing || undefined },
+    /** 打开和长按同一个操作面板（照片墙卡头的 ⋯）。 */
+    openActions: () => open("actions"),
     /** 回应条；没有回应时什么都不显示。 */
     strip: sent ? <ReactionStrip scope={scope} onAdd={() => open("emoji")} /> : null,
     /** 面板和字幕，放在这一行里任意位置（面板挂到 body 上）。 */

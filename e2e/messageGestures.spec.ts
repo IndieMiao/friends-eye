@@ -38,7 +38,21 @@ interface Call {
   body: { emoji?: string } | null;
 }
 
-async function mockApi(page: Page): Promise<Call[]> {
+/** 照片下的一条评论（照片墙的评论缩略、讨论页里的“回复”）。 */
+const COMMENT = {
+  id: "c1",
+  photoId: "p1",
+  author: ME,
+  text: "我也想去",
+  withdrawn: false,
+  createdAt: T0,
+  parentId: null,
+  replyTo: null,
+  reactions: NONE,
+  replies: [],
+};
+
+async function mockApi(page: Page, threads: unknown[] = []): Promise<Call[]> {
   const calls: Call[] = [];
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
@@ -82,7 +96,10 @@ async function mockApi(page: Page): Promise<Call[]> {
       if (path.startsWith("/api/groups/g1/reactions/"))
         return json({ target: {}, closed: false, removedEmojis: [], canManage: false, groups: [] });
       if (path === "/api/groups/g1/photos/p1")
-        return json({ photo: { ...PHOTO, group: { id: "g1", name: "周末去爬山" } }, threads: [] });
+        return json({
+          photo: { ...PHOTO, commentCount: threads.length, group: { id: "g1", name: "周末去爬山" } },
+          threads,
+        });
       return json({ error: "not_found", message: "没有" }, 404);
     },
   );
@@ -118,6 +135,11 @@ test("长按消息 0.45 秒出操作面板、整行高亮；按住不够就松�
   await expect(page.getByRole("dialog", { name: "操作" })).toBeVisible();
   await expect(page.locator(".message[data-focused]")).toHaveCount(1);
   await expect(page.getByRole("dialog").getByRole("button", { name: "举报" })).toBeVisible();
+  // 导航栏只调淡里面的标题和切换，半透明的底不跟着变淡，下面的内容不透上来（FEY-C-42）
+  const navbar = page.locator(".navbar");
+  await expect(navbar).toHaveCSS("opacity", "1");
+  await expect(navbar.locator(".navbar__title")).toHaveCSS("opacity", "0.35");
+  await expect(navbar.locator(".navbar__toolbar")).toHaveCSS("opacity", "0.35");
   await page.goBack();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/groups\/g1$/);
@@ -146,6 +168,52 @@ test("单击照片等确认不是双击才进讨论页", async ({ page }) => {
   await photo.dispatchEvent("click");
   await expect(page).toHaveURL(/\/groups\/g1$/);
   await expect(page).toHaveURL(/\/groups\/g1\/photos\/p1$/);
+});
+
+test("照片墙双击评论缩略：只进一次讨论页，第二下不点中讨论页里的东西，也不发回应", async ({ page }) => {
+  const calls = await mockApi(page, [COMMENT]);
+  await page.addInitScript(() =>
+    localStorage.setItem("fey.groupView.g1", JSON.stringify({ view: "wall", anchors: {}, wallSeen: null })),
+  );
+  await page.goto("/groups/g1");
+  const preview = page.locator(".wall-comments__list");
+  await expect(preview).toContainText("我也想去");
+  await preview.scrollIntoViewIfNeeded();
+  const box = await preview.boundingBox();
+  if (!box) throw new Error("看不到评论缩略");
+  // 手指点两下：每下都按到当时在那个位置上的元素（第二下时页面可能已经换成讨论页）
+  const tapAt = (x: number, y: number) =>
+    page.evaluate(
+      ([px, py]) => {
+        const target = document.elementFromPoint(px, py);
+        if (!target) return null;
+        const init = { bubbles: true, cancelable: true, composed: true, clientX: px, clientY: py, button: 0 };
+        const pointer = { ...init, pointerId: 7, pointerType: "touch", isPrimary: true };
+        target.dispatchEvent(new PointerEvent("pointerdown", pointer));
+        target.dispatchEvent(new PointerEvent("pointerup", pointer));
+        target.dispatchEvent(new MouseEvent("click", init));
+        return target.tagName;
+      },
+      [x, y] as const,
+    );
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await tapAt(x, y);
+  await page.waitForTimeout(150);
+  await tapAt(x, y);
+  await expect(page).toHaveURL(/\/groups\/g1\/photos\/p1$/);
+  await expect(page.getByText("我也想去")).toBeVisible();
+  // 讨论页里点“回复”会在输入条上方带“回复 某人”；第二下没有点中它，也没有发回应
+  await page.waitForTimeout(600);
+  await expect(page.locator(".composer__quote")).toHaveCount(0);
+  expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  // 只进了一次：返回一次就回到照片墙
+  await page.goBack();
+  await expect(page).toHaveURL(/\/groups\/g1$/);
+  // 过了那一小会儿，讨论页照常响应
+  await page.goForward();
+  await page.getByRole("button", { name: "回复" }).click();
+  await expect(page.locator(".composer__quote")).toContainText("回复 阿哲");
 });
 
 test("消息区关掉系统选字和长按菜单", async ({ page }) => {
