@@ -480,6 +480,63 @@ describe("D4 回应名单", () => {
     expect(screen.getByText("阿琪")).toBeTruthy();
   });
 
+  it("别人看不到“关闭回应”“移除某个表情”；作者本人在名单页顶部有这两个按钮，没人回应时也有", async () => {
+    fakeServer({
+      "GET /api/groups/g1/reactions/message/m1": [
+        { body: ROSTER },
+        { body: { ...ROSTER, canManage: true, groups: [] } },
+      ],
+      "GET /api/me": ME,
+    });
+    openAt("/groups/g1/reactions/message/m1");
+    await screen.findByText("🥢 算我一个 · 2");
+    expect(screen.queryByRole("button", { name: "关闭回应" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "移除某个表情" })).toBeNull();
+    cleanup();
+    openAt("/groups/g1/reactions/message/m1");
+    expect(await screen.findByText("没有回应")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "关闭回应" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "移除某个表情" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("作者关闭回应、重新打开、移除某个表情：提交后以服务器重读的名单为准，失败原位提示", async () => {
+    const mine = { ...ROSTER, canManage: true };
+    const server = fakeServer({
+      "GET /api/groups/g1/reactions/message/m1": [
+        { body: mine },
+        { body: { ...mine, closed: true, groups: [] } },
+        { body: mine },
+        { body: { ...mine, groups: mine.groups.slice(0, 1), removedEmojis: ["🔥"] } },
+      ],
+      "GET /api/me": ME,
+      "PUT /api/groups/g1/reactions/message/m1/closed": [
+        state("message", "m1", { closed: true, counts: [] }),
+        { status: 500, body: { error: "internal", message: "出错了" } },
+        state("message", "m1", summary(count("🥢", 2, true, CHOP_MEANING), count("🔥", 1))),
+      ],
+      "POST /api/groups/g1/reactions/message/m1/remove": state("message", "m1", summary(count("🥢", 2, true))),
+    });
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    openAt("/groups/g1/reactions/message/m1");
+    fireEvent.click(await screen.findByRole("button", { name: "关闭回应" }));
+    expect(await screen.findByText("回应已关闭")).toBeTruthy();
+    expect(server.calls.find((call) => call.key.endsWith("/closed"))?.body).toEqual({ closed: true });
+    fireEvent.click(screen.getByRole("button", { name: "打开回应" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("出错了");
+    expect(screen.getByText("回应已关闭")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "打开回应" }));
+    await screen.findByText("🥢 算我一个 · 2");
+    expect(server.calls.filter((call) => call.key.endsWith("/closed")).at(-1)?.body).toEqual({ closed: false });
+
+    fireEvent.click(screen.getByRole("button", { name: "移除某个表情" }));
+    const sheet = screen.getByRole("dialog", { name: "移除某个表情" });
+    fireEvent.click(within(sheet).getByRole("button", { name: /🔥/ }));
+    expect(confirm).toHaveBeenCalledWith("移除 🔥？");
+    await waitFor(() => expect(screen.queryByText("🔥 1")).toBeNull());
+    expect(server.calls.find((call) => call.key.endsWith("/remove"))?.body).toEqual({ emoji: "🔥" });
+  });
+
   it("没有回应、作者关了回应、地址不对或看不到时只写事实", async () => {
     fakeServer({
       "GET /api/groups/g1/reactions/message/m1": { body: { ...ROSTER, groups: [] } },

@@ -5,14 +5,23 @@ import {
   type CodewordMeaning,
   REACTION_TARGET_TYPES,
   type ReactionCount,
+  type ReactionRosterResponse,
   type ReactionSummary,
   type ReactionTarget,
   type ReactionTargetType,
 } from "@friends-eye/shared";
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
-import type { ApiFailure } from "../api/client.js";
-import { createCodeword, deleteCodeword, fetchCodewords, fetchRoster, updateCodeword } from "../api/reactions.js";
+import type { ApiFailure, ApiResult } from "../api/client.js";
+import {
+  createCodeword,
+  deleteCodeword,
+  fetchCodewords,
+  fetchRoster,
+  removeReaction,
+  setReactionsClosed,
+  updateCodeword,
+} from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
@@ -250,7 +259,10 @@ function isTargetType(value: string | undefined): value is ReactionTargetType {
   return REACTION_TARGET_TYPES.includes(value as ReactionTargetType);
 }
 
-/** D4 回应名单：按表情分组，可以只看某个表情；暗号写出当时的含义。别人那行 ⋯ 举报这个回应。以服务器为准，每次打开重新读。 */
+/**
+ * D4 回应名单：按表情分组，可以只看某个表情；暗号写出当时的含义。别人那行 ⋯ 举报这个回应。以服务器为准，每次打开重新读。
+ * 作者本人看自己内容的名单时，顶部有“关闭回应”“移除某个表情”（FEY-C-29 v1.2 第 2.3 节 C04b）。
+ */
 export function ReactionsPage() {
   const groupId = useParam("groupId") ?? "";
   const targetType = useParam("targetType");
@@ -262,18 +274,78 @@ export function ReactionsPage() {
   );
   const [me] = useLoad(fetchMe, "me");
   const [filter, setFilter] = useState<string | null>(null);
+  // 作者关闭回应、移除表情以后重读的名单；没有时用打开页面时读到的。
+  const [fresh, setFresh] = useState<ReactionRosterResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   if (!valid) return <MissingPage title="回应">没有这条内容</MissingPage>;
   if (roster.state === "error")
     return <UnavailablePage title="回应" failure={roster.failure} retry={reload} missing="没有这条内容" />;
   if (roster.state === "loading") return <Page title="回应">{null}</Page>;
 
-  const { groups, closed } = roster.data;
+  const target = { type: targetType, id: targetId };
+  const data = fresh ?? roster.data;
+  const { groups, closed, canManage } = data;
+
+  /** 作者的两项管理（v2 D6，入口按 FEY-C-29 v1.2 放在名单页顶部）：提交后以服务器重读的名单为准，失败在按钮下方原位提示。 */
+  const manage = async (action: () => Promise<ApiResult<unknown>>) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await action();
+    if (result.ok) {
+      const next = await fetchRoster(groupId, target);
+      if (next.ok) setFresh(next.data);
+      else reload();
+    } else {
+      setError(saveFailureText(result));
+    }
+    setBusy(false);
+  };
+  const remove = (emoji: string) => {
+    setPicking(false);
+    if (!window.confirm(`移除 ${emoji}？`)) return;
+    void manage(() => removeReaction(groupId, target, emoji));
+  };
   const meId = me.state === "ok" ? me.data.id : null;
   const people = new Set(groups.flatMap((group) => group.users.map((entry) => entry.user.id))).size;
   const visible = groups.filter((group) => filter === null || group.emoji === filter);
   return (
     <Page title="回应" subtitle={people ? `${people} 人` : undefined}>
+      {canManage ? (
+        <div className="section">
+          <div className="actions actions--row">
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void manage(() => setReactionsClosed(groupId, target, !closed))}
+            >
+              {closed ? "打开回应" : "关闭回应"}
+            </Button>
+            <Button variant="secondary" disabled={busy || groups.length === 0} onClick={() => setPicking(true)}>
+              移除某个表情
+            </Button>
+          </div>
+          {error ? <ErrorText>{error}</ErrorText> : null}
+        </div>
+      ) : null}
+      {picking ? (
+        <Sheet label="移除某个表情" onClose={() => setPicking(false)}>
+          <List>
+            {groups.map((group) => (
+              <Row
+                key={group.emoji}
+                leading={<span className="emoji">{group.emoji}</span>}
+                title={group.codeword ? group.codeword.meaning : group.emoji}
+                trailing={group.count}
+                onClick={() => remove(group.emoji)}
+              />
+            ))}
+          </List>
+        </Sheet>
+      ) : null}
       {groups.length === 0 ? (
         <Empty>{closed ? "回应已关闭" : "没有回应"}</Empty>
       ) : (

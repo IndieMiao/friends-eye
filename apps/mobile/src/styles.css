@@ -536,6 +536,16 @@ label.button {
   gap: var(--space-3);
 }
 
+/* 并排的两个按钮，各占一半 */
+.actions--row {
+  flex-direction: row;
+}
+
+.actions--row > * {
+  flex: 1;
+  min-width: 0;
+}
+
 .scope {
   margin: 0;
   font-size: var(--font-size-footnote);

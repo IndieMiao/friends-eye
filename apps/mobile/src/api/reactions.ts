@@ -25,6 +25,22 @@ export const withdrawReaction = (
 ): Promise<ApiResult<ReactionStateResponse>> =>
   api(REACTION_API_PATHS.withdraw(groupId, target.type, target.id), { body: { emoji } });
 
+/** 作者关闭或重新打开这条内容的回应。 */
+export const setReactionsClosed = (
+  groupId: string,
+  target: ReactionTarget,
+  closed: boolean,
+): Promise<ApiResult<ReactionStateResponse>> =>
+  api(REACTION_API_PATHS.closed(groupId, target.type, target.id), { method: "PUT", body: { closed } });
+
+/** 作者移除某个表情：所有人点的这个表情都去掉，之后也不能再点。 */
+export const removeReaction = (
+  groupId: string,
+  target: ReactionTarget,
+  emoji: string,
+): Promise<ApiResult<ReactionStateResponse>> =>
+  api(REACTION_API_PATHS.remove(groupId, target.type, target.id), { body: { emoji } });
+
 /** 回应名单：按表情分组。 */
 export const fetchRoster = (groupId: string, target: ReactionTarget): Promise<ApiResult<ReactionRosterResponse>> =>
   api(REACTION_API_PATHS.reactions(groupId, target.type, target.id));
