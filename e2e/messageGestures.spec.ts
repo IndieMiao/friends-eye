@@ -166,3 +166,33 @@ test("消息区关掉系统选字和长按菜单", async ({ page }) => {
   });
   expect(prevented).toBe(true);
 });
+
+test("真实触摸长按后松手：面板留着，松手补发的点按不关面板、不执行操作项", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "只有 Chromium 能用 CDP 派发真实触摸");
+  const { calls, bubble } = await openChat(page);
+  const cdp = await page.context().newCDPSession(page);
+  const hold = async (x: number, y: number) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+    await page.waitForTimeout(650);
+    await expect(page.getByRole("dialog", { name: "操作" })).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(600);
+  };
+  const box = await bubble.boundingBox();
+  if (!box) throw new Error("看不到要按的消息");
+  await hold(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByRole("dialog", { name: "操作" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // 照片卡的下半部：面板弹出后手指下面正好是操作项
+  const photo = page.locator(".card__link").first();
+  await photo.scrollIntoViewIfNeeded();
+  const card = await photo.boundingBox();
+  if (!card) throw new Error("看不到照片");
+  await hold(card.x + card.width / 2, Math.min(card.y + card.height - 20, 700));
+  await expect(page.getByRole("dialog", { name: "操作" })).toBeVisible();
+  await expect(page).toHaveURL(/\/groups\/g1$/);
+  await expect(page.getByText("已复制")).toHaveCount(0);
+  expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+});

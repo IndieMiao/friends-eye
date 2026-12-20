@@ -39,6 +39,8 @@
   --font-size-body: 15px;
   --font-size-title: 17px;
   --font-size-large: 22px;
+  /* 全部表情面板里的表情 */
+  --font-size-emoji: 28px;
   /* iOS 输入框字号小于 16px 时聚焦会放大页面 */
   --font-size-input: 16px;
   --line-height-tight: 1.25;

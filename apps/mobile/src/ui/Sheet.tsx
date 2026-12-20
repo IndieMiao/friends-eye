@@ -47,6 +47,8 @@ export function Sheet({
   close.current = onClose;
   const drag = useRef<{ id: number; y: number } | null>(null);
   const swipeFrom = useRef<number | null>(null);
+  /** 在遮罩上按下过：只有在遮罩上按下、又在遮罩上抬起才算点面板外面（长按松手补发的 click 不算）。 */
+  const scrimDown = useRef(false);
   useBackClose(onClose);
 
   useEffect(() => {
@@ -64,7 +66,11 @@ export function Sheet({
 
   const onHandleDown = (event: PointerEvent<HTMLSpanElement>) => {
     drag.current = { id: event.pointerId, y: event.clientY };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // 不是浏览器正在跟踪的指针时没法捕获，松手照样判定。
+    }
   };
   const onHandleUp = (event: PointerEvent<HTMLSpanElement>) => {
     const start = drag.current;
@@ -90,7 +96,19 @@ export function Sheet({
 
   return createPortal(
     <div className="sheet" data-ui={ui} data-scrim={scrim}>
-      <button type="button" className="sheet__scrim" aria-label="关闭" tabIndex={-1} onClick={onClose} />
+      <button
+        type="button"
+        className="sheet__scrim"
+        aria-label="关闭"
+        tabIndex={-1}
+        onPointerDown={() => {
+          scrimDown.current = true;
+        }}
+        onClick={() => {
+          if (scrimDown.current) close.current();
+          scrimDown.current = false;
+        }}
+      />
       <div
         className="sheet__panel"
         role="dialog"

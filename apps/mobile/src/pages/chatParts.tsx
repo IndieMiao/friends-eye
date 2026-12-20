@@ -67,7 +67,13 @@ export function PhotoPost({ photo, group, linked = true, mine = false, children,
           {body}
         </Link>
       ) : (
-        <div className="card__link" {...(gestures ? message.area : {})}>
+        <div
+          className="card__link"
+          // 讨论页的照片本身不是链接：能聚焦，键盘的菜单键、Shift+F10 打开操作面板。
+          tabIndex={gestures ? 0 : undefined}
+          aria-haspopup={gestures ? "dialog" : undefined}
+          {...(gestures ? message.area : {})}
+        >
           {body}
         </div>
       )}

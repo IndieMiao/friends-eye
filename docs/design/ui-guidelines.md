@@ -78,6 +78,7 @@
 | `--font-size-input`                           | 16px            | 输入框（小于 16px 时 iOS 聚焦会放大页面） |
 | `--font-size-title`                           | 17px            | 导航栏标题、引用块                        |
 | `--font-size-large`                           | 22px            | 主页名字、暗号表情                        |
+| `--font-size-emoji`                           | 28px            | 全部表情面板里的表情                      |
 | `--line-height-body` / `--line-height-tight`  | 1.5 / 1.25      | 正文 / 标题和单行文字                     |
 | `--font-weight-regular` / `-medium` / `-bold` | 400 / 500 / 600 | 正文 / 当前入口、小标题 / 标题、按钮      |
 

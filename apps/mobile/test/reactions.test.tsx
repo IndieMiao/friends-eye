@@ -368,6 +368,58 @@ describe("D1–D3 回应条", () => {
     fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "收起" }));
     expect(labels()).toHaveLength(8);
   });
+
+  it("展开以后表情种类变了：收起、重新折叠，“收起”不留着（V-43）", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      const parent = this.parentElement;
+      if (!parent?.classList.contains("reactions")) return 0;
+      const chips = [...parent.children].filter((child) => child.classList.contains("chip"));
+      return Math.floor(chips.indexOf(this) / 4) * 44;
+    });
+    const emojis = ["🎂", "🎉", "❤️", "🥳", "🍰", "👏", "🌹", "✨", "😭", "🫶", "🙏", "🎈"];
+    fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": timeline(
+        text("m1", XIAOLU, "今天谁生日", summary(...emojis.map((emoji) => count(emoji, 1)))),
+      ),
+      [`POST ${MSG}`]: state("message", "m1", summary(...emojis.map((emoji) => count(emoji, 1)), count("🍜", 1, true))),
+    });
+    openAt("/groups/g1");
+    await screen.findByText("今天谁生日");
+    const labels = () =>
+      within(bar("今天谁生日"))
+        .getAllByRole("button")
+        .map((button) => button.textContent);
+    await waitFor(() => expect(labels()).toContain("+6"));
+    fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "展开另外 6 个表情" }));
+    expect(labels().at(-1)).toBe("收起");
+    // 多了一种表情（从全部表情面板点 🍜）
+    fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "添加回应" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索表情" }), { target: { value: "吃面" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "🍜" }));
+    // 重新折叠：自己刚点的 🍜 前移到看得见的地方，其余收进“+N”，没有“收起”
+    await waitFor(() => expect(labels()).toContain("🍜 1"));
+    expect(labels().some((label) => /^\+\d+$/.test(label ?? ""))).toBe(true);
+    expect(labels()).not.toContain("收起");
+  });
+
+  it("服务器回来成功但结果没按点的意思变：以服务器为准，不再重发（V-43）", async () => {
+    const server = fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": timeline(text("m1", AQI, "我十点半才下班", summary(count("😂", 2)))),
+      // 比如作者刚关了又开回应：返回成功，但我的 😂 没点上
+      [`POST ${MSG}`]: state("message", "m1", summary(count("😂", 2))),
+    });
+    openAt("/groups/g1");
+    await screen.findByText("我十点半才下班");
+    fireEvent.click(chip(bar("我十点半才下班"), /😂/));
+    await waitFor(() => expect(chip(bar("我十点半才下班"), /😂/).getAttribute("aria-pressed")).toBe("false"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.calls.filter((call) => call.key === `POST ${MSG}`)).toHaveLength(1);
+    expect(within(bar("我十点半才下班")).queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("D1 表情面板（FEY-C-33 起是全部表情面板）", () => {
@@ -411,6 +463,7 @@ describe("D1 表情面板（FEY-C-33 起是全部表情面板）", () => {
     openAt("/groups/g1");
     await screen.findByText("今晚吃面");
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "关闭" }));
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));

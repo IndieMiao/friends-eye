@@ -19,7 +19,7 @@ export const QUICK_EMOJI_COUNT = 5;
 /** 快捷表情不够时用这些补（FEY-C-29 v1.2 第 2.2 节）。 */
 export const QUICK_EMOJI_DEFAULTS = ["👍", "❤️", "😂", "🔥", "😭"] as const;
 
-/** 被长按的那条推到面板上方时，底边离面板留多少；太高放不下时顶边离屏幕顶至少留多少（像素）。 */
+/** 被长按的那条推到面板上方时，底边离面板留多少；太高放不下时顶边离导航栏下沿至少留多少（像素）。 */
 const REVEAL_ABOVE_PANEL = 12;
 const REVEAL_TOP_MIN = 8;
 
@@ -117,9 +117,11 @@ export function ReactionSheet({ scope, start, actions = [], canReact = true, anc
     const frame = window.requestAnimationFrame(() => {
       const rect = element.getBoundingClientRect();
       const panelTop = window.innerHeight - panel.offsetHeight;
+      // 顶边最多推到导航栏下沿再留 8，不和调淡的标题叠在一起。
+      const top = (document.querySelector(".navbar")?.getBoundingClientRect().bottom ?? 0) + REVEAL_TOP_MIN;
       const below = rect.bottom + REVEAL_ABOVE_PANEL - panelTop;
-      if (below > 0) window.scrollBy(0, Math.min(below, rect.top - REVEAL_TOP_MIN));
-      else if (rect.top < REVEAL_TOP_MIN) window.scrollBy(0, rect.top - REVEAL_TOP_MIN);
+      if (below > 0) window.scrollBy(0, Math.min(below, rect.top - top));
+      else if (rect.top < top) window.scrollBy(0, rect.top - top);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [anchor, size]);

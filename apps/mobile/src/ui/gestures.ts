@@ -2,6 +2,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type TouchEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -30,7 +31,32 @@ export const GESTURE = {
   chipTapMaxMs: 220,
   /** 长按成立时轻震多久（支持的手机）。 */
   vibrateMs: 10,
+  /** 长按松手后多久内的那一次 click 吞掉：触屏松手时浏览器补发的 click 会落到刚弹出的面板上。 */
+  swallowClickMs: 400,
 } as const;
+
+/**
+ * 长按成立后松手，浏览器会在手指位置补发一次 mousedown/mouseup/click。面板是按着的时候弹出来的，
+ * 这次 click 会落在面板的遮罩或操作项上，把面板关掉或者执行操作项。松手后一小段时间里的第一次 click 在捕获阶段吞掉。
+ */
+function swallowNextClick(): void {
+  const until = performance.now() + GESTURE.swallowClickMs;
+  const stop = () => {
+    window.removeEventListener("click", onClick, true);
+    window.removeEventListener("pointerdown", stop, true);
+    window.clearTimeout(timer);
+  };
+  const onClick = (event: Event) => {
+    stop();
+    if (performance.now() > until) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", onClick, true);
+  // 补发的鼠标事件不带 pointerdown：又按下了就是用户新的一下，不再吞。
+  window.addEventListener("pointerdown", stop, true);
+  const timer = window.setTimeout(stop, GESTURE.swallowClickMs);
+}
 
 export interface PressHandlers {
   /** 长按成立；键盘上的菜单键、Shift+F10 和鼠标右键也走这里。 */
@@ -52,6 +78,8 @@ interface Press {
   cancelled: boolean;
   /** 长按已经触发。 */
   fired: boolean;
+  /** 手指（或笔）按的，松手后浏览器会补发鼠标事件和 click。 */
+  touch: boolean;
 }
 
 /**
@@ -67,6 +95,8 @@ export function usePressGestures(handlers: PressHandlers) {
   const timers = useRef<{ feedback?: number; long?: number; tap?: number }>({});
   /** 刚走完一次手指或鼠标操作：紧跟着的 click 不再当作激活。 */
   const pointerUntil = useRef(0);
+  /** 这一下手指长按已经出了面板：松手的 touchend 要拦下浏览器补发的鼠标事件和 click。 */
+  const firedTouch = useRef(false);
   const [pressing, setPressing] = useState(false);
 
   const clearPress = useCallback(() => {
@@ -110,8 +140,16 @@ export function usePressGestures(handlers: PressHandlers) {
           at: now,
           cancelled: false,
           fired: false,
+          touch: event.pointerType !== "mouse",
         };
         pointerUntil.current = Number.POSITIVE_INFINITY;
+        firedTouch.current = false;
+        // 手指或鼠标拖出这个元素也照样收到抬起和移动，长按状态不会悬着。
+        try {
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        } catch {
+          // 不是浏览器正在跟踪的指针（脚本派发的事件）时没法捕获，照常判定。
+        }
         clearPress();
         timers.current.feedback = window.setTimeout(() => setPressing(true), GESTURE.pressFeedbackMs);
         if (latest.current.onLongPress) {
@@ -119,6 +157,7 @@ export function usePressGestures(handlers: PressHandlers) {
             const current = press.current;
             if (!current || current.cancelled) return;
             current.fired = true;
+            firedTouch.current = current.touch;
             setPressing(false);
             lastTap.current = null;
             window.clearTimeout(timers.current.tap);
@@ -137,6 +176,7 @@ export function usePressGestures(handlers: PressHandlers) {
         press.current = null;
         clearPress();
         pointerUntil.current = performance.now() + GESTURE.doubleTapGapMs * 2;
+        if (current?.fired) swallowNextClick();
         if (!current || current.id !== event.pointerId || current.cancelled || current.fired) return;
         const now = performance.now();
         if (now - current.at > GESTURE.tapMaxMs) return;
@@ -164,6 +204,12 @@ export function usePressGestures(handlers: PressHandlers) {
           lastTap.current = null;
           latest.current.onTap?.();
         }, GESTURE.doubleTapGapMs);
+      },
+      onTouchEnd(event: TouchEvent<HTMLElement>) {
+        // 长按出了面板：不让浏览器在松手处补发鼠标事件和 click（click 另有 swallowNextClick 兜底）。
+        if (!firedTouch.current) return;
+        firedTouch.current = false;
+        if (event.cancelable) event.preventDefault();
       },
       onPointerCancel() {
         press.current = null;

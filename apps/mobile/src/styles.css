@@ -1128,6 +1128,7 @@ button.message__body {
 
 .emoji-grid[data-variant="dense"] .emoji-key {
   background: none;
+  font-size: var(--font-size-emoji);
 }
 
 .emoji-grid[data-variant="dense"] .emoji-key:active {

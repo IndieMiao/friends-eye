@@ -199,6 +199,11 @@ export function useReactionScope(groupId: string, target: ReactionTarget, summar
     return () => window.clearTimeout(timer);
   }, [caption]);
 
+  // 没点上时不留含义字幕，免得和“没点上”的提示说法相反。
+  useEffect(() => {
+    if (state.failure) setCaption(null);
+  }, [state.failure]);
+
   const current = (emoji: string) => state.reactions.counts.find((count) => count.emoji === emoji);
 
   /** 点一个表情：没点过就点上，点过就撤回。点上暗号时弹含义字幕，撤回时不弹。 */

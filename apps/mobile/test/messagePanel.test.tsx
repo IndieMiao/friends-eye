@@ -155,10 +155,17 @@ function release(element: HTMLElement, id: number, at = { x: 50, y: 50 }) {
   fireEvent.pointerUp(element, { pointerId: id, pointerType: "touch", clientX: at.x, clientY: at.y, button: 0 });
 }
 
-async function longPress(element: HTMLElement) {
+/** 手指按住到出面板再松开（松手时浏览器补发的 click 由面板吞掉）。 */
+async function holdAndRelease(element: HTMLElement) {
   const id = press(element);
   await wait(GESTURE.longPressMs + 30);
   release(element, id);
+}
+
+/** 长按出面板，之后的点按是用户新按下的一下（先有 pointerdown）。 */
+async function longPress(element: HTMLElement) {
+  await holdAndRelease(element);
+  fireEvent.pointerDown(document.body);
 }
 
 function tap(element: HTMLElement, at = { x: 50, y: 50 }) {
@@ -317,6 +324,7 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     expect(screen.queryByRole("dialog")).toBeNull();
 
     await longPress(bubble("我十点半才下班"));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "关闭" }));
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(row("我十点半才下班").hasAttribute("data-focused")).toBe(false);
@@ -330,6 +338,34 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(window.location.pathname).toBe("/groups/g1");
     expect(server.calls.some((call) => call.key.startsWith("POST"))).toBe(false);
+  });
+
+  it("长按松手时浏览器补发的 click 落在遮罩或操作项上，不关面板、不执行操作；之后正常点外面才关", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    serve([text("m1", AQI, "我十点半才下班")]);
+    openAt("/groups/g1");
+    await screen.findByText("我十点半才下班");
+    await holdAndRelease(bubble("我十点半才下班"));
+    // 手指松开处补发的 click：先落到遮罩上，再落到操作项上
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.getByRole("dialog", { name: "操作" })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await holdAndRelease(bubble("我十点半才下班"));
+    fireEvent.click(within(panel()).getByRole("button", { name: "复制文字" }));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "操作" })).toBeTruthy();
+    // 之后用户自己点：按下再抬起
+    fireEvent.pointerDown(within(panel()).getByRole("button", { name: "复制文字" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "复制文字" }));
+    expect(writeText).toHaveBeenCalledWith("我十点半才下班");
+    await holdAndRelease(bubble("我十点半才下班"));
+    await wait(GESTURE.swallowClickMs + 20);
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("按住时移动超过 10 像素就取消，不出面板", async () => {
@@ -378,6 +414,17 @@ describe("双击消息：快速回应（第 4 节）", () => {
     doubleTap(bubble("我十点半才下班"));
     await wait(50);
     expect(server.calls.filter((call) => call.key.startsWith("POST"))).toHaveLength(1);
+  });
+
+  it("双击回应没点上：原位“没点上 重试”，不弹暗号含义字幕", async () => {
+    serve([text("m1", AQI, "我十点半才下班")], { [`POST ${MSG}`]: "network" });
+    openAt("/groups/g1");
+    await screen.findByText("我十点半才下班");
+    await waitFor(() => expect(screen.queryByText("我十点半才下班")).toBeTruthy());
+    await wait(20);
+    doubleTap(bubble("我十点半才下班"));
+    expect((await within(row("我十点半才下班")).findByRole("alert")).textContent).toBe("⚠ 没点上");
+    expect(screen.queryByText(/约饭时点它报名/)).toBeNull();
   });
 
   it("本群没有暗号时双击用 ❤️；我选过的双击表情优先；两下隔太久不算双击", async () => {
