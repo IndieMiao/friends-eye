@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiFailure, ApiResult } from "./client.js";
 
 export type Loaded<T> = { state: "loading" } | { state: "ok"; data: T } | { state: "error"; failure: ApiFailure };
@@ -26,4 +26,22 @@ export function useLoad<T>(load: () => Promise<ApiResult<T>>, key: string): [Loa
 
   const reload = useCallback(() => setRound((value) => value + 1), []);
   return [result, reload];
+}
+
+/** 回到前台时重读一次（好友列表、别人拉我进群的卡片：以服务器为准）。 */
+export function useReloadOnVisible(reload: () => void): void {
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reload();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [reload]);
+}
+
+/** 重读期间先显示上一次读到的内容，不闪成空白；没读到过时同 useLoad。 */
+export function useLatest<T>(loaded: Loaded<T>): Loaded<T> {
+  const last = useRef<Loaded<T>>(loaded);
+  if (loaded.state !== "loading") last.current = loaded;
+  return loaded.state === "loading" ? last.current : loaded;
 }

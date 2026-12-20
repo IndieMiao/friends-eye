@@ -274,6 +274,10 @@ a.row:active {
   color: var(--color-danger);
 }
 
+.row[data-tone="accent"] .row__title {
+  color: var(--color-accent);
+}
+
 .row[data-selected="true"] .row__title {
   color: var(--color-accent);
 }
@@ -325,6 +329,17 @@ a.row:active {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-medium);
   cursor: pointer;
+}
+
+a.row__action {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+/* 并排的几个行尾按钮：只有最后一个往外伸，点按区不重叠 */
+.row__action:not(:last-child) {
+  margin-right: 0;
 }
 
 .row__action[data-tone="danger"] {
@@ -601,6 +616,17 @@ label.button {
   color: var(--color-text-tertiary);
 }
 
+/* 输入框和右侧按钮（添加）一行 */
+.field__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.field__bar > .button {
+  flex: none;
+}
+
 textarea.field__input {
   padding: var(--space-2) var(--space-3);
   line-height: var(--line-height-body);
@@ -654,6 +680,30 @@ textarea.field__input {
   padding: var(--space-3);
   border-radius: var(--radius-l);
   background: var(--color-surface);
+}
+
+.card__title {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.card__detail {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.card[data-muted] .card__title {
+  color: var(--color-text-secondary);
+}
+
+/* 时间线开头居中的一行事实 */
+.note {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+  text-align: center;
 }
 
 .card__link {
