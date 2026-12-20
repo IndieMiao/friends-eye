@@ -1,4 +1,4 @@
-import type { AuthorRef, PhotoInfo, ReactionSummary, ReactionTarget } from "@friends-eye/shared";
+import type { AuthorRef, PhotoInfo, ReactionSummary, ReactionTarget, TimelineItem } from "@friends-eye/shared";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { photoSrc } from "../api/chat.js";
 import { pathTo } from "../app/routes.js";
@@ -11,6 +11,8 @@ import { usePressGestures } from "../ui/gestures.js";
 import { contributeSearch } from "./contributeSource.js";
 import { type MessageAction, ReactionSheet } from "./reactionSheet.js";
 import { ReactionCaption, ReactionStrip } from "./reactions.js";
+import { reportPath } from "./reportTarget.js";
+import { WithdrawSheet } from "./withdraw.js";
 
 /** 复制、保存图片后的轻提示停留多久（毫秒）。 */
 export const TOAST_MS = 2000;
@@ -23,13 +25,19 @@ export type ReplyRequest =
 interface MessageActions {
   /** 页面接管“回复”：群聊页带到底部输入条，讨论页聚焦评论框。不接管时照片进讨论页。 */
   reply?: ((request: ReplyRequest) => void) | undefined;
+  /**
+   * 撤回成功以后页面怎么显示：群聊时间线换成服务器给的占位，照片流、我发过的去掉这张，讨论页回到群聊。
+   * id 是消息编号或照片编号。
+   */
+  withdrawn?: ((target: { kind: "text" | "photo"; id: string }, item: TimelineItem) => void) | undefined;
 }
 
 const MessageActionsContext = createContext<MessageActions>({});
 
-/** 页面告诉里面的消息和照片“回复”怎么做。 */
+/** 页面告诉里面的消息和照片“回复”“撤回”后怎么做；没传的沿用外层页面给的。 */
 export function MessageActionsProvider({ value, children }: { value: MessageActions; children: ReactNode }) {
-  return <MessageActionsContext value={value}>{children}</MessageActionsContext>;
+  const outer = useContext(MessageActionsContext);
+  return <MessageActionsContext value={{ ...outer, ...value }}>{children}</MessageActionsContext>;
 }
 
 const EMPTY_SUMMARY: ReactionSummary = { closed: false, counts: [] };
@@ -98,8 +106,8 @@ export function useMessageRow(options: MessageOptions) {
   const scope = useReactionScope(groupId, target, summary ?? EMPTY_SUMMARY);
   const group = useGroupReactions(sent ? groupId : "");
   const { navigate } = useRouter();
-  const { reply } = useContext(MessageActionsContext);
-  const [sheet, setSheet] = useState<"actions" | "emoji" | null>(null);
+  const { reply, withdrawn } = useContext(MessageActionsContext);
+  const [sheet, setSheet] = useState<"actions" | "emoji" | "withdraw" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const row = useRef<HTMLDivElement>(null);
 
@@ -194,20 +202,16 @@ export function useMessageRow(options: MessageOptions) {
       icon: "withdraw",
       label: "撤回",
       tone: "danger",
-      run: run(() =>
-        navigate(
-          kind === "photo"
-            ? pathTo("photoWithdraw", { groupId, photoId: target.id })
-            : pathTo("messageWithdraw", { groupId, messageId: target.id }),
-        ),
-      ),
+      // 操作面板直接换成撤回确认（交互稿 v2 I3），这一条保持高亮。
+      run: () => setSheet("withdraw"),
     };
     const report: MessageAction = {
       key: "report",
       icon: "flag",
       label: "举报",
       tone: "danger",
-      run: run(() => navigate(pathTo("report", { kind: kind === "photo" ? "photo" : "text", targetId: target.id }))),
+      // 举报对象预选为这条（FEY-C-29 v1.2 第 2.3 节）。
+      run: run(() => navigate(reportPath(groupId, { kind: kind === "photo" ? "photo" : "message", id: target.id }))),
     };
     const first = [replyAction, ...(mine ? [contribute] : []), ...(copy ? [copy] : [])];
     if (mine) return [first, [...(save ? [save] : []), manage], [withdraw]];
@@ -227,7 +231,18 @@ export function useMessageRow(options: MessageOptions) {
       <>
         <ReactionCaption scope={scope} />
         {toast ? <Toast>{toast}</Toast> : null}
-        {sheet ? (
+        {sheet === "withdraw" ? (
+          <WithdrawSheet
+            target={
+              kind === "photo" ? { kind: "photo", groupId, id: target.id } : { kind: "message", groupId, id: target.id }
+            }
+            onClose={() => setSheet(null)}
+            onDone={(result) => {
+              setSheet(null);
+              if (result.kind === "timeline") withdrawn?.({ kind, id: target.id }, result.item);
+            }}
+          />
+        ) : sheet ? (
           <ReactionSheet
             scope={scope}
             start={sheet}

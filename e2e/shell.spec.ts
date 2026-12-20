@@ -17,8 +17,8 @@ const PAGES = [
   "/groups/g1/codes/c1",
   "/groups/g1/members/m2",
   "/groups/g1/photos/p1",
-  "/groups/g1/photos/p1/withdraw",
   "/groups/g1/reactions/photo/p1",
+  "/groups/g1/report?kind=photo&id=p1",
   "/groups/g1/contribute",
   "/groups/g1/contribute/m2",
   "/i/t1",
@@ -31,7 +31,7 @@ const PAGES = [
   "/me/settings",
   "/me/settings/refused",
   "/me/settings/blocked",
-  "/report/photo/p1",
+  "/me/settings/reports",
 ];
 
 function tabBar(page: Page) {

@@ -18,6 +18,7 @@ import { NavAction } from "../ui/NavBar.js";
 import { InviteHead } from "./parts.js";
 import { ScopeLine } from "./profileParts.js";
 import { RecoveryCodeStep } from "./recovery.js";
+import { reportPath } from "./reportTarget.js";
 
 /** 内测码里允许的分隔符（空格、连字符）不算长度。 */
 const codeLength = (code: string) => code.replace(/[\s-]/g, "").length;
@@ -172,7 +173,8 @@ function ImpressionStep({ joined, onDecide }: { joined: InviteAcceptResponse; on
   return (
     <Page
       title={`${inviterNickname}写给你`}
-      actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "impression", targetId: group.id })} />}
+      // 举报的是这张邀请上的首条印象：后端按我自己的成员关系找到那张邀请，不传群编号当对象（FEY-C-24#2）。
+      actions={<NavAction icon="more" label="举报" to={reportPath(group.id, { kind: "impression" })} />}
     >
       <Quote by={`${inviterNickname} · ${group.name}`}>“{joined.impression}”</Quote>
       {impressionEntryId ? <ScopeLine groupId={group.id} prefix="收下后 " others={false} /> : null}

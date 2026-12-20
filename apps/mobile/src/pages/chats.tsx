@@ -10,19 +10,26 @@ import { useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
 import { fetchDiscussion, fetchTimeline, newClientId } from "../api/chat.js";
 import type { ApiResult } from "../api/client.js";
-import { entryFailureText, fetchEntryRecipients, fetchMemberProfile, sendEntry } from "../api/profile.js";
+import { fetchPrivacy, leaveGroup, privacyFailureText, setBlocked } from "../api/privacy.js";
+import {
+  entryFailureText,
+  fetchEntryRecipients,
+  fetchMemberProfile,
+  fetchMyProfile,
+  sendEntry,
+} from "../api/profile.js";
 import { fetchCodewords } from "../api/reactions.js";
 import { useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
-import { findGroup, type Group, photoById } from "../placeholder/data.js";
 import { useRouter } from "../router/Router.js";
 import { draftKeys, useDraft, writeDraft } from "../state/drafts.js";
 import { Avatar, Button, ButtonLink, Chip, Empty, FailableAction, Field, Quote } from "../ui/atoms.js";
 import { List, RadioRow, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
+import { ConfirmSheet, MenuSheet } from "../ui/Sheet.js";
 import { PhotoPost } from "./chatParts.js";
 import {
   type ContributeSource,
@@ -31,47 +38,88 @@ import {
   parseContributeSource,
 } from "./contributeSource.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
+import { EntriesSwitchRow } from "./privacyParts.js";
 import { ProfileHead, VisitorView } from "./profileParts.js";
+import { reportPath } from "./reportTarget.js";
 
 const NO_GROUP = "没有这个群";
 const NO_MEMBER = "没有这个成员";
 
-/** 地址里的群；不存在时为 undefined，页面显示 NO_GROUP 空状态。 */
-function useGroupParam(): Group | undefined {
-  return findGroup(useParam("groupId"));
-}
-
 /**
- * I4 群设置：暗号、成员、拉好友进群、邀请朋友、投稿开关、举报、退群。群名、人数和暗号数读后端，其余各项由对应功能卡接上。
+ * I4 群设置：暗号、成员、拉好友进群、邀请朋友、本群投稿开关（点了就保存）、举报这个群、退群（确认后提交）。
  * “拉好友进群”给已注册的人，“邀请朋友”给没注册的人，两行挨着放（FEY-C-30 L1）。
  */
 export function GroupSettingsPage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
   const [codewords] = useLoad(() => fetchCodewords(groupId), `codewords:${groupId}`);
+  const [privacy] = useLoad(fetchPrivacy, `privacy/${groupId}`);
+  const [leaving, setLeaving] = useState(false);
   if (group.state === "error")
     return <UnavailablePage title="群设置" failure={group.failure} retry={reload} missing={NO_GROUP} />;
   if (group.state === "loading") return <Page title="群设置">{null}</Page>;
+  const setting = privacy.state === "ok" ? privacy.data.groups.find((item) => item.group.id === groupId) : undefined;
   return (
     <Page title={group.data.name} subtitle="群设置">
       <List>
         <Row
           title="本群暗号"
-          trailing={codewords.state === "ok" ? codewords.data.codewords.length : undefined}
+          trailing={codewords.state === "ok" ? String(codewords.data.codewords.length) : undefined}
           to={pathTo("groupCodes", { groupId })}
         />
         <Row title="成员" trailing={group.data.members.length} to={pathTo("groupMembers", { groupId })} />
         <Row title="拉好友进群" to={pathTo("groupPull", { groupId })} />
         <Row title="邀请朋友" to={pathTo("groupInvite", { groupId })} />
       </List>
+      {setting ? (
+        <List>
+          <EntriesSwitchRow
+            key={`${groupId}:${setting.entriesOpen}`}
+            groupId={groupId}
+            title="允许本群朋友给我投稿"
+            open={setting.entriesOpen}
+          />
+        </List>
+      ) : null}
       <List>
-        <Row title="允许本群朋友给我投稿" trailing="开" />
+        <Row title="举报" tone="danger" to={reportPath(groupId, { kind: "group" })} />
+        <Row title="退出群" tone="danger" onClick={() => setLeaving(true)} />
       </List>
-      <List>
-        <Row title="举报" to={pathTo("report", { kind: "group", targetId: groupId })} />
-        <Row title="退出群" tone="danger" />
-      </List>
+      {leaving ? <LeaveSheet groupId={groupId} name={group.data.name} onClose={() => setLeaving(false)} /> : null}
     </Page>
+  );
+}
+
+/**
+ * 退群确认（交互稿 v2 I4）：确认后提交，成功回到群聊列表；失败在“退出”上方原位提示。
+ * 自己主页上来自这个群的条目会一起下架（重新入群也不恢复），有的话写明几条。
+ */
+function LeaveSheet({ groupId, name, onClose }: { groupId: string; name: string; onClose: () => void }) {
+  const { navigate } = useRouter();
+  const [profile] = useLoad(fetchMyProfile, `leave/${groupId}`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const count = profile.state === "ok" ? profile.data.entries.filter((entry) => entry.group.id === groupId).length : 0;
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await leaveGroup(groupId);
+    setBusy(false);
+    if (result.ok) navigate(pathTo("chats"), { replace: true });
+    else setError(privacyFailureText(result, "退出"));
+  };
+  return (
+    <ConfirmSheet
+      title={`退出 ${name}？`}
+      detail={count ? `你主页上来自 ${name} 的 ${count} 条会一起下架。` : null}
+      confirm="退出"
+      busyText="正在退出"
+      busy={busy}
+      error={error}
+      onConfirm={() => void confirm()}
+      onClose={onClose}
+    />
   );
 }
 
@@ -101,14 +149,19 @@ export function GroupMembersPage() {
 }
 
 /**
- * H3 同群访客视图：标题注明是哪个群的视角；只有这个群里、本人已收下没隐藏的条目；
- * 可以写一句给 TA；没有待收、已隐藏、“全部”、设置这些本人才有的入口。
+ * H3 同群访客视图：标题注明是哪个群的视角；只有这个群里、本人已收下没隐藏的条目，每条 ⋯ 可以举报；
+ * 可以写一句给 TA；右上 ⋯ 屏蔽（确认后提交）或举报这个人。屏蔽以后互相看不到主页，取消屏蔽恢复。
+ * 没有待收、已隐藏、“全部”、设置这些本人才有的入口。
  */
 export function MemberProfilePage() {
   const groupId = useParam("groupId") ?? "";
   const memberId = useParam("memberId") ?? "";
   const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
   const [me] = useLoad(fetchMe, "me");
+  const [privacy] = useLoad(fetchPrivacy, `privacy/member/${memberId}`);
+  // 本页刚屏蔽、刚取消屏蔽的，先按办成的样子显示；以服务器为准，下次进来重读。
+  const [blockedNow, setBlockedNow] = useState<boolean | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "block" | null>(null);
   if (group.state === "error")
     return <UnavailablePage title="成员" failure={group.failure} retry={reload} missing={NO_GROUP} />;
   if (group.state === "loading") return <Page title="成员">{null}</Page>;
@@ -120,63 +173,130 @@ export function MemberProfilePage() {
       </MissingPage>
     );
   const self = me.state === "ok" && me.data.id === member.id;
+  const blocked =
+    blockedNow ?? (privacy.state === "ok" && privacy.data.blocked.some((person) => person.id === member.id));
   return (
     <Page
       title={member.nickname}
       subtitle={group.data.name}
       actions={
-        self ? undefined : (
-          <NavAction icon="more" label="屏蔽或举报" to={pathTo("report", { kind: "member", targetId: member.id })} />
+        self || me.state !== "ok" ? undefined : (
+          <NavAction icon="more" label="屏蔽或举报" onClick={() => setSheet("menu")} />
         )
       }
     >
       <ProfileHead name={member.nickname} />
-      {self || me.state !== "ok" ? null : (
-        <ButtonLink to={pathTo("contributeTo", { groupId, memberId: member.id })} variant="secondary">
-          写一句给 {member.nickname}
-        </ButtonLink>
+      {blocked ? (
+        <Empty>已屏蔽</Empty>
+      ) : (
+        <>
+          {self || me.state !== "ok" ? null : (
+            <ButtonLink to={pathTo("contributeTo", { groupId, memberId: member.id })} variant="secondary">
+              写一句给 {member.nickname}
+            </ButtonLink>
+          )}
+          <VisitorView groupId={groupId} userId={member.id} reportable={!self} />
+        </>
       )}
-      <VisitorView groupId={groupId} userId={member.id} />
+      {sheet === "menu" ? (
+        <MemberMenuSheet
+          member={member}
+          groupId={groupId}
+          blocked={blocked}
+          onBlock={() => setSheet("block")}
+          onUnblocked={() => {
+            setBlockedNow(false);
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+      {sheet === "block" ? (
+        <BlockSheet
+          member={member}
+          onBlocked={() => {
+            setBlockedNow(true);
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
     </Page>
   );
 }
 
-/** I3 撤回自己的内容，连带主页条目一起下架。 */
-export function PhotoWithdrawPage() {
-  const group = useGroupParam();
-  const photo = photoById(useParam("photoId"));
-  if (!group) return <MissingPage title="撤回照片">{NO_GROUP}</MissingPage>;
-  if (!photo) {
-    return (
-      <MissingPage title="撤回照片" subtitle={group.name}>
-        没有这张照片
-      </MissingPage>
-    );
-  }
+/** 成员主页右上 ⋯：屏蔽（下一步确认）或取消屏蔽（点了就生效）、举报这个人。 */
+function MemberMenuSheet({
+  member,
+  groupId,
+  blocked,
+  onBlock,
+  onUnblocked,
+  onClose,
+}: {
+  member: AuthorRef;
+  groupId: string;
+  blocked: boolean;
+  onBlock: () => void;
+  onUnblocked: () => void;
+  onClose: () => void;
+}) {
+  const { navigate } = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const unblock = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await setBlocked(member.id, false);
+    setBusy(false);
+    if (result.ok) onUnblocked();
+    else setError(privacyFailureText(result, "取消屏蔽"));
+  };
   return (
-    <Page title="撤回照片" subtitle={group.name}>
-      <p className="lead">撤回后，这张照片和由它送到主页的条目一起下架。</p>
-      <div className="actions">
-        <Button disabled>撤回</Button>
-      </div>
-    </Page>
+    <MenuSheet
+      label="屏蔽或举报"
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      items={[
+        blocked
+          ? { key: "unblock", label: `取消屏蔽 ${member.nickname}`, onClick: () => void unblock() }
+          : { key: "block", label: `屏蔽 ${member.nickname}`, onClick: onBlock },
+        {
+          key: "report",
+          label: `举报 ${member.nickname}`,
+          tone: "danger",
+          onClick: () => navigate(reportPath(groupId, { kind: "member", id: member.id })),
+        },
+      ]}
+    />
   );
 }
 
-/** I3 撤回自己的文字消息（长按面板“撤回”进来；撤回本身由 FEY-C-24 接上）。 */
-export function MessageWithdrawPage() {
-  const groupId = useParam("groupId") ?? "";
-  const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
-  if (group.state === "error")
-    return <UnavailablePage title="撤回消息" failure={group.failure} retry={reload} missing={NO_GROUP} />;
-  if (group.state === "loading") return <Page title="撤回消息">{null}</Page>;
+/** 屏蔽确认：确认后提交；失败在“屏蔽”上方原位提示。 */
+function BlockSheet({ member, onBlocked, onClose }: { member: AuthorRef; onBlocked: () => void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await setBlocked(member.id, true);
+    setBusy(false);
+    if (result.ok) onBlocked();
+    else setError(privacyFailureText(result, "屏蔽"));
+  };
   return (
-    <Page title="撤回消息" subtitle={group.data.name}>
-      <p className="lead">撤回后，这条消息和由它送到主页的条目一起下架。</p>
-      <div className="actions">
-        <Button disabled>撤回</Button>
-      </div>
-    </Page>
+    <ConfirmSheet
+      title={`屏蔽 ${member.nickname}？`}
+      confirm="屏蔽"
+      busyText="正在屏蔽"
+      busy={busy}
+      error={error}
+      onConfirm={() => void confirm()}
+      onClose={onClose}
+    />
   );
 }
 

@@ -473,6 +473,38 @@ label.row[data-disabled] {
   opacity: var(--opacity-disabled);
 }
 
+/* 开关行：点了就保存；开关本身只是状态的样子，整行是按钮 */
+.switch {
+  position: relative;
+  flex: none;
+  width: calc(var(--space-8) + var(--space-3));
+  height: calc(var(--space-6) + var(--space-1));
+  border-radius: var(--radius-full);
+  background: var(--color-border);
+  transition: background var(--duration-fade) ease-out;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: var(--space-5);
+  height: var(--space-5);
+  border-radius: var(--radius-full);
+  background: var(--color-text-secondary);
+  transition: transform var(--duration-fade) ease-out;
+}
+
+.switch[data-on] {
+  background: var(--color-accent);
+}
+
+.switch[data-on]::after {
+  background: var(--color-on-accent);
+  transform: translateX(var(--space-4));
+}
+
 .row__check {
   flex: none;
   width: var(--icon-size);
@@ -650,6 +682,11 @@ button.chip {
   color: var(--color-text);
 }
 
+.button[data-variant="danger"] {
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+}
+
 label.button {
   cursor: pointer;
 }
@@ -672,9 +709,10 @@ label.button {
   gap: var(--space-1);
 }
 
-/* 并排的两个按钮，各占一半 */
+/* 并排的两个按钮，各占一半；其中一个上方有失败原因时按钮仍对齐在同一行 */
 .actions--row {
   flex-direction: row;
+  align-items: flex-end;
 }
 
 .actions--row > * {
@@ -869,6 +907,13 @@ button.message__body {
   gap: var(--space-2);
   min-width: 0;
   font-size: var(--font-size-footnote);
+}
+
+/* 署名行末尾的 ⋯（访客视图里举报这条）：点按区 44×44，上下伸进卡片内边距，不把署名行撑高 */
+.card__meta > .icon-button {
+  flex: none;
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) auto;
+  color: var(--color-text-secondary);
 }
 
 .card__group {

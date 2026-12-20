@@ -114,29 +114,17 @@ describe("子页返回", () => {
 });
 
 describe("设置里的两份名单", () => {
+  // 名单读后端，列表内容、恢复和取消屏蔽见 privacy.test.tsx。
   it("不收投稿的人和已屏蔽的人各进各的页面", () => {
     openAt("/me/settings");
     fireEvent.click(screen.getByRole("link", { name: /不收投稿的人/ }));
     expect(window.location.pathname).toBe("/me/settings/refused");
     expect(heading().textContent).toBe("不收投稿的人");
-    expect(screen.getByText("没有不收投稿的人")).toBeTruthy();
     cleanup();
     openAt("/me/settings");
     fireEvent.click(screen.getByRole("link", { name: /已屏蔽的人/ }));
     expect(window.location.pathname).toBe("/me/settings/blocked");
     expect(heading().textContent).toBe("已屏蔽的人");
-    expect(screen.getByText("没有屏蔽的人")).toBeTruthy();
-  });
-});
-
-describe("地址里的内容不存在", () => {
-  // 群聊、群设置、照片讨论、邀请、成员、主页、投稿、暗号和回应名单读的是后端，不存在时的空状态在 chat.test.tsx、invite.test.tsx、profile.test.tsx、reactions.test.tsx。
-  it.each([["/groups/g1/photos/zzz/withdraw", "撤回照片", "没有这张照片"]])("%s 只显示空状态", (path, title, empty) => {
-    const { container } = openAt(path);
-    expect(heading().textContent).toBe(title);
-    expect(container.querySelector(".page")?.textContent).toBe(empty);
-    expect(screen.queryByText("0 人")).toBeNull();
-    expect(screen.queryByRole("button", { name: "返回" })).toBeTruthy();
   });
 });
 

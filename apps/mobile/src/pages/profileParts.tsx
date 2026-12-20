@@ -7,8 +7,10 @@ import { fetchMemberProfile } from "../api/profile.js";
 import { useLoad } from "../api/useLoad.js";
 import { Link } from "../router/Router.js";
 import { Avatar, Button, Chip, Empty, PhotoImage } from "../ui/atoms.js";
+import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { postTime, shortDate } from "./chatText.js";
+import { reportPath } from "./reportTarget.js";
 
 /*
  * “关于我”和朋友投稿的共用部件（交互稿 v2 F、G、H 组）。
@@ -64,10 +66,12 @@ interface EntryCardProps {
   withTime?: boolean;
   /** 卡片底部的附加内容（作者看到的投稿状态等）。 */
   foot?: ReactNode;
+  /** 署名行末尾的 ⋯（访客视图里举报这条，交互稿 v2 H3）；卡片整张可点时不能再放。 */
+  more?: { label: string; to: string } | undefined;
 }
 
 /** 一条主页条目：标签、原话或照片、署名。待收、预览、私人视图、访客视图都用它。 */
-export function EntryCard({ entry, to, withSource = false, withTime = false, foot }: EntryCardProps) {
+export function EntryCard({ entry, to, withSource = false, withTime = false, foot, more }: EntryCardProps) {
   const body = (
     <>
       {entry.tag ? (
@@ -80,6 +84,7 @@ export function EntryCard({ entry, to, withSource = false, withTime = false, foo
         <Avatar name={entry.author.nickname} size="s" />
         <span className="card__author">{entryByline(entry, withSource)}</span>
         {withTime ? <span className="card__time">{postTime(entry.createdAt)}</span> : null}
+        {more && !to ? <NavAction icon="more" label={more.label} to={more.to} /> : null}
       </div>
     </>
   );
@@ -103,13 +108,15 @@ interface ProfileSectionsProps {
   pronoun: "我" | "TA";
   /** 本人视图里条目可点进 G4 管理。 */
   linkTo?: ((entry: ProfileEntry) => string) | undefined;
+  /** 访客视图里每条署名行末尾的 ⋯：举报这条。 */
+  moreFor?: ((entry: ProfileEntry) => { label: string; to: string }) | undefined;
 }
 
 /**
  * 主页四个区（交互稿 v2 H1、H3）：朋友给的标签、朋友镜头里的照片、他们怎么说（送来的原话）、一起经历的事（直接写的）。
  * 一条带标签的原话同时出现在标签区和它自己的区里。没有内容的区不显示。
  */
-export function ProfileSections({ entries, pronoun, linkTo }: ProfileSectionsProps) {
+export function ProfileSections({ entries, pronoun, linkTo, moreFor }: ProfileSectionsProps) {
   const tagged = entries.filter((entry) => entry.tag);
   const photos = entries.filter((entry) => entry.kind === "photo");
   const quotes = entries.filter((entry) => entry.kind === "quote");
@@ -147,7 +154,7 @@ export function ProfileSections({ entries, pronoun, linkTo }: ProfileSectionsPro
         block.items.length ? (
           <Section key={block.title} title={block.title}>
             {block.items.map((entry) => (
-              <EntryCard key={entry.id} entry={entry} to={linkTo?.(entry)} />
+              <EntryCard key={entry.id} entry={entry} to={linkTo?.(entry)} more={moreFor?.(entry)} />
             ))}
           </Section>
         ) : null,
@@ -193,21 +200,36 @@ export function sentStatusText(recipient: string, status: SentEntryStatus): stri
   }
 }
 
-/** 某个群的访客视图（H2 预览、H3 同群访客）：只有这个群里、本人已收下没隐藏的条目。本人预览时小标题写“我”。 */
+/**
+ * 某个群的访客视图（H2 预览、H3 同群访客）：只有这个群里、本人已收下没隐藏的条目。本人预览时小标题写“我”。
+ * reportable：别人的主页上每条可以举报（署名行末尾 ⋯）。
+ */
 export function VisitorView({
   groupId,
   userId,
   pronoun = "TA",
+  reportable = false,
 }: {
   groupId: string;
   userId: string;
   pronoun?: "我" | "TA";
+  reportable?: boolean;
 }) {
   const [view, reload] = useLoad(() => fetchMemberProfile(groupId, userId), `visitor/${groupId}/${userId}`);
   if (view.state === "loading") return null;
   if (view.state === "error") return <UnavailableBody failure={view.failure} retry={reload} />;
   const { entries } = view.data;
-  return entries.length ? <ProfileSections entries={entries} pronoun={pronoun} /> : <Empty>主页上没有内容</Empty>;
+  const moreFor = reportable
+    ? (entry: ProfileEntry) => ({
+        label: "举报这条",
+        to: reportPath(groupId, { kind: "entry", id: entry.id, tag: entry.tag }),
+      })
+    : undefined;
+  return entries.length ? (
+    <ProfileSections entries={entries} pronoun={pronoun} moreFor={moreFor} />
+  ) : (
+    <Empty>主页上没有内容</Empty>
+  );
 }
 
 export function UnavailableBody({ failure, retry }: { failure: ApiFailure; retry: () => void }) {

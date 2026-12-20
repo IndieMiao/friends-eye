@@ -56,6 +56,8 @@ import { MessageActionsProvider, type ReplyRequest } from "./messageRow.js";
 import { UnavailablePage } from "./parts.js";
 import { sentStatusText } from "./profileParts.js";
 import { ReactionBar } from "./reactions.js";
+import { reportPath } from "./reportTarget.js";
+import { WithdrawSheet } from "./withdraw.js";
 
 /** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
 export const CHAT_POLL_MS = 15_000;
@@ -301,6 +303,14 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
   const { timeline, loadOlder, reload } = useTimeline(groupId);
   const outbox = useOutbox();
   const photoReplies = useContext(PhotoRepliesContext);
+  // 刚撤回的：换成服务器给的占位，压在本机刚发出的那份上面（I3）。
+  const [withdrawnItems, setWithdrawnItems] = useState<readonly TimelineItem[]>([]);
+  const actions = useMemo(
+    () => ({
+      withdrawn: (_target: unknown, item: TimelineItem) => setWithdrawnItems((list) => [...list, item]),
+    }),
+    [],
+  );
 
   const mine = useMemo(
     () => outbox.filter((entry) => entry.groupId === groupId && entry.kind !== "comment"),
@@ -309,8 +319,8 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
   const items = useMemo(() => {
     if (timeline.state !== "ok") return [];
     const sent = mine.flatMap((entry) => (entry.kind !== "comment" && entry.sent ? [entry.sent] : []));
-    return mergeItems(timeline.items, sent);
-  }, [timeline, mine]);
+    return mergeItems(mergeItems(timeline.items, sent), withdrawnItems);
+  }, [timeline, mine, withdrawnItems]);
   const pending = mine.filter((entry) => entry.status !== "sent");
   const meId = me.state === "ok" ? me.data.id : null;
   const hintFor = useLongPressHint(groupId, timeline.state === "ok" ? items : null, meId);
@@ -348,7 +358,7 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
     (entry): entry is CommentEntry => entry.kind === "comment" && photoReplies.includes(entry.clientId),
   );
   return (
-    <>
+    <MessageActionsProvider value={actions}>
       {timeline.hasMore ? null : start}
       {timeline.hasMore ? (
         <div className="actions">
@@ -396,7 +406,7 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
           <PendingTextBubble key={entry.clientId} entry={entry} />
         ) : null,
       )}
-    </>
+    </MessageActionsProvider>
   );
 }
 
@@ -577,8 +587,12 @@ export function PhotoPage() {
   // 自己的评论送到了谁的主页、对方收没收（交互稿 v2 F4，只有作者自己看得到）。以服务器为准，进页面时重读。
   const [sent] = useLoad(fetchSentEntries, `sent/${groupId}/${photoId}`);
   const outbox = useOutbox();
+  const { back } = useRouter();
   const [draft, setDraft] = useDraft(draftKeys.comment(groupId, photoId), EMPTY_COMMENT, isEmptyComment);
   const input = useRef<HTMLInputElement>(null);
+  // 正在确认撤回的那条评论，和刚撤回、服务器那份还没重读的评论（换成占位，回复一起去掉）。
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
+  const [withdrawnComments, setWithdrawnComments] = useState<readonly PhotoComment[]>([]);
   // 刚发出的那条：发出、发送中、失败、发出去以后都滚到输入条上方看得见的位置（回复插在中间时滚到那条回复）。
   const [revealId, setRevealId] = useState<string | null>(null);
   const revealEntry = revealId ? outbox.find((entry) => entry.clientId === revealId) : undefined;
@@ -594,8 +608,9 @@ export function PhotoPage() {
     return <UnavailablePage title="照片" failure={discussion.failure} retry={reload} missing="没有这张照片" />;
   if (discussion.state === "loading") return <Page title="照片">{null}</Page>;
 
-  const { photo } = discussion.data;
-  const { lines, count } = discussionLines(discussion.data, outbox, photoId);
+  const data = applyWithdrawn(discussion.data, withdrawnComments);
+  const { photo } = data;
+  const { lines, count } = discussionLines(data, outbox, photoId);
   const meId = me.state === "ok" ? me.data.id : null;
   const meName = me.state === "ok" ? me.data.nickname : "";
   const sentNotes = (commentId: string): string[] =>
@@ -612,19 +627,25 @@ export function PhotoPage() {
     setRevealId(queueComment(groupId, photoId, text, draft.replyTo));
     setDraft(EMPTY_COMMENT);
   };
-  // 长按照片点“回复”：给照片写评论，去掉正在回复的那条评论。
+  // 长按照片点“回复”：给照片写评论，去掉正在回复的那条评论。撤回了这张照片就回到群聊，那里只剩占位。
   const actions = {
     reply: () => {
       if (draft.replyTo) setDraft({ ...draft, replyTo: null });
       input.current?.focus();
     },
+    withdrawn: () => back(pathTo("group", { groupId })),
   };
+  const mine = photo.author.id === meId;
 
   return (
     <Page
       title="照片"
       subtitle={photo.group.name}
-      actions={<NavAction icon="more" label="举报" to={pathTo("report", { kind: "photo", targetId: photo.id })} />}
+      actions={
+        mine || meId === null ? undefined : (
+          <NavAction icon="more" label="举报" to={reportPath(groupId, { kind: "photo", id: photo.id })} />
+        )
+      }
       footer={
         <Composer
           placeholder="写评论"
@@ -645,7 +666,7 @@ export function PhotoPage() {
       }
     >
       <MessageActionsProvider value={actions}>
-        <PhotoPost photo={photo} linked={false} mine={photo.author.id === meId} />
+        <PhotoPost photo={photo} linked={false} mine={mine} />
       </MessageActionsProvider>
       <Section title={count ? `评论 ${count}` : "评论"}>
         {lines.length ? (
@@ -661,6 +682,7 @@ export function PhotoPage() {
                   contributeTo={`${pathTo("contribute", { groupId })}${contributeSearch({ kind: "comment", photoId, commentId: line.comment.id })}`}
                   sentNotes={sentNotes(line.comment.id)}
                   targeted={draft.replyTo?.commentId === line.comment.id}
+                  onWithdraw={() => setWithdrawing(line.comment.id)}
                   onReply={() =>
                     replyTo({
                       commentId: line.comment.id,
@@ -678,8 +700,54 @@ export function PhotoPage() {
           <p className="muted">没有评论</p>
         )}
       </Section>
+      {withdrawing ? (
+        <WithdrawSheet
+          target={{ kind: "comment", groupId, photoId, id: withdrawing }}
+          onClose={() => setWithdrawing(null)}
+          onDone={(result) => {
+            setWithdrawing(null);
+            if (result.kind === "comment") {
+              const { comment } = result;
+              setWithdrawnComments((list) => [...list, comment]);
+            }
+          }}
+        />
+      ) : null}
     </Page>
   );
+}
+
+/**
+ * 刚撤回的评论先按服务器给的占位显示（交互稿 v2 I3“阿哲撤回了一条评论”），它下面的回复一起去掉（后端不给回复留占位）。
+ * 服务器那份重读以后本来就是这样。
+ */
+function applyWithdrawn(data: PhotoDiscussionResponse, withdrawn: readonly PhotoComment[]): PhotoDiscussionResponse {
+  if (!withdrawn.length) return data;
+  const gone = new Map(withdrawn.map((comment) => [comment.id, comment]));
+  const parentOf = new Map<string, string | null>();
+  for (const thread of data.threads) for (const reply of thread.replies) parentOf.set(reply.id, reply.parentId);
+  // 回复的祖先里有撤回了的评论（不含它自己）就不显示。
+  const underWithdrawn = (id: string): boolean => {
+    let parent = parentOf.get(id) ?? null;
+    while (parent) {
+      if (gone.has(parent)) return true;
+      parent = parentOf.get(parent) ?? null;
+    }
+    return false;
+  };
+  return {
+    ...data,
+    threads: data.threads.map((thread) => {
+      const root = gone.get(thread.id);
+      if (root) return { ...thread, ...root, replies: [] };
+      return {
+        ...thread,
+        replies: thread.replies
+          .filter((reply) => !underWithdrawn(reply.id))
+          .map((reply) => gone.get(reply.id) ?? reply),
+      };
+    }),
+  };
 }
 
 function CommentHead({ name, replyTo, time }: { name: string; replyTo?: string | undefined; time?: string }) {
@@ -719,6 +787,7 @@ function CommentItem({
   contributeTo,
   sentNotes,
   targeted,
+  onWithdraw,
   onReply,
 }: {
   groupId: string;
@@ -730,6 +799,8 @@ function CommentItem({
   /** 自己送出过的：送给谁、对方收没收。 */
   sentNotes: readonly string[];
   targeted: boolean;
+  /** 自己的评论可以撤回（交互稿 v2 I3），确认后才提交。 */
+  onWithdraw: () => void;
   onReply: () => void;
 }) {
   const { navigate } = useRouter();
@@ -756,6 +827,11 @@ function CommentItem({
           <ReactionBar groupId={groupId} target={{ type: "comment", id: comment.id }} summary={comment.reactions} />
           <TextAction onClick={onReply}>回复</TextAction>
           {mine ? <TextAction onClick={() => navigate(contributeTo)}>写进朋友主页</TextAction> : null}
+          {mine ? (
+            <TextAction tone="danger" onClick={onWithdraw}>
+              撤回
+            </TextAction>
+          ) : null}
         </div>
         {mine
           ? sentNotes.map((note) => (

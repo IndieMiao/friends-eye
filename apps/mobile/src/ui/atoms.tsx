@@ -1,4 +1,4 @@
-import { type ButtonHTMLAttributes, type ReactNode, type Ref, useId } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, type Ref, useEffect, useId, useState } from "react";
 import { Link } from "../router/Router.js";
 import { Icon } from "./Icon.js";
 import type { PressProps } from "./press.js";
@@ -73,7 +73,8 @@ export function Chip({ children, to, onClick, selected, label, press, ref, onRem
   return <span className="chip">{children}</span>;
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" };
+/** danger：确认危险操作（撤回、退群、屏蔽）的那个按钮。 */
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" };
 
 export function Button({ variant = "primary", className, type = "button", ...rest }: ButtonProps) {
   return (
@@ -387,6 +388,20 @@ export function Toast({ children }: { children: ReactNode }) {
       {children}
     </p>
   );
+}
+
+/** 底部轻提示停留多久（毫秒）。 */
+export const TOAST_STAY_MS = 2000;
+
+/** 页面里用的底部轻提示：show(文字) 显示，过 TOAST_STAY_MS 自己收起。返回要放进页面的元素和 show。 */
+export function useToast(): [ReactNode, (text: string) => void] {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    if (!text) return;
+    const timer = window.setTimeout(() => setText(null), TOAST_STAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return [text ? <Toast key="toast">{text}</Toast> : null, setText];
 }
 
 interface SendStateProps {

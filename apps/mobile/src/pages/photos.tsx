@@ -7,6 +7,7 @@ import { useLoad } from "../api/useLoad.js";
 import { Page } from "../app/Page.js";
 import { Button, Empty } from "../ui/atoms.js";
 import { PhotoPost } from "./chatParts.js";
+import { MessageActionsProvider } from "./messageRow.js";
 
 type FeedState =
   | { state: "loading" }
@@ -79,8 +80,13 @@ export function PhotosPage() {
   } else if (feed.state === "ok" && feed.photos.length === 0) {
     body = <Empty>没有照片</Empty>;
   } else if (feed.state === "ok") {
+    // 撤回了自己的照片：照片流里不再列出（I3）。
+    const withdrawn = (target: { id: string }) =>
+      setFeed((now) =>
+        now.state === "ok" ? { ...now, photos: now.photos.filter((photo) => photo.id !== target.id) } : now,
+      );
     body = (
-      <>
+      <MessageActionsProvider value={{ withdrawn }}>
         {feed.photos.map((photo) => (
           <PhotoPost key={photo.id} photo={photo} group={photo.group} mine={photo.author.id === meId} />
         ))}
@@ -91,7 +97,7 @@ export function PhotosPage() {
             </Button>
           </div>
         ) : null}
-      </>
+      </MessageActionsProvider>
     );
   }
   return <Page title="照片">{body}</Page>;

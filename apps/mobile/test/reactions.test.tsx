@@ -537,7 +537,7 @@ describe("D4 回应名单", () => {
     expect(screen.getByText("3 人")).toBeTruthy();
     expect(screen.getByText("阿哲（我）")).toBeTruthy();
     expect(screen.getByRole("link", { name: "举报 小鹿 的回应" }).getAttribute("href")).toBe(
-      "/report/reaction/message-m1-u3",
+      `/groups/g1/report?kind=reaction&id=m1&type=message&emoji=${encodeURIComponent("🥢")}&user=u3`,
     );
     expect(screen.queryByRole("link", { name: "举报 阿哲 的回应" })).toBeNull();
     expect(screen.getByRole("button", { name: "全部 3" }).getAttribute("aria-pressed")).toBe("true");
