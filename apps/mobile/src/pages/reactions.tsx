@@ -10,7 +10,7 @@ import {
   type ReactionTarget,
   type ReactionTargetType,
 } from "@friends-eye/shared";
-import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
 import type { ApiFailure, ApiResult } from "../api/client.js";
 import {
@@ -28,31 +28,23 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useLeaveGuard, useRouter } from "../router/Router.js";
 import { useCodewordHint } from "../state/codewordHints.js";
-import { foldCounts, useReactions } from "../state/reactions.js";
+import { foldCounts, type ReactionPop, type ReactionScope, useReactionScope } from "../state/reactions.js";
 import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
+import { GESTURE } from "../ui/gestures.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
+import { ReactionSheet } from "./reactionSheet.js";
+
+export { CAPTION_MS } from "../state/reactions.js";
 
 const NO_GROUP = "没有这个群";
 
-/** 表情面板“常用”一栏，本群暗号另列在前面、这里不重复。完整的表情面板（搜索、分类）由长按菜单卡做（FEY-C-29）。 */
+/** 新建、修改暗号时表情输入框下面的常用表情。 */
 export const COMMON_EMOJIS = ["🔥", "😂", "👍", "❤️", "😭", "👀", "🎉", "🙏", "😮", "👏", "🤔", "🥲"] as const;
-
-/** 点暗号表情后含义字幕停留多久（毫秒）。 */
-export const CAPTION_MS = 3000;
-
-function meaningOf(codeword: Codeword): CodewordMeaning {
-  return {
-    codewordId: codeword.id,
-    versionId: codeword.versionId,
-    meaning: codeword.meaning,
-    description: codeword.description,
-  };
-}
 
 /**
  * 回应条超过两行时折叠成两行，末尾“+N”展开，展开后末尾“收起”（交互稿 v2 D5）。
@@ -121,18 +113,70 @@ function useFold(counts: readonly ReactionCount[]) {
 
 function ReactionChip({
   count,
+  pop,
   onPick,
 }: {
   count: ReactionCount;
+  /** 双击快速回应时在这个表情上弹一下；n 每次加一，重新播放。 */
+  pop: ReactionPop | null;
   onPick: (emoji: string, codeword: CodewordMeaning | null) => void;
 }) {
   // 新人前几次看到这个暗号时，表情后面直接带含义。
   const hint = useCodewordHint(count.codeword?.codewordId ?? null);
   return (
-    <Chip selected={count.mine} onClick={() => onPick(count.emoji, count.codeword)}>
+    <Chip selected={count.mine} pressMaxMs={GESTURE.chipTapMaxMs} onClick={() => onPick(count.emoji, count.codeword)}>
       {count.emoji} {count.count}
       {hint && count.codeword ? ` · ${count.codeword.meaning}` : null}
+      {pop?.emoji === count.emoji ? (
+        <span key={pop.n} className="chip__burst" aria-hidden="true">
+          {count.emoji}
+        </span>
+      ) : null}
     </Chip>
+  );
+}
+
+/**
+ * 一条内容下的回应条（文字消息、照片、评论和回复）。没有回应时什么都不显示；
+ * 有回应时末尾一个 🙂＋ 打开全部表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回。
+ * 按住超过 0.22 秒松手不算点，长按表情留给超级回应（FEY-Q-16），这里不绑定。
+ */
+export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: () => void }) {
+  const { reactions, failure, retry, pick, pop } = scope;
+  const fold = useFold(reactions.counts);
+  if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
+  // 第一个回应就没点上时只留失败提示，不显示 🙂＋（FEY-C-29 v1.2 C16）。
+  const empty = reactions.counts.length === 0;
+  return (
+    <div className="reactions" data-ui="reactions" ref={fold.ref}>
+      {fold.shown.map((count) => (
+        <ReactionChip key={count.emoji} count={count} pop={pop} onPick={pick} />
+      ))}
+      {fold.hidden > 0 ? (
+        <Chip label={`展开另外 ${fold.hidden} 个表情`} onClick={fold.expand}>
+          +{fold.hidden}
+        </Chip>
+      ) : null}
+      {empty ? null : (
+        <Chip label="添加回应" onClick={onAdd}>
+          🙂＋
+        </Chip>
+      )}
+      {fold.expanded ? <Chip onClick={fold.collapse}>收起</Chip> : null}
+      {failure ? <RetryState text={failure.text} onRetry={failure.retryable ? retry : undefined} /> : null}
+    </div>
+  );
+}
+
+/** 点上暗号表情时弹出的含义字幕。 */
+export function ReactionCaption({ scope }: { scope: ReactionScope }) {
+  const { caption } = scope;
+  if (!caption) return null;
+  return (
+    <Caption>
+      {caption.emoji} {caption.codeword.meaning}
+      {caption.codeword.description ? ` · ${caption.codeword.description}` : null}
+    </Caption>
   );
 }
 
@@ -143,119 +187,16 @@ interface ReactionBarProps {
   summary: ReactionSummary;
 }
 
-/**
- * 一条内容下的回应条（文字消息、照片、评论和回复）。没有回应时什么都不显示；
- * 有回应时末尾一个 🙂＋ 打开表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回；
- * 点上暗号表情时弹出它的含义字幕。长按表情留给超级回应（FEY-Q-16），这里不绑定。
- */
+/** 不带长按、双击的内容（评论和回复）下的回应条：🙂＋ 打开全部表情面板。 */
 export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
-  const stable = useMemo(() => ({ type: target.type, id: target.id }), [target.type, target.id]);
-  const { reactions, failure, toggle, retry } = useReactions(groupId, stable, summary);
-  const fold = useFold(reactions.counts);
+  const scope = useReactionScope(groupId, target, summary);
   const [panel, setPanel] = useState(false);
-  const [caption, setCaption] = useState<{ emoji: string; codeword: CodewordMeaning } | null>(null);
-
-  useEffect(() => {
-    if (!caption) return;
-    const timer = window.setTimeout(() => setCaption(null), CAPTION_MS);
-    return () => window.clearTimeout(timer);
-  }, [caption]);
-
-  if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
-
-  const pick = (emoji: string, codeword: CodewordMeaning | null) => {
-    const current = reactions.counts.find((count) => count.emoji === emoji);
-    const meaning = codeword ?? current?.codeword ?? null;
-    toggle(emoji, meaning);
-    // 点上暗号时弹含义字幕，撤回时不弹。
-    setCaption(meaning && !current?.mine ? { emoji, codeword: meaning } : null);
-  };
-
   return (
-    <div className="reactions" data-ui="reactions" ref={fold.ref}>
-      {fold.shown.map((count) => (
-        <ReactionChip key={count.emoji} count={count} onPick={pick} />
-      ))}
-      {fold.hidden > 0 ? (
-        <Chip label={`展开另外 ${fold.hidden} 个表情`} onClick={fold.expand}>
-          +{fold.hidden}
-        </Chip>
-      ) : null}
-      <Chip label="添加回应" onClick={() => setPanel(true)}>
-        🙂＋
-      </Chip>
-      {fold.expanded ? <Chip onClick={fold.collapse}>收起</Chip> : null}
-      {failure ? <RetryState text={failure.text} onRetry={failure.retryable ? retry : undefined} /> : null}
-      {caption ? (
-        <Caption>
-          {caption.emoji} {caption.codeword.meaning}
-          {caption.codeword.description ? ` · ${caption.codeword.description}` : null}
-        </Caption>
-      ) : null}
-      {panel ? (
-        <EmojiPanel
-          groupId={groupId}
-          target={stable}
-          counts={reactions.counts}
-          onClose={() => setPanel(false)}
-          onPick={(emoji, codeword) => {
-            setPanel(false);
-            pick(emoji, codeword);
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-/** 表情面板：第一行“查看回应”进名单，先列本群暗号和含义，再列常用表情（交互稿 v2 D1）。 */
-function EmojiPanel({
-  groupId,
-  target,
-  counts,
-  onClose,
-  onPick,
-}: {
-  groupId: string;
-  target: ReactionTarget;
-  counts: readonly ReactionCount[];
-  onClose: () => void;
-  onPick: (emoji: string, codeword: CodewordMeaning | null) => void;
-}) {
-  const [list] = useLoad(() => fetchCodewords(groupId), `codewords:${groupId}`);
-  // 读不到暗号（网络等）时普通表情照常可用。
-  const codewords = list.state === "ok" ? list.data.codewords : [];
-  const mine = new Set(counts.filter((count) => count.mine).map((count) => count.emoji));
-  const taken = new Set(codewords.map((codeword) => codeword.emoji));
-  return (
-    <Sheet label="回应" onClose={onClose}>
-      <List>
-        <Row title="查看回应" to={pathTo("reactions", { groupId, targetType: target.type, targetId: target.id })} />
-      </List>
-      {codewords.length ? (
-        <Section title="本群暗号">
-          <List>
-            {codewords.map((codeword) => (
-              <Row
-                key={codeword.id}
-                leading={<span className="emoji">{codeword.emoji}</span>}
-                title={codeword.meaning}
-                detail={codeword.description ?? undefined}
-                selected={mine.has(codeword.emoji)}
-                onClick={() => onPick(codeword.emoji, meaningOf(codeword))}
-              />
-            ))}
-          </List>
-        </Section>
-      ) : null}
-      <Section title="常用">
-        <EmojiGrid
-          emojis={COMMON_EMOJIS.filter((emoji) => !taken.has(emoji))}
-          selected={mine}
-          onPick={(emoji) => onPick(emoji, null)}
-        />
-      </Section>
-    </Sheet>
+    <>
+      <ReactionStrip scope={scope} onAdd={() => setPanel(true)} />
+      <ReactionCaption scope={scope} />
+      {panel ? <ReactionSheet scope={scope} start="emoji" onClose={() => setPanel(false)} /> : null}
+    </>
   );
 }
 

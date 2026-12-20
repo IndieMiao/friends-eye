@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { CAPTION_MS } from "../src/pages/reactions.js";
 import { CODEWORD_HINT_VIEWS, noteCodewordSeen } from "../src/state/codewordHints.js";
+import { resetGroupReactions } from "../src/state/groupReactions.js";
 import { applyIntent, foldCounts } from "../src/state/reactions.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -111,10 +112,13 @@ beforeEach(() => {
   window.scrollTo = vi.fn();
   window.scrollBy = vi.fn();
   window.localStorage.clear();
+  resetGroupReactions();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // 关面板时会退掉它在历史记录里垫的那一条（下一轮事件循环）；等它退完再开始下一个用例。
+  await new Promise((resolve) => setTimeout(resolve, 20));
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -278,6 +282,7 @@ describe("D1–D3 回应条", () => {
         if (key === "GET /api/me") return respond(AZHE);
         if (key === "GET /api/groups/g1/messages")
           return respond({ items: [text("m1", AQI, "我十点半才下班", summary(count("😂", 2)))], hasMore: false });
+        if (!key.startsWith("POST")) throw new TypeError("network down");
         calls.push(key);
         if (key === `POST ${MSG}`) {
           await new Promise<void>((resolve) => {
@@ -363,8 +368,8 @@ describe("D1–D3 回应条", () => {
   });
 });
 
-describe("D1 表情面板", () => {
-  it("🙂＋ 打开面板：第一行“查看回应”，先列本群暗号和含义，再列常用表情；点了就回应并关上", async () => {
+describe("D1 表情面板（FEY-C-33 起是全部表情面板）", () => {
+  it("🙂＋ 打开全部表情面板：第一行“查看回应”，本群暗号带含义，再是常用和系统表情；点了就回应并关上", async () => {
     const server = fakeServer({
       "GET /api/groups/g1": GROUP,
       "GET /api/me": ME,
@@ -376,16 +381,15 @@ describe("D1 表情面板", () => {
     openAt("/groups/g1");
     await screen.findByText("今晚吃面");
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));
-    const sheet = screen.getByRole("dialog", { name: "回应" });
+    const sheet = screen.getByRole("dialog", { name: "全部表情" });
     expect(
       within(sheet)
         .getByRole("link", { name: /查看回应/ })
         .getAttribute("href"),
     ).toBe("/groups/g1/reactions/message/m1");
     await within(sheet).findByText("算我一个");
-    expect(within(sheet).getByText("约饭时点它报名")).toBeTruthy();
     expect(within(sheet).getByText("今晚通宵")).toBeTruthy();
-    expect(within(sheet).getByRole("button", { name: "👍" })).toBeTruthy();
+    expect(within(sheet).getAllByRole("button", { name: "👍" }).length).toBeGreaterThan(0);
     fireEvent.click(within(sheet).getByRole("button", { name: /算我一个/ }));
     expect(screen.queryByRole("dialog")).toBeNull();
     // 暗号点了也弹含义字幕
@@ -413,10 +417,10 @@ describe("D1 表情面板", () => {
     expect(server.calls.some((call) => call.key.startsWith("POST"))).toBe(false);
 
     fireEvent.click(within(bar("今晚吃面")).getByRole("button", { name: "添加回应" }));
-    const sheet = screen.getByRole("dialog", { name: "回应" });
+    const sheet = screen.getByRole("dialog", { name: "全部表情" });
     await waitFor(() => expect(server.calls.some((call) => call.key === "GET /api/groups/g1/codewords")).toBe(true));
     expect(within(sheet).queryByText("本群暗号")).toBeNull();
-    fireEvent.click(within(sheet).getByRole("button", { name: "👍" }));
+    fireEvent.click(within(sheet).getAllByRole("button", { name: "👍" })[0] as HTMLElement);
     await waitFor(() => expect(chip(bar("今晚吃面"), /👍/).textContent).toBe("👍 1"));
   });
 

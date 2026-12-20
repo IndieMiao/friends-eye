@@ -38,6 +38,14 @@ function historyIndex(): number {
   return 0;
 }
 
+/** 底部面板开着时垫的那条历史记录的编号；不是面板垫的为 null。 */
+function overlayKey(): string | null {
+  const state: unknown = window.history.state;
+  if (state && typeof state === "object" && "overlay" in state && typeof state.overlay === "string")
+    return state.overlay;
+  return null;
+}
+
 function readLocation(): RouterLocation {
   return { pathname: window.location.pathname, search: window.location.search };
 }
@@ -68,6 +76,12 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     const onPop = () => {
       const confirmed = confirmedPop.current;
       confirmedPop.current = false;
+      // 地址没变（关底部面板退掉垫的那条）：不算离页，不问。
+      const now = readLocation();
+      if (`${now.pathname}${now.search}` === here.current.url) {
+        here.current.idx = historyIndex();
+        return;
+      }
       if (!confirmed && !mayLeave()) {
         // 系统返回已经发生，取消时把本页重新放回历史记录。
         window.history.pushState({ idx: here.current.idx }, "", here.current.url);
@@ -83,7 +97,8 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     (to: string, options: NavigateOptions = {}) => {
       if (!mayLeave()) return;
       const idx = historyIndex();
-      if (options.replace) window.history.replaceState({ idx }, "", to);
+      // 从底部面板里跳页：替换面板垫的那条，返回时直接回到面板下面的页面。
+      if (options.replace || overlayKey()) window.history.replaceState({ idx }, "", to);
       else window.history.pushState({ idx: idx + 1 }, "", to);
       setLocation(readLocation());
       window.scrollTo(0, 0);
@@ -138,6 +153,43 @@ export function useLeaveGuard(question: string | null): () => void {
   }, [question]);
   return useCallback(() => {
     latest.current = null;
+  }, []);
+}
+
+/** 刚关掉、还没退掉的面板记录：同一轮里又打开面板（换一种面板、开发模式重挂）就接着用这一条。 */
+let releasing: { key: string; timer: number } | null = null;
+
+/**
+ * 面板开着时按系统返回（安卓返回键、浏览器后退、侧滑）先关面板，不离开本页：
+ * 打开时在历史记录里垫一条同地址的记录，返回退掉它时调 onClose；面板从别处关上时自己退掉这一条。
+ * 从面板里跳到别的页面时，路由替换掉这一条（见 navigate）。
+ */
+export function useBackClose(onClose: () => void): void {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    let key: string;
+    if (releasing && overlayKey() === releasing.key) {
+      window.clearTimeout(releasing.timer);
+      key = releasing.key;
+    } else {
+      key = Math.random().toString(36).slice(2);
+      window.history.pushState({ idx: historyIndex() + 1, overlay: key }, "");
+    }
+    releasing = null;
+    const onPop = () => {
+      if (overlayKey() !== key) close.current();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (overlayKey() !== key) return;
+      const timer = window.setTimeout(() => {
+        if (releasing?.key === key) releasing = null;
+        if (overlayKey() === key) window.history.back();
+      }, 0);
+      releasing = { key, timer };
+    };
   }, []);
 }
 

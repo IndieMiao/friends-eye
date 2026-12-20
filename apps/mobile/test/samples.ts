@@ -5,6 +5,7 @@ import { buildPath } from "../src/router/path.js";
 export const SAMPLE_PARAMS: Record<string, string> = {
   groupId: "g1",
   photoId: "p1",
+  messageId: "m1",
   memberId: "m2",
   codeId: "c1",
   targetType: "message",

@@ -663,6 +663,43 @@ textarea.field__input {
   text-decoration: none;
 }
 
+/*
+ * 消息区（文字气泡、照片卡、照片卡上的评论数）：长按出操作面板，双击快速回应（FEY-C-29 v1.2 第 5 节）。
+ * 关掉系统的长按选字和长按图片菜单，由面板里的“复制文字”“保存图片”代替；双击不放大页面。
+ */
+.message__body,
+.card__link,
+.card__comments {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.card__link .photo {
+  -webkit-user-drag: none;
+}
+
+button.message__body {
+  display: block;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+
+/* 按住 0.15 秒起气泡缩一下 */
+.message__body,
+.card__link {
+  transition: transform var(--duration-press) ease-out;
+}
+
+.message__body[data-pressing],
+.card__link[data-pressing] {
+  transform: scale(var(--press-scale));
+}
+
 .card__meta {
   display: flex;
   align-items: center;
@@ -786,15 +823,52 @@ textarea.field__input {
   border-top: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-l) var(--radius-l) 0 0;
   background: var(--color-bg);
+  animation: sheet-in var(--duration-sheet) ease-out;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
 }
 
 .sheet__panel:focus {
   outline: none;
 }
 
+/* 长按消息时后面不压暗：页面自己把其余内容调淡、高亮被长按的那一条 */
+.sheet[data-scrim="clear"] .sheet__scrim {
+  background: none;
+}
+
+/* 固定高的面板（全部表情）：面板本身不滚，里面的表情区滚 */
+.sheet__panel[data-size="tall"],
+.sheet__panel[data-size="full"] {
+  max-height: none;
+  overflow: hidden;
+}
+
+.sheet__panel[data-size="tall"] {
+  height: var(--sheet-tall-height);
+}
+
+.sheet__panel[data-size="full"] {
+  height: var(--sheet-full-height);
+}
+
+/* 把手：上下各留 8 方便按住往下拖 */
+.sheet__handle {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  margin: calc(var(--space-2) * -1) 0;
+  padding: var(--space-2) 0;
+  touch-action: none;
+  cursor: grab;
+}
+
 .sheet__grabber {
   flex: none;
-  align-self: center;
   width: var(--space-8);
   height: var(--space-1);
   border-radius: var(--radius-full);
@@ -825,6 +899,186 @@ textarea.field__input {
 
 .emoji-key[data-selected="true"] {
   background: var(--color-accent-soft);
+}
+
+.emoji-key__emoji {
+  font-size: var(--font-size-large);
+  line-height: var(--line-height-tight);
+}
+
+.emoji-key__caption {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 长按面板顶部：一行 6 个等宽的高方块，暗号下面带含义 */
+.emoji-grid[data-variant="quick"] {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--quick-key-height);
+  padding: 0 var(--space-1);
+}
+
+/* 本群暗号：两列，表情加含义 */
+.emoji-grid[data-variant="labeled"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.emoji-grid[data-variant="labeled"] .emoji-key {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+}
+
+.emoji-grid[data-variant="labeled"] .emoji-key__caption {
+  font-size: var(--font-size-body);
+  color: var(--color-text);
+}
+
+/* 全部表情里的分区：格子之间不留缝，390 宽一行 8 个；只有选中的带底色 */
+.emoji-grid[data-variant="dense"] {
+  gap: 0;
+}
+
+.emoji-grid[data-variant="dense"] .emoji-key {
+  background: none;
+}
+
+.emoji-grid[data-variant="dense"] .emoji-key:active {
+  background: var(--color-surface-pressed);
+}
+
+.emoji-grid[data-variant="dense"] .emoji-key[data-selected="true"] {
+  background: var(--color-accent-soft);
+}
+
+/* 长按面板：双击提示行 */
+.quick-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.quick-hint__emoji {
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-tight);
+}
+
+/* 长按面板和全部表情面板的内容 */
+.reaction-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-height: 0;
+}
+
+.sheet__panel[data-size="tall"] .reaction-sheet,
+.sheet__panel[data-size="full"] .reaction-sheet {
+  flex: 1;
+}
+
+.emoji-browser {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.emoji-browser__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.emoji-browser__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 底部分类栏：全是图标，每格 44；放不下时横着滑 */
+.emoji-tabs {
+  display: flex;
+  flex: none;
+  margin: 0 calc(max(var(--space-4), var(--safe-right)) * -1) 0 calc(max(var(--space-4), var(--safe-left)) * -1);
+  padding: var(--space-1) max(var(--space-2), var(--safe-right)) 0 max(var(--space-2), var(--safe-left));
+  overflow-x: auto;
+  border-top: var(--border-width) solid var(--color-border);
+  scrollbar-width: none;
+}
+
+.emoji-tab {
+  flex: 1 0 var(--tap-min);
+  height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+}
+
+.emoji-tab:active {
+  background: var(--color-surface-pressed);
+}
+
+.emoji-tab[aria-current="true"] {
+  background: var(--color-surface-raised);
+}
+
+/* 搜索框：左边放大镜 */
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-field .icon {
+  position: absolute;
+  left: var(--space-3);
+  width: var(--space-5);
+  height: var(--space-5);
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+}
+
+.search-field__input {
+  padding-left: calc(var(--space-3) + var(--space-5) + var(--space-2));
+  appearance: none;
+}
+
+/* 长按面板操作项左边的线条图标；撤回、举报用红色 */
+.row__leading .icon {
+  color: var(--color-text-secondary);
+}
+
+.row[data-tone="danger"] .row__leading .icon {
+  color: var(--color-danger);
 }
 
 .timeline,
@@ -1084,4 +1338,138 @@ textarea.field__input {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-tight);
+}
+
+/*
+ * 回应条上的表情和 🙂＋：外观高 32，点按区往上扩 4（到和气泡之间那道缝的中线）、往下扩 8、左右各扩 4（到相邻缝的中线）。
+ * 同一行相邻的、折成两行时上下两行的点按区都正好相接（8 + 4 = 行距 12），不重叠；气泡和回应条之间留 8。
+ */
+.message__stack > .reactions {
+  margin-top: var(--space-1);
+}
+
+.message__stack > .reactions > .chip.tap-target::after,
+.card__foot > .reactions > .chip.tap-target::after {
+  top: calc(var(--space-1) * -1);
+  right: calc(var(--space-1) * -1);
+  bottom: calc(var(--space-2) * -1);
+  left: calc(var(--space-1) * -1);
+  width: auto;
+  height: auto;
+  transform: none;
+}
+
+/* 双击快速回应：在回应条那个表情上弹一个放大后淡出的同款表情，不挡点按 */
+.chip__burst {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  font-size: var(--font-size-large);
+  line-height: var(--line-height-tight);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: chip-burst var(--duration-pop) ease-out forwards;
+}
+
+@keyframes chip-burst {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.8);
+  }
+}
+
+/*
+ * 长按面板开着：被长按的那一行整行加淡蓝底（上下各出 8，左右到屏幕边），其余内容、顶部标题和输入条调淡。
+ * 文字消息这一行本身没有底色，底铺在行后面；照片卡有自己的底色，淡蓝底用卡片外的阴影铺、再裁成整行。
+ */
+.message[data-focused] {
+  position: relative;
+  isolation: isolate;
+}
+
+.message[data-focused]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--space-2) * -1) calc(max(var(--space-4), var(--safe-right)) * -1) calc(var(--space-2) * -1)
+    calc(max(var(--space-4), var(--safe-left)) * -1);
+  background: var(--color-accent-soft);
+}
+
+.card[data-focused] {
+  box-shadow: 0 0 0 100vmax var(--color-accent-soft);
+  clip-path: inset(
+    calc(var(--space-2) * -1) calc(max(var(--space-4), var(--safe-right)) * -1) calc(var(--space-2) * -1)
+      calc(max(var(--space-4), var(--safe-left)) * -1)
+  );
+}
+
+body:has(.sheet[data-ui="message-panel"]) :is(.navbar, .page-footer),
+body:has(.sheet[data-ui="message-panel"]) .page > :not([data-focused], :has([data-focused])),
+body:has(.sheet[data-ui="message-panel"]) .timeline > :not([data-focused]) {
+  opacity: var(--opacity-dimmed);
+}
+
+/* 面板开着时列表底部临时垫出面板那么高的空白，最底下那条也能推到面板上方 */
+body:has(.sheet[data-ui="message-panel"]) .shell .shell__main {
+  padding-bottom: var(--sheet-full-height);
+}
+
+/* 新人提示“长按消息可以回应”：在那条消息的名字上方，小箭头朝下 */
+.press-hint {
+  position: relative;
+  align-self: flex-start;
+  margin: 0 0 calc(var(--space-2) * -1) calc(var(--avatar-size-s) + var(--space-2));
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--font-size-footnote);
+  animation: fade-in var(--duration-fade) ease-out;
+}
+
+.press-hint::after {
+  content: "";
+  position: absolute;
+  bottom: calc(var(--space-1) * -1 - var(--border-width));
+  left: var(--space-4);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-right: var(--border-width) solid var(--color-accent);
+  border-bottom: var(--border-width) solid var(--color-accent);
+  background: var(--color-surface-raised);
+  transform: rotate(45deg);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 减少动态效果：面板不滑入，气泡不缩，表情原地淡出不放大（FEY-C-29 v1.2 第 5.3 节第 8 条） */
+@media (prefers-reduced-motion: reduce) {
+  .sheet__panel {
+    animation: none;
+  }
+
+  .message__body[data-pressing],
+  .card__link[data-pressing] {
+    transform: none;
+  }
+
+  .chip__burst {
+    animation-name: chip-fade;
+  }
+}
+
+@keyframes chip-fade {
+  to {
+    opacity: 0;
+  }
 }

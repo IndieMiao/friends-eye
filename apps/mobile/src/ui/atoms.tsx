@@ -1,5 +1,6 @@
-import { type ButtonHTMLAttributes, type ReactNode, useId } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, useId, useRef } from "react";
 import { Link } from "../router/Router.js";
+import { Icon } from "./Icon.js";
 
 export function Avatar({ name, size = "m" }: { name: string; size?: "s" | "m" | "l" }) {
   return (
@@ -26,10 +27,13 @@ interface ChipProps {
   selected?: boolean;
   /** 只有图形、读屏念不出意思时（🙂＋、+3）写明做什么。 */
   label?: string;
+  /** 手指或鼠标按住超过这么久（毫秒）松手不算点，留给长按（回应条上的表情留给超级回应）。 */
+  pressMaxMs?: number;
 }
 
 /** 胶囊；传 to 或 onClick 时可点，点按区扩到 44×44。 */
-export function Chip({ children, to, onClick, selected, label }: ChipProps) {
+export function Chip({ children, to, onClick, selected, label, pressMaxMs }: ChipProps) {
+  const pressedAt = useRef<number | null>(null);
   if (to) {
     return (
       <Link to={to} className="chip tap-target" aria-label={label}>
@@ -45,7 +49,15 @@ export function Chip({ children, to, onClick, selected, label }: ChipProps) {
         data-selected={selected}
         aria-pressed={selected}
         aria-label={label}
-        onClick={onClick}
+        onPointerDown={() => {
+          pressedAt.current = performance.now();
+        }}
+        onClick={() => {
+          const held = pressedAt.current === null ? 0 : performance.now() - pressedAt.current;
+          pressedAt.current = null;
+          if (pressMaxMs !== undefined && held > pressMaxMs) return;
+          onClick();
+        }}
       >
         {children}
       </button>
@@ -163,6 +175,35 @@ export function Field({
       </label>
       {multiline ? <textarea {...common} rows={3} /> : <input {...common} inputMode={inputMode} />}
     </div>
+  );
+}
+
+/** 搜索框：放大镜加输入框，没有可见的标签（读屏念 placeholder）；边输边搜。 */
+export function SearchField({
+  value,
+  placeholder,
+  onChange,
+  onFocus,
+}: {
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onFocus?: (() => void) | undefined;
+}) {
+  return (
+    <label className="search-field">
+      <Icon name="search" />
+      <input
+        type="search"
+        className="field__input search-field__input"
+        value={value}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        enterKeyHint="search"
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onFocus={onFocus}
+      />
+    </label>
   );
 }
 

@@ -1,0 +1,243 @@
+import type { AuthorRef, PhotoInfo, ReactionSummary, ReactionTarget } from "@friends-eye/shared";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { photoSrc } from "../api/chat.js";
+import { pathTo } from "../app/routes.js";
+import { useRouter } from "../router/Router.js";
+import { quickReactionOf, useGroupReactions } from "../state/groupReactions.js";
+import { meaningOf, useReactionScope } from "../state/reactions.js";
+import { noteEmojiUsed } from "../state/recentEmojis.js";
+import { Caption } from "../ui/atoms.js";
+import { usePressGestures } from "../ui/gestures.js";
+import { contributeSearch } from "./contributeSource.js";
+import { type MessageAction, ReactionSheet } from "./reactionSheet.js";
+import { ReactionCaption, ReactionStrip } from "./reactions.js";
+
+/** 复制、保存图片后的轻提示停留多久（毫秒）。 */
+export const TOAST_MS = 2000;
+
+/** 长按面板里点“回复”：文字消息定向回复这条，照片是给照片写评论（FEY-C-29 v1.2 第 2.3 节）。 */
+export type ReplyRequest =
+  | { kind: "text"; groupId: string; messageId: string; author: AuthorRef; text: string }
+  | { kind: "photo"; photo: PhotoInfo };
+
+interface MessageActions {
+  /** 页面接管“回复”：群聊页带到底部输入条，讨论页聚焦评论框。不接管时照片进讨论页。 */
+  reply?: ((request: ReplyRequest) => void) | undefined;
+}
+
+const MessageActionsContext = createContext<MessageActions>({});
+
+/** 页面告诉里面的消息和照片“回复”怎么做。 */
+export function MessageActionsProvider({ value, children }: { value: MessageActions; children: ReactNode }) {
+  return <MessageActionsContext value={value}>{children}</MessageActionsContext>;
+}
+
+const EMPTY_SUMMARY: ReactionSummary = { closed: false, counts: [] };
+
+interface MessageOptions {
+  groupId: string;
+  target: ReactionTarget;
+  /** 服务器上这条的回应；发送中、没发出去的为 null（还不能回应）。 */
+  summary: ReactionSummary | null;
+  kind: "text" | "photo";
+  mine: boolean;
+  author: AuthorRef;
+  /** 文字消息的原文、照片的配文；可以“复制文字”。 */
+  text: string | null;
+  /** 照片：保存图片、回复（写评论）要用。 */
+  photo?: PhotoInfo | undefined;
+  /** 单击照片：等 0.28 秒确认不是双击再进讨论页。文字气泡单击没有动作。 */
+  onTap?: (() => void) | undefined;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 保存原图：能调系统分享的手机走分享（存到相册），否则下载。用户取消分享不算失败。 */
+async function saveImage(photo: PhotoInfo): Promise<"saved" | "cancelled" | "failed"> {
+  try {
+    const response = await fetch(photoSrc(photo.groupId, photo.id, "full"), { credentials: "same-origin" });
+    if (!response.ok) return "failed";
+    const blob = await response.blob();
+    const name = `${photo.id}.jpg`;
+    const file = new File([blob], name, { type: blob.type || "image/jpeg" });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        return "saved";
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), TOAST_MS);
+    return "saved";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * 群聊和照片讨论里一条文字消息或一张照片的手势和回应（FEY-C-29 交互补稿 v1.2）：
+ * 长按消息区弹出操作面板，双击用“双击用的表情”快速回应（只加不撤），单击照片进讨论页；
+ * 回应条末尾 🙂＋ 打开全部表情面板。返回要挂到整行、消息区上的属性，回应条和浮层。
+ */
+export function useMessageRow(options: MessageOptions) {
+  const { groupId, target, summary, kind, mine, author, text, photo, onTap } = options;
+  const sent = summary !== null;
+  const scope = useReactionScope(groupId, target, summary ?? EMPTY_SUMMARY);
+  const group = useGroupReactions(sent ? groupId : "");
+  const { navigate } = useRouter();
+  const { reply } = useContext(MessageActionsContext);
+  const [sheet, setSheet] = useState<"actions" | "emoji" | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const actions = messageActions();
+  const open = (view: "actions" | "emoji") => {
+    if (view === "actions" && !sent && actions.every((list) => list.length === 0)) return;
+    setSheet(view);
+  };
+
+  const gestures = usePressGestures({
+    onLongPress: () => open("actions"),
+    onDoubleTap: sent
+      ? () => {
+          const emoji = quickReactionOf(group);
+          const codeword = group.codewords.find((candidate) => candidate.emoji === emoji);
+          scope.quick(emoji, codeword ? meaningOf(codeword) : null);
+          noteEmojiUsed(emoji);
+        }
+      : undefined,
+    onTap,
+    // 读屏的“激活”、键盘回车：照片进讨论页，文字打开操作面板。
+    onActivate: onTap ?? (() => open("actions")),
+  });
+
+  function messageActions(): MessageAction[][] {
+    const run = (action: () => void) => () => {
+      setSheet(null);
+      action();
+    };
+    const copy: MessageAction | null = text
+      ? {
+          key: "copy",
+          icon: "copy",
+          label: "复制文字",
+          run: run(() => void copyText(text).then((ok) => setToast(ok ? "已复制" : "没复制成功"))),
+        }
+      : null;
+    if (!sent) return [copy ? [copy] : []];
+    const replyAction: MessageAction = {
+      key: "reply",
+      icon: "reply",
+      label: "回复",
+      run: run(() => {
+        if (kind === "photo" && photo) {
+          if (reply) reply({ kind: "photo", photo });
+          else navigate(pathTo("photo", { groupId, photoId: photo.id }));
+        } else if (text !== null) {
+          reply?.({ kind: "text", groupId, messageId: target.id, author, text });
+        }
+      }),
+    };
+    const contribute: MessageAction = {
+      key: "contribute",
+      icon: "home",
+      label: "写进朋友主页",
+      run: run(() =>
+        navigate(
+          `${pathTo("contribute", { groupId })}${contributeSearch(
+            kind === "photo" ? { kind: "photo", photoId: target.id } : { kind: "message", messageId: target.id },
+          )}`,
+        ),
+      ),
+    };
+    const save: MessageAction | null =
+      kind === "photo" && photo
+        ? {
+            key: "save",
+            icon: "download",
+            label: "保存图片",
+            run: run(
+              () =>
+                void saveImage(photo).then((result) => {
+                  if (result !== "cancelled") setToast(result === "saved" ? "已保存到相册" : "没保存成功");
+                }),
+            ),
+          }
+        : null;
+    const manage: MessageAction = {
+      key: "manage",
+      icon: "settings",
+      label: "管理回应",
+      run: run(() => navigate(pathTo("reactions", { groupId, targetType: target.type, targetId: target.id }))),
+    };
+    const withdraw: MessageAction = {
+      key: "withdraw",
+      icon: "withdraw",
+      label: "撤回",
+      tone: "danger",
+      run: run(() =>
+        navigate(
+          kind === "photo"
+            ? pathTo("photoWithdraw", { groupId, photoId: target.id })
+            : pathTo("messageWithdraw", { groupId, messageId: target.id }),
+        ),
+      ),
+    };
+    const report: MessageAction = {
+      key: "report",
+      icon: "flag",
+      label: "举报",
+      tone: "danger",
+      run: run(() => navigate(pathTo("report", { kind: kind === "photo" ? "photo" : "text", targetId: target.id }))),
+    };
+    const first = [replyAction, ...(mine ? [contribute] : []), ...(copy ? [copy] : [])];
+    if (mine) return [first, [...(save ? [save] : []), manage], [withdraw]];
+    return [first, save ? [save] : [], [report]];
+  }
+
+  const focused = sheet !== null;
+  return {
+    /** 挂到整行上：面板开着时这一行高亮，其余调淡。 */
+    row: { ref: row, "data-focused": focused || undefined },
+    /** 挂到消息区（气泡、照片卡）上：长按、双击、单击判定。 */
+    area: { ...gestures.props, "data-pressing": gestures.pressing || undefined },
+    /** 回应条；没有回应时什么都不显示。 */
+    strip: sent ? <ReactionStrip scope={scope} onAdd={() => open("emoji")} /> : null,
+    /** 面板和字幕，放在这一行里任意位置（面板挂到 body 上）。 */
+    overlays: (
+      <>
+        <ReactionCaption scope={scope} />
+        {toast ? <Caption>{toast}</Caption> : null}
+        {sheet ? (
+          <ReactionSheet
+            scope={scope}
+            start={sheet}
+            actions={sheet === "actions" ? actions : []}
+            canReact={sent}
+            anchor={row}
+            onClose={() => setSheet(null)}
+          />
+        ) : null}
+      </>
+    ),
+  };
+}

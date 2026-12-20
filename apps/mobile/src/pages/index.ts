@@ -7,6 +7,7 @@ import {
   GroupMembersPage,
   GroupSettingsPage,
   MemberProfilePage,
+  MessageWithdrawPage,
   PhotoWithdrawPage,
 } from "./chats.js";
 import { ChatsPage, GroupPage, PhotoPage } from "./groupChat.js";
@@ -46,6 +47,7 @@ export const PAGES: Record<RouteId, ComponentType> = {
   memberProfile: MemberProfilePage,
   photo: PhotoPage,
   photoWithdraw: PhotoWithdrawPage,
+  messageWithdraw: MessageWithdrawPage,
   reactions: ReactionsPage,
   contribute: ContributePage,
   contributeTo: ContributeToPage,

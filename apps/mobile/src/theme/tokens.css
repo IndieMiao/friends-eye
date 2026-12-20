@@ -73,10 +73,25 @@
   --viewfinder-aspect: 3 / 4;
   --photo-max-height: 480px;
   --sheet-max-height: 80dvh;
+  /* 全部表情面板：初始约为消息区的 84%，搜索或往上拖时几乎全屏 */
+  --sheet-tall-height: 84dvh;
+  --sheet-full-height: calc(100dvh - var(--safe-top) - var(--space-4));
+  /* 长按面板顶部快捷表情方块的高度 */
+  --quick-key-height: 58px;
   --border-width: 1px;
   --focus-ring-width: 2px;
   --blur-bar: 12px;
   --opacity-disabled: 0.45;
+  /* 长按消息时其余内容调淡 */
+  --opacity-dimmed: 0.35;
+  /* 按住消息 0.15 秒起缩一下 */
+  --press-scale: 0.97;
+
+  /* 动效时长 */
+  --duration-press: 150ms;
+  --duration-sheet: 240ms;
+  --duration-fade: 200ms;
+  --duration-pop: 600ms;
 
   /* 刘海和底部安全区（需要 viewport-fit=cover） */
   --safe-top: env(safe-area-inset-top, 0px);
