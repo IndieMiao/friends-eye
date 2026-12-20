@@ -96,6 +96,8 @@
   --avatar-size-l: 64px;
   --badge-size: 16px;
   --navbar-height: 44px;
+  /* 导航栏标题下面常驻的一行（群聊“聊天 / 照片墙”切换）：切换条 40（段高 32 + 上下各 4）+ 下边距 8 */
+  --navbar-toolbar-height: 48px;
   --tabbar-height: 56px;
   --content-max-width: 600px;
   --photo-aspect: 4 / 3;

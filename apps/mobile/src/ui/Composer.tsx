@@ -10,8 +10,8 @@ interface ComposerProps {
   maxLength?: number | undefined;
   /** 输入框左边的按钮（发照片等）。 */
   leading?: ReactNode;
-  /** 定向回复时输入框上方的引用条。 */
-  quote?: { text: string; onCancel: () => void } | null;
+  /** 定向回复时输入框上方的引用条（照片墙里写明评论的是哪张照片）；cancelLabel 是 ✕ 的读屏名称，默认“取消回复”。 */
+  quote?: { text: string; onCancel: () => void; cancelLabel?: string } | null;
   inputRef?: Ref<HTMLInputElement> | undefined;
 }
 
@@ -27,7 +27,12 @@ export function Composer({ placeholder, value, onChange, onSend, maxLength, lead
       {quote ? (
         <div className="composer__quote">
           <span className="composer__quote-text">{quote.text}</span>
-          <button type="button" className="icon-button" aria-label="取消回复" onClick={quote.onCancel}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={quote.cancelLabel ?? "取消回复"}
+            onClick={quote.onCancel}
+          >
             <Icon name="close" />
           </button>
         </div>

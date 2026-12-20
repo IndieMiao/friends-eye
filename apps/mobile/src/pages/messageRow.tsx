@@ -23,7 +23,7 @@ export type ReplyRequest =
   | { kind: "photo"; photo: PhotoInfo };
 
 interface MessageActions {
-  /** 页面接管“回复”：群聊页带到底部输入条，讨论页聚焦评论框。不接管时照片进讨论页。 */
+  /** 页面接管“回复”：群聊页带到底部输入条，照片墙弹出评论输入条，讨论页聚焦评论框。不接管时照片进讨论页。 */
   reply?: ((request: ReplyRequest) => void) | undefined;
   /**
    * 撤回成功以后页面怎么显示：群聊时间线换成服务器给的占位，照片流、我发过的去掉这张，讨论页回到群聊。
@@ -33,6 +33,11 @@ interface MessageActions {
 }
 
 const MessageActionsContext = createContext<MessageActions>({});
+
+/** 照片墙卡片上的“写评论…”和长按面板里的“回复”走同一个入口。 */
+export function useMessageActions(): MessageActions {
+  return useContext(MessageActionsContext);
+}
 
 /** 页面告诉里面的消息和照片“回复”“撤回”后怎么做；没传的沿用外层页面给的。 */
 export function MessageActionsProvider({ value, children }: { value: MessageActions; children: ReactNode }) {

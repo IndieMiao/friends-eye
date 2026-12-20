@@ -21,13 +21,23 @@ interface PhotoPostProps {
   children?: ReactNode;
   /** false：只展示（写进朋友主页时的原图预览），不响应长按和双击。 */
   gestures?: boolean;
+  /** 群时间线里这张照片的条目编号：记下停在哪条、回来时滚回去。 */
+  itemId?: string | undefined;
 }
 
 /**
  * 时间线、照片流、讨论页里的一张照片：作者、时间、照片、配文、回应条和评论数。
  * 照片卡整块是消息区：长按出操作面板，双击快速回应，单击（等 0.28 秒确认不是双击）进讨论页（FEY-C-29 v1.2 第 5 节）。
  */
-export function PhotoPost({ photo, group, linked = true, mine = false, children, gestures = true }: PhotoPostProps) {
+export function PhotoPost({
+  photo,
+  group,
+  linked = true,
+  mine = false,
+  children,
+  gestures = true,
+  itemId,
+}: PhotoPostProps) {
   const { navigate } = useRouter();
   const discussion = pathTo("photo", { groupId: photo.groupId, photoId: photo.id });
   const message = useMessageRow({
@@ -61,7 +71,7 @@ export function PhotoPost({ photo, group, linked = true, mine = false, children,
     </>
   );
   return (
-    <article className="card" data-ui="photo-card" {...message.row}>
+    <article className="card" data-ui="photo-card" data-item-id={itemId} {...message.row}>
       {linked ? (
         <Link to={discussion} className="card__link" aria-haspopup="dialog" {...message.area}>
           {body}
@@ -144,6 +154,7 @@ function Bubble({
   mine,
   author,
   state,
+  itemId,
   message,
   children,
   foot,
@@ -151,12 +162,13 @@ function Bubble({
   mine: boolean;
   author: string;
   state?: string | undefined;
+  itemId?: string | undefined;
   message: MessageRowParts;
   children: ReactNode;
   foot: ReactNode;
 }) {
   return (
-    <div className="message" data-mine={mine || undefined} data-state={state} {...message.row}>
+    <div className="message" data-mine={mine || undefined} data-state={state} data-item-id={itemId} {...message.row}>
       {mine ? null : <Avatar name={author} size="s" />}
       <div className="message__stack">
         {mine ? null : <span className="message__author">{author}</span>}
@@ -182,7 +194,7 @@ export function TextBubble({ item, mine }: { item: TextTimelineItem; mine: boole
     text: item.text,
   });
   return (
-    <Bubble mine={mine} author={item.author.nickname} message={message} foot={message.strip}>
+    <Bubble mine={mine} author={item.author.nickname} itemId={item.id} message={message} foot={message.strip}>
       {item.text}
     </Bubble>
   );
