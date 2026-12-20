@@ -170,6 +170,19 @@ test("消息区关掉系统选字和长按菜单", async ({ page }) => {
   expect(prevented).toBe(true);
 });
 
+test("长按面板“复制文字”后底部轻提示看得见", async ({ page }) => {
+  const { bubble } = await openChat(page);
+  await touch(page, bubble, 600);
+  const sheet = page.getByRole("dialog", { name: "操作" });
+  await expect(sheet).toBeVisible();
+  // 部分浏览器不给写剪贴板：成功、失败都要有看得见的轻提示
+  await page.waitForTimeout(450);
+  await sheet.getByRole("button", { name: "复制文字" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(page.locator(".toast")).toHaveText(/^(已复制|没复制成功)$/);
+});
+
 test("真实触摸长按后松手：面板留着，松手补发的点按不关面板、不执行操作项", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "只有 Chromium 能用 CDP 派发真实触摸");
   const { calls, bubble } = await openChat(page);

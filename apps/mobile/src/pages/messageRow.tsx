@@ -6,7 +6,7 @@ import { useRouter } from "../router/Router.js";
 import { quickReactionOf, useGroupReactions } from "../state/groupReactions.js";
 import { meaningOf, useReactionScope } from "../state/reactions.js";
 import { noteEmojiUsed } from "../state/recentEmojis.js";
-import { Caption } from "../ui/atoms.js";
+import { Toast } from "../ui/atoms.js";
 import { usePressGestures } from "../ui/gestures.js";
 import { contributeSearch } from "./contributeSource.js";
 import { type MessageAction, ReactionSheet } from "./reactionSheet.js";
@@ -226,7 +226,7 @@ export function useMessageRow(options: MessageOptions) {
     overlays: (
       <>
         <ReactionCaption scope={scope} />
-        {toast ? <Caption>{toast}</Caption> : null}
+        {toast ? <Toast>{toast}</Toast> : null}
         {sheet ? (
           <ReactionSheet
             scope={scope}

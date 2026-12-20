@@ -394,7 +394,10 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     expect(within(panel()).queryByText("全部表情")).toBeNull();
     fireEvent.click(within(panel()).getByRole("button", { name: "复制文字" }));
     expect(writeText).toHaveBeenCalledWith("到山脚了");
-    expect((await screen.findByRole("status")).textContent).toBe("已复制");
+    const toast = await screen.findByRole("status");
+    expect(toast.textContent).toBe("已复制");
+    // 画面上看得见的轻提示，不是只给读屏的暗号字幕
+    expect(toast.className).toBe("toast");
   });
 });
 

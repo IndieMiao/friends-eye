@@ -1132,6 +1132,26 @@ button.message__body {
   stroke-linecap: round;
 }
 
+/* 底部轻提示：浮在底部入口栏或输入条上方居中，不挡点击 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tabbar-height) + var(--safe-bottom) + var(--space-4));
+  z-index: 15;
+  width: max-content;
+  max-width: min(calc(100% - var(--space-8)), var(--content-max-width));
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--font-size-footnote);
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
 /* 底部弹出的面板 */
 .sheet {
   position: fixed;

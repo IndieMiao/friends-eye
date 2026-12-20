@@ -380,6 +380,15 @@ export function Caption({ children }: { children: ReactNode }) {
   );
 }
 
+/** 底部轻提示（“已复制”“没保存成功”等）：浮在底部入口栏或输入条上方居中，不挡点击，过一会儿由页面收起。 */
+export function Toast({ children }: { children: ReactNode }) {
+  return (
+    <p className="toast" role="status">
+      {children}
+    </p>
+  );
+}
+
 interface SendStateProps {
   status: "sending" | "failed" | "sent";
   error: string | null;
