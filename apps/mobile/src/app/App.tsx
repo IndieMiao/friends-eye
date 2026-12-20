@@ -1,31 +1,40 @@
-import { useEffect, useState } from "react";
-import { fetchHealth, type HealthState } from "../api/health.js";
-
-const LABELS: Record<HealthState, string> = {
-  checking: "正在连接后端",
-  ok: "后端正常",
-  down: "连不上后端",
-};
+import { useEffect } from "react";
+import { PAGES } from "../pages/index.js";
+import { NotFoundPage } from "../pages/NotFoundPage.js";
+import { normalizePath } from "../router/path.js";
+import { RouterProvider, useRouter } from "../router/Router.js";
+import { TabBar } from "../ui/TabBar.js";
+import { CurrentRouteContext } from "./current.js";
+import { HOME_PATH, resolveRoute, TABS } from "./routes.js";
 
 export function App() {
-  const [health, setHealth] = useState<HealthState>("checking");
+  return (
+    <RouterProvider>
+      <Shell />
+    </RouterProvider>
+  );
+}
+
+function Shell() {
+  const { location, navigate } = useRouter();
+  const isRoot = normalizePath(location.pathname) === "/";
 
   useEffect(() => {
-    let active = true;
-    void fetchHealth().then((state) => {
-      if (active) setHealth(state);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (isRoot) navigate(HOME_PATH, { replace: true });
+  }, [isRoot, navigate]);
+
+  const resolved = resolveRoute(isRoot ? HOME_PATH : location.pathname);
+  const PageComponent = resolved ? PAGES[resolved.route.id] : NotFoundPage;
+  const tab = resolved?.route.tab;
 
   return (
-    <main className="home">
-      <h1>朋友眼里的我</h1>
-      <p className={`health health--${health}`} role="status" data-state={health}>
-        {LABELS[health]}
-      </p>
-    </main>
+    <CurrentRouteContext value={resolved}>
+      <div className="shell">
+        <main className="shell__main" data-shell="main" data-route={resolved?.route.id ?? "notFound"}>
+          <PageComponent key={location.pathname} />
+        </main>
+        {tab ? <TabBar tabs={TABS} current={tab} /> : null}
+      </div>
+    </CurrentRouteContext>
   );
 }

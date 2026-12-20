@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { THEME_BACKGROUND } from "./src/theme/theme.js";
 
 /** 后端地址，开发和预览时 /api 请求转发到这里。 */
 const apiTarget = process.env.FEY_API_TARGET ?? "http://127.0.0.1:3000";
@@ -10,6 +11,11 @@ const proxy = { "/api": { target: apiTarget, changeOrigin: false } };
 export default defineConfig({
   plugins: [
     react(),
+    {
+      // index.html 的 theme-color 只能写字面量，统一取 theme.ts 的值。
+      name: "fey-theme-color",
+      transformIndexHtml: (html) => html.replaceAll("%FEY_THEME_BACKGROUND%", THEME_BACKGROUND),
+    },
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["apple-touch-icon.png"],
@@ -19,8 +25,8 @@ export default defineConfig({
         lang: "zh-CN",
         start_url: "/",
         display: "standalone",
-        background_color: "#ffffff",
-        theme_color: "#ffffff",
+        background_color: THEME_BACKGROUND,
+        theme_color: THEME_BACKGROUND,
         icons: [
           { src: "pwa-192.png", sizes: "192x192", type: "image/png" },
           { src: "pwa-512.png", sizes: "512x512", type: "image/png" },

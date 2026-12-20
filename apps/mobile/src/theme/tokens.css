@@ -1,0 +1,81 @@
+/*
+ * 设计变量：全站颜色、字号、间距、圆角和布局尺寸只在这里定义，页面和组件只引用变量。
+ * 只有深色主题，不跟随系统切换（项目记忆 ui/theme-dark-only）。
+ * --color-bg 必须和 theme.ts 的 THEME_BACKGROUND 一致。
+ */
+:root {
+  color-scheme: dark;
+
+  /* 颜色 */
+  --color-bg: #0f1115;
+  --color-surface: #181b21;
+  --color-surface-raised: #22262e;
+  --color-surface-pressed: #2a2f38;
+  --color-border: #2c313a;
+  --color-text: #eceef2;
+  --color-text-secondary: #a1a8b3;
+  --color-text-tertiary: #737b87;
+  --color-accent: #8cadff;
+  --color-accent-soft: rgba(140, 173, 255, 0.16);
+  --color-on-accent: #0f1115;
+  --color-danger: #ff8a7a;
+  --color-ok: #5dd88a;
+  --color-privacy: #ffa45c;
+  --color-image-a: #1d2128;
+  --color-image-b: #252a33;
+  --color-overlay: rgba(15, 17, 21, 0.86);
+
+  /* 字体与字号 */
+  --font-family:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Noto Sans SC", "Noto Sans CJK SC", sans-serif,
+    "Apple Color Emoji", "Noto Color Emoji";
+  --font-size-caption: 11px;
+  --font-size-footnote: 13px;
+  --font-size-body: 15px;
+  --font-size-title: 17px;
+  --font-size-large: 22px;
+  /* iOS 输入框字号小于 16px 时聚焦会放大页面 */
+  --font-size-input: 16px;
+  --line-height-tight: 1.25;
+  --line-height-body: 1.5;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 600;
+
+  /* 间距 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 圆角 */
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+  --radius-full: 999px;
+
+  /* 尺寸与布局 */
+  --tap-min: 44px;
+  --icon-size: 24px;
+  --avatar-size: 40px;
+  --avatar-size-s: 28px;
+  --avatar-size-l: 64px;
+  --navbar-height: 44px;
+  --tabbar-height: 56px;
+  --content-max-width: 600px;
+  --photo-aspect: 4 / 3;
+  --viewfinder-aspect: 3 / 4;
+  --border-width: 1px;
+  --focus-ring-width: 2px;
+  --blur-bar: 12px;
+  --opacity-disabled: 0.45;
+
+  /* 刘海和底部安全区（需要 viewport-fit=cover） */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}

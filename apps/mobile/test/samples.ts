@@ -1,0 +1,18 @@
+import { ROUTES } from "../src/app/routes.js";
+import { buildPath } from "../src/router/path.js";
+
+/** 每个路由参数的样例值，对应占位数据里存在的条目。 */
+export const SAMPLE_PARAMS: Record<string, string> = {
+  groupId: "g1",
+  photoId: "p1",
+  memberId: "m2",
+  codeId: "c1",
+  messageId: "p1",
+  code: "FEY7Q2K",
+  itemId: "i1",
+  entryId: "e1",
+  kind: "photo",
+  targetId: "p1",
+};
+
+export const SAMPLE_PATHS = ROUTES.map((route) => ({ route, path: buildPath(route.path, SAMPLE_PARAMS) }));

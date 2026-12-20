@@ -7,7 +7,7 @@ export default mergeConfig(
     test: {
       name: "mobile",
       environment: "jsdom",
-      include: ["test/**/*.test.tsx"],
+      include: ["test/**/*.test.{ts,tsx}"],
     },
   }),
 );
