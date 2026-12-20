@@ -70,14 +70,18 @@ jobs:
         with:
           node-version: 24
       - name: install
-        run: 'true'
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
       - name: build
-        run: 'true'
+        run: pnpm build
       - name: test
-        run: 'true'
+        run: pnpm test
       - name: lint
-        run: 'true'
+        run: pnpm lint
       - name: deps
-        run: 'true'
+        run: pnpm check:deps
       - name: e2e
-        run: 'true'
+        run: |
+          pnpm exec playwright install --with-deps chromium webkit
+          pnpm e2e

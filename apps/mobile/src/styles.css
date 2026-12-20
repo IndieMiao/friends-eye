@@ -1,0 +1,43 @@
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Noto Sans SC", sans-serif;
+  color: #1f2328;
+  background: #ffffff;
+}
+
+body {
+  margin: 0;
+}
+
+.home {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: calc(env(safe-area-inset-top) + 48px) 24px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.home h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.health {
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 15px;
+  background: #f0f1f3;
+}
+
+.health--ok {
+  background: #e6f4ea;
+  color: #1a7f37;
+}
+
+.health--down {
+  background: #fdecea;
+  color: #b42318;
+}

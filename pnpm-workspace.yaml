@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+# 依赖的安装脚本默认不运行，这里逐个列出。
+# esbuild 的平台二进制由 optionalDependencies 提供，不需要它的 postinstall；
+# better-sqlite3 要在安装时下载或编译 SQLite 原生模块。
+allowBuilds:
+  esbuild: false
+  better-sqlite3: true
