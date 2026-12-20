@@ -17,15 +17,22 @@
 import { type NotoArt, notoArt, notoWithin } from "./noto.js";
 
 export const TAP_FX_MS = 600;
-export const WITHDRAW_FX_MS = 240;
+export const WITHDRAW_FX_MS = 320;
+/** 撤回到 0 人时按钮的退场（FEY-C-50）：先鼓一下再缩小落下；减少动态效果时原地淡出。 */
+export const VANISH_MS = 480;
+export const REDUCED_FADE_MS = 320;
+/** 退场时旁边的按钮等替身缩一会儿，再滑到新位置。 */
+export const MAKE_ROOM_DELAY_MS = 240;
+export const MAKE_ROOM_MS = 300;
 export const BURST_MS = 1600;
 export const REDUCED_BURST_MS = 900;
 /** 别人看到时粒子数是自己发的 70%。 */
 export const OTHERS_STRENGTH = 0.7;
 /** 别人发的排队，最多排 3 个，超出的不播。 */
 export const QUEUE_LIMIT = 3;
-/** 次数用完的提示停多久。 */
+/** 次数用完的提示停多久；按住的表情变灰多久。 */
 export const OUT_PILL_MS = 1600;
+export const OUT_DIM_MS = 700;
 /** 暗号含义字幕：从回应条右侧弹出，停 0.8 秒后淡出，共 1.3 秒（设计说明第 4、6 节，原型 codeTag）。 */
 export const TAGLINE_MS = 1300;
 const TAGLINE_PEAK = 1.15;
@@ -104,11 +111,24 @@ function haptic(pattern: number | number[]): void {
 let back: HTMLCanvasElement | null = null;
 let front: HTMLDivElement | null = null;
 
-function frontLayer(): HTMLDivElement {
+function makeFront(): HTMLDivElement {
+  const layer = document.createElement("div");
+  layer.className = "fx-front";
+  layer.setAttribute("aria-hidden", "true");
+  return layer;
+}
+
+/** 前层。within 是底部面板时放进面板里（面板盖在页面前层上面），浮层才看得见。 */
+function frontLayer(within: Element | null = null): HTMLDivElement {
+  if (within) {
+    const own = within.querySelector<HTMLDivElement>(":scope > .fx-front");
+    if (own) return own;
+    const layer = makeFront();
+    within.append(layer);
+    return layer;
+  }
   if (!front?.isConnected) {
-    front = document.createElement("div");
-    front.className = "fx-front";
-    front.setAttribute("aria-hidden", "true");
+    front = makeFront();
     document.body.append(front);
   }
   return front;
@@ -136,10 +156,10 @@ function sizeCanvas(): void {
 }
 
 /** 前层里一次动效的容器：页面滚动时跟着内容走。 */
-function scene(): { root: HTMLDivElement; remove: () => void } {
+function scene(within: Element | null = null): { root: HTMLDivElement; remove: () => void } {
   const root = document.createElement("div");
   root.className = "fx-scene";
-  frontLayer().append(root);
+  frontLayer(within).append(root);
   const startY = window.scrollY;
   const follow = () => {
     root.style.transform = `translateY(${startY - window.scrollY}px)`;
@@ -649,52 +669,117 @@ export function tapFx(chip: HTMLElement, emoji: string, isNew: boolean): Promise
   return sleep(TAP_FX_MS);
 }
 
-/** 撤回：按钮缩一下再回来，计数往下滚，散开几个灰点。 */
-export function withdrawFx(chip: HTMLElement): Promise<void> {
-  if (!fxSupported() || reducedMotion()) return Promise.resolve();
-  rollCount(chip, false);
-  chip.animate([{ transform: "scale(1)" }, { transform: "scale(0.84)", offset: 0.4 }, { transform: "scale(1)" }], {
-    duration: 220,
-    easing: "ease-out",
-  });
-  const c = box(chip);
+function greyPuff(c: Box, count: number, speed: number): void {
   const grey = token("color-text-tertiary");
-  for (let index = 0; index < 5; index += 1) {
+  for (let index = 0; index < count; index += 1) {
     const angle = rnd(0, Math.PI * 2);
     spawn({
       kind: "dot",
       x: c.cx,
       y: c.cy,
-      vx: Math.cos(angle) * 60,
-      vy: Math.sin(angle) * 60,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
       drag: 0.9,
-      size: 1.6,
+      size: 1.8,
       color: grey,
-      life: 0.35,
+      life: 0.45,
     });
   }
+}
+
+/** 撤回（还有别人点着）：按钮瘪一下、歪一下再回来，计数往下滚，散开几个灰点；减少动态效果时淡一下。 */
+export function withdrawFx(chip: HTMLElement): Promise<void> {
+  if (!fxSupported()) return Promise.resolve();
+  if (reducedMotion()) {
+    chip.animate([{ opacity: 1 }, { opacity: 0.45, offset: 0.4 }, { opacity: 1 }], { duration: REDUCED_FADE_MS });
+    return sleep(REDUCED_FADE_MS);
+  }
+  rollCount(chip, false);
+  chip.animate(
+    [
+      { transform: "scale(1)" },
+      { transform: "scale(0.78) rotate(-5deg)", offset: 0.35 },
+      { transform: "scale(1.04) rotate(2deg)", offset: 0.7 },
+      { transform: "scale(1)" },
+    ],
+    { duration: WITHDRAW_FX_MS, easing: "ease-out" },
+  );
+  greyPuff(box(chip), 6, 70);
   return sleep(WITHDRAW_FX_MS);
 }
 
-/** 撤回到 0 人时按钮马上从回应条里拿掉：先在原处放一个替身缩小消失（0.2 秒）。 */
-export function vanishFx(chip: HTMLElement): void {
-  if (!fxSupported() || reducedMotion()) return;
+/**
+ * 撤回到 0 人时按钮马上从回应条里拿掉：原处放一个替身退场（0.48 秒：先鼓起来、再缩小往下落、淡掉，散开灰点）；
+ * 减少动态效果时替身原地淡出（0.32 秒）。旁边的按钮怎么让位见 makeRoomFx。返回退场播完的时刻。
+ */
+export function vanishFx(chip: HTMLElement): Promise<void> {
+  if (!fxSupported()) return Promise.resolve();
+  const reduced = reducedMotion();
   const c = box(chip);
   const { root, remove } = scene();
   const ghost = chip.cloneNode(true) as HTMLElement;
   ghost.classList.add("fx-ghost");
   ghost.removeAttribute("id");
   root.append(ghost);
-  ghost.style.transform = `translate(${c.x}px, ${c.y}px)`;
-  ghost
-    .animate(
-      [
-        { transform: `translate(${c.x}px, ${c.y}px) scale(1)`, opacity: 1 },
-        { transform: `translate(${c.x}px, ${c.y}px) scale(0.6)`, opacity: 0 },
-      ],
-      { duration: 200, easing: "ease-in", fill: "forwards" },
-    )
+  const place = `translate(${c.x}px, ${c.y}px)`;
+  ghost.style.transform = place;
+  const frames = reduced
+    ? [{ opacity: 1 }, { opacity: 0 }]
+    : [
+        { transform: `${place} scale(1)`, opacity: 1 },
+        { transform: `${place} translateY(-3px) scale(1.15) rotate(-6deg)`, opacity: 1, offset: 0.2 },
+        { transform: `${place} translateY(3px) scale(0.5) rotate(5deg)`, opacity: 0.7, offset: 0.5 },
+        { transform: `${place} translateY(10px) scale(0.15) rotate(10deg)`, opacity: 0 },
+      ];
+  if (!reduced) {
+    const glyph = ghost.querySelector<HTMLElement>(".chip__emoji");
+    glyph?.animate(
+      [{ transform: "none" }, { transform: "rotate(-16deg)", offset: 0.3 }, { transform: "rotate(12deg) scale(0.9)" }],
+      { duration: VANISH_MS, easing: "ease-in", fill: "forwards" },
+    );
+    window.setTimeout(() => greyPuff(c, 8, 80), VANISH_MS * 0.5);
+  }
+  return ghost
+    .animate(frames, { duration: reduced ? REDUCED_FADE_MS : VANISH_MS, easing: "ease-in", fill: "forwards" })
     .finished.then(remove, remove);
+}
+
+/** 回应条里每个按钮的位置：撤回前记下，按钮拿掉以后旁边的按钮从这里滑过去。 */
+export type ChipLayout = Map<HTMLElement, DOMRect>;
+
+export function chipLayout(bar: HTMLElement | null, leaving: HTMLElement | null): ChipLayout {
+  const layout: ChipLayout = new Map();
+  if (!bar) return layout;
+  for (const chip of chipsOf(bar)) if (chip !== leaving) layout.set(chip, chip.getBoundingClientRect());
+  return layout;
+}
+
+const MAKE_ROOM = "fx-make-room";
+
+/**
+ * 撤回的按钮拿掉以后，位置变了的按钮先在原处停一会儿（等替身缩小），再滑到新位置；
+ * 减少动态效果时不滑，在新位置淡入。同一次点击里回应条重排了几次也都从撤回前的位置出发。
+ */
+export function makeRoomFx(before: ChipLayout): void {
+  if (!fxSupported()) return;
+  const reduced = reducedMotion();
+  for (const [chip, was] of before) {
+    if (!chip.isConnected) continue;
+    for (const animation of chip.getAnimations()) if (animation.id === MAKE_ROOM) animation.cancel();
+    const now = chip.getBoundingClientRect();
+    const dx = was.left - now.left;
+    const dy = was.top - now.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    const animation = reduced
+      ? chip.animate([{ opacity: 0 }, { opacity: 1 }], { duration: REDUCED_FADE_MS, easing: "ease-in" })
+      : chip.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+          duration: MAKE_ROOM_MS,
+          delay: MAKE_ROOM_DELAY_MS,
+          easing: "ease-in-out",
+          fill: "backwards",
+        });
+    animation.id = MAKE_ROOM;
+  }
 }
 
 /** 没点上、没撤回、超级回应没发出去：恢复原样后按钮轻轻抖一下。 */
@@ -775,6 +860,104 @@ function rowSpot(
   return { spot: [Math.max(left, flush), y], clear: false };
 }
 
+/** 回应条里的按钮按行分组，从上到下。 */
+function chipLines(bar: HTMLElement): Box[][] {
+  const lines: Box[][] = [];
+  for (const chip of chipsOf(bar).map(box)) {
+    if (chip.w === 0) continue;
+    const line = lines.at(-1);
+    const first = line?.[0];
+    if (line && first && chip.y < first.b && chip.b > first.y) line.push(chip);
+    else lines.push([chip]);
+  }
+  return lines;
+}
+
+const overlapsY = (a: Box, b: Box) => a.y < b.b && a.b > b.y;
+
+/**
+ * 暗号含义字幕的位置（左上角），放满时也不盖住旁边的回应块（FEY-C-50）：
+ * 1. 点的表情所在那一行：别人的消息、照片卡放在最后一个按钮右边；自己的消息先试第一个按钮左边，再试最后一个按钮右边；
+ * 2. 回应条的其它行（先往下、再往上），同样只放在按钮外面的空处；
+ * 3. 都放不下：在回应条下面新起一行（room 是这一行要撑开的高度），别人的、照片卡靠左，自己的靠右。
+ * 不越过同一行里回应条后面的东西（照片卡的“💬 N 条评论”、评论的“回复”），照片卡上也不出卡片。
+ */
+function taglineSpot(
+  parts: BurstHost | null,
+  anchor: HTMLElement,
+  width: number,
+  height: number,
+): { spot: Spot; room: number } {
+  const own = box(anchor);
+  const lines = parts ? chipLines(parts.bar) : [];
+  if (!parts || !lines.length) return { spot: [own.r + ROW_GAP, own.cy - height / 2], room: 0 };
+  const bar = box(parts.bar);
+  const card = parts.host.classList.contains("card") ? box(parts.bubble) : null;
+  const mine = parts.mine && !card;
+  const left = card ? card.x + LABEL_INSET : EDGE;
+  const edge = card ? card.r - LABEL_INSET : mine ? bar.r : document.documentElement.clientWidth - EDGE;
+  const sibling = parts.bar.nextElementSibling;
+  const next = sibling ? box(sibling) : null;
+  const rightOf = (line: Box) =>
+    next && next.w > 0 && overlapsY(next, line) ? Math.min(edge, next.x - ROW_GAP) : edge;
+  const at = Math.max(
+    0,
+    lines.findIndex((line) => line.some((chip) => overlapsY(chip, own))),
+  );
+  const indexes = [...lines.keys()];
+  const order = [...indexes.slice(at), ...indexes.slice(0, at).reverse()];
+  for (const index of order) {
+    const line = lines[index] as Box[];
+    const first = line[0] as Box;
+    const last = line.at(-1) as Box;
+    const y = first.cy - height / 2;
+    // 和按钮之间留 8px，挤一点时最少留 4px（贴着边放）。
+    const before = Math.max(left, first.x - ROW_GAP - width);
+    if (mine && before + width <= first.x - ROW_GAP / 2) return { spot: [before, y], room: 0 };
+    const after = Math.min(last.r + ROW_GAP, rightOf(first) - width);
+    if (after >= last.r + ROW_GAP / 2) return { spot: [after, y], room: 0 };
+  }
+  const gap = Number.parseFloat(getComputedStyle(parts.bar).rowGap) || ROW_GAP;
+  const lineHeight = Math.max(height, lines.at(-1)?.[0]?.h ?? 0);
+  const x = mine ? Math.max(left, bar.r - width) : Math.max(left, Math.min(edge - width, bar.x));
+  return { spot: [x, bar.b + gap + (lineHeight - height) / 2], room: gap + lineHeight };
+}
+
+/** 字幕新起一行时：先用多久把这一行撑开（字幕晚这么久再弹出，不压到下一条），字幕从什么时刻开始淡出时收回。 */
+const LINE_OPEN_MS = 100;
+const LINE_CLOSE = 0.82;
+
+/**
+ * 回应条下面撑开 room 高的一行给字幕，后面的内容往下让，字幕淡出时收回。回应条和评论入口、“回复”并排时撑开
+ * 它们所在的那一行，旁边的东西不跟着挪。撑开后这一行被底部输入条挡住时（最后一条）把它滚出来。
+ */
+function makeLine(parts: BurstHost, room: number): void {
+  const parent = parts.bar.parentElement;
+  const holder = parent && getComputedStyle(parent).flexDirection === "row" ? parent : parts.bar;
+  const base = Number.parseFloat(getComputedStyle(holder).marginBottom) || 0;
+  const open = `${base + room}px`;
+  const total = LINE_OPEN_MS + TAGLINE_MS;
+  const growing = holder.animate(
+    [
+      { marginBottom: `${base}px`, easing: "ease-out" },
+      { marginBottom: open, offset: LINE_OPEN_MS / total },
+      { marginBottom: open, offset: (LINE_OPEN_MS + TAGLINE_MS * LINE_CLOSE) / total, easing: "ease-in-out" },
+      { marginBottom: `${base}px` },
+    ],
+    { duration: total },
+  );
+  const reveal = () => {
+    if (!parts.bar.isConnected) return;
+    const footer = document.querySelector(".page-footer")?.getBoundingClientRect().top ?? window.innerHeight;
+    const below = parts.bar.getBoundingClientRect().bottom + room + ROW_GAP - footer;
+    if (below > 0) window.scrollBy({ top: below, behavior: reducedMotion() ? "auto" : "smooth" });
+  };
+  void growing.ready.then(
+    () => window.setTimeout(reveal, LINE_OPEN_MS),
+    () => undefined,
+  );
+}
+
 interface Floating {
   element: HTMLElement;
   /** after 毫秒后淡出（0.18 秒）；已经约好更早的就不变。 */
@@ -784,18 +967,34 @@ interface Floating {
 /** 正在显示的次数气泡：超级回应要放盖章字、发送人时，先让它在盖章字出现前淡出，两者不叠在一起。 */
 let shownPill: Floating | null = null;
 
+/** 按键正上方，左右居中、不出屏幕；上面放不下就放在下面。表情面板里的浮层用（手指挡住的是按键下半边）。 */
+function aboveSpot(anchor: HTMLElement, width: number, height: number): Spot {
+  const own = box(anchor);
+  const x = Math.max(EDGE, Math.min(document.documentElement.clientWidth - EDGE - width, own.cx - width / 2));
+  const y = own.y - ROW_GAP - height;
+  return [x, y >= EDGE ? y : own.b + ROW_GAP];
+}
+
 /**
  * 次数气泡：蓄力时出现在回应条那一行（位置见 rowSpot）。那一行挤得放不下、只能盖住按下的表情（手指正按着）时，
  * 改成紧凑的样子（只留 ✦ 和次数点，data-compact）再放一次。
  */
-function pill(parts: BurstHost | null, anchor: HTMLElement, content: (element: HTMLElement) => void, out: boolean) {
-  const { root, remove } = scene();
+function pill(
+  parts: BurstHost | null,
+  anchor: HTMLElement,
+  content: (element: HTMLElement) => void,
+  out: boolean,
+  within: Element | null = null,
+) {
+  const { root, remove } = scene(within);
   const element = document.createElement("div");
   element.className = "fx-pill";
   if (out) element.dataset.tone = "out";
   content(element);
   root.append(element);
-  let placed = rowSpot(parts, anchor, element.offsetWidth, element.offsetHeight);
+  let placed = within
+    ? { spot: aboveSpot(anchor, element.offsetWidth, element.offsetHeight), clear: true }
+    : rowSpot(parts, anchor, element.offsetWidth, element.offsetHeight);
   if (!placed.clear && !out) {
     element.dataset.compact = "true";
     content(element);
@@ -846,8 +1045,11 @@ export function taglineFx(parts: BurstHost | null, anchor: HTMLElement, text: st
   element.textContent = text;
   root.append(element);
   // 按弹出时最大的样子（1.15 倍，从左边中点放大）留位置，放大时也不碰评论入口。
-  const [x, y] = rowSpot(parts, anchor, element.offsetWidth * TAGLINE_PEAK, element.offsetHeight).spot;
+  const { spot, room } = taglineSpot(parts, anchor, element.offsetWidth * TAGLINE_PEAK, element.offsetHeight);
+  const [x, y] = spot;
   element.style.translate = `${x}px ${y}px`;
+  const delay = parts && room > 0 ? LINE_OPEN_MS : 0;
+  if (parts && delay) makeLine(parts, room);
   const frames = reducedMotion()
     ? [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
     : [
@@ -857,7 +1059,9 @@ export function taglineFx(parts: BurstHost | null, anchor: HTMLElement, text: st
         { opacity: 1, transform: "scale(1)", offset: 0.82 },
         { opacity: 0, transform: "translateY(-6px) scale(0.95)" },
       ];
-  element.animate(frames, { duration: TAGLINE_MS, easing: "ease-out", fill: "forwards" }).finished.then(remove, remove);
+  element
+    .animate(frames, { duration: TAGLINE_MS, delay, easing: "ease-out", fill: "both" })
+    .finished.then(remove, remove);
 }
 
 function dots(element: HTMLElement, limit: number, remaining: number): void {
@@ -876,15 +1080,40 @@ function pillLabel(element: HTMLElement): string {
   return element.dataset.compact ? "✦" : "✦ 超级回应";
 }
 
-/** 次数用完时长按：按钮摇头，回应条旁出现“今天的超级回应用完了”，停 1.6 秒，不进入蓄力。 */
+/**
+ * 次数用完时长按（FEY-C-50）：一到该蓄力的时刻，按钮摇头、变灰一下，旁边弹出“今天的超级回应用完了”，停 1.6 秒，不进入蓄力。
+ * 回应条上弹在那一行（位置同次数气泡）；长按面板、全部表情面板里弹在按住的表情上方（放在面板里，不被面板盖住），
+ * 全部表情面板的次数行同时摇一下、字变红一下。
+ * 减少动态效果时不摇，按钮淡一下，提示原地淡入淡出。
+ */
 export function outOfQuotaFx(element: HTMLElement, parts: BurstHost | null, panelRow: HTMLElement | null): void {
   haptic([10, 40, 10]);
   if (!fxSupported()) return;
-  if (!reducedMotion()) shakeNo(element);
-  if (panelRow) {
-    if (!reducedMotion()) shakeNo(panelRow);
-    return;
+  const reduced = reducedMotion();
+  if (reduced) {
+    element.animate([{ opacity: 1 }, { opacity: 0.45, offset: 0.3 }, { opacity: 1 }], { duration: OUT_DIM_MS });
+  } else {
+    shakeNo(element);
+    const grey = "grayscale(1) brightness(0.7)";
+    element.animate(
+      [{ filter: "none" }, { filter: grey, offset: 0.2 }, { filter: grey, offset: 0.7 }, { filter: "none" }],
+      {
+        duration: OUT_DIM_MS,
+      },
+    );
   }
+  if (panelRow) {
+    if (!reduced) shakeNo(panelRow);
+    const label = panelRow.querySelector('[data-ui="super-quota"]');
+    if (label) {
+      const danger = token("color-danger");
+      label.animate([{ color: danger }, { color: danger, offset: 0.7 }, { color: getComputedStyle(label).color }], {
+        duration: OUT_PILL_MS,
+      });
+    }
+  }
+  // 连着按：上一个提示马上淡掉，不叠两个。
+  if (shownPill?.element.dataset.tone === "out") shownPill.fade(0);
   const shown = pill(
     parts,
     element,
@@ -892,6 +1121,7 @@ export function outOfQuotaFx(element: HTMLElement, parts: BurstHost | null, pane
       pillElement.textContent = "今天的超级回应用完了";
     },
     true,
+    element.closest(".sheet"),
   );
   shown.fade(OUT_PILL_MS);
 }
