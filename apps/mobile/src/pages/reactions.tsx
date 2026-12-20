@@ -6,8 +6,6 @@ import {
   REACTION_TARGET_TYPES,
   type ReactionCount,
   type ReactionRosterResponse,
-  type ReactionSummary,
-  type ReactionTarget,
   type ReactionTargetType,
 } from "@friends-eye/shared";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -28,7 +26,7 @@ import { Page } from "../app/Page.js";
 import { parentPath, pathTo } from "../app/routes.js";
 import { useLeaveGuard, useRouter } from "../router/Router.js";
 import { useCodewordHint } from "../state/codewordHints.js";
-import { foldCounts, type ReactionPop, type ReactionScope, useReactionScope } from "../state/reactions.js";
+import { foldCounts, type ReactionPop, type ReactionScope } from "../state/reactions.js";
 import {
   adjustQuota,
   currentQuota,
@@ -67,7 +65,6 @@ import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
-import { ReactionSheet } from "./reactionSheet.js";
 import { reportPath } from "./reportTarget.js";
 
 export { CAPTION_MS } from "../state/reactions.js";
@@ -444,26 +441,6 @@ export function ReactionCaption({ scope }: { scope: ReactionScope }) {
       {caption.emoji} {caption.codeword.meaning}
       {caption.codeword.description ? ` · ${caption.codeword.description}` : null}
     </Caption>
-  );
-}
-
-interface ReactionBarProps {
-  groupId: string;
-  target: ReactionTarget;
-  /** 页面从服务器读到的这条内容的回应条。 */
-  summary: ReactionSummary;
-}
-
-/** 不带长按、双击的内容（评论和回复）下的回应条：🙂＋ 打开全部表情面板。 */
-export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
-  const scope = useReactionScope(groupId, target, summary);
-  const [panel, setPanel] = useState(false);
-  return (
-    <>
-      <ReactionStrip scope={scope} onAdd={() => setPanel(true)} />
-      <ReactionCaption scope={scope} />
-      {panel ? <ReactionSheet scope={scope} start="emoji" onClose={() => setPanel(false)} /> : null}
-    </>
   );
 }
 
