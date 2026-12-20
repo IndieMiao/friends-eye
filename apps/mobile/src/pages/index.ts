@@ -1,0 +1,75 @@
+import type { ComponentType } from "react";
+import type { RouteId } from "../app/routes.js";
+import { CameraPage, ComposePage } from "./camera.js";
+import {
+  ChatsPage,
+  ContributePage,
+  ContributeToPage,
+  GroupCodeEditPage,
+  GroupCodeNewPage,
+  GroupCodesPage,
+  GroupInvitePage,
+  GroupInvitesPage,
+  GroupMembersPage,
+  GroupNewPage,
+  GroupPage,
+  GroupSettingsPage,
+  MemberProfilePage,
+  PhotoPage,
+  PhotoWithdrawPage,
+  ReactionsPage,
+} from "./chats.js";
+import { InviteImpressionPage, InviteJoinedPage, InvitePage } from "./invite.js";
+import {
+  BlockedPage,
+  EntryPage,
+  HiddenPage,
+  InboxItemPage,
+  InboxPage,
+  MePage,
+  MyReportsPage,
+  PostsPage,
+  PreviewPage,
+  SentPage,
+  SettingsPage,
+} from "./me.js";
+import { PhotosPage } from "./photos.js";
+import { ReportPage } from "./report.js";
+
+/** 路由编号到页面组件。少登记一个路由编译就会报错。 */
+export const PAGES: Record<RouteId, ComponentType> = {
+  photos: PhotosPage,
+  chats: ChatsPage,
+  groupNew: GroupNewPage,
+  group: GroupPage,
+  groupSettings: GroupSettingsPage,
+  groupInvite: GroupInvitePage,
+  groupInvites: GroupInvitesPage,
+  groupCodes: GroupCodesPage,
+  groupCodeNew: GroupCodeNewPage,
+  groupCodeEdit: GroupCodeEditPage,
+  groupMembers: GroupMembersPage,
+  memberProfile: MemberProfilePage,
+  photo: PhotoPage,
+  photoWithdraw: PhotoWithdrawPage,
+  reactions: ReactionsPage,
+  contribute: ContributePage,
+  contributeTo: ContributeToPage,
+  invite: InvitePage,
+  inviteImpression: InviteImpressionPage,
+  inviteJoined: InviteJoinedPage,
+  camera: CameraPage,
+  compose: ComposePage,
+  me: MePage,
+  inbox: InboxPage,
+  inboxItem: InboxItemPage,
+  entry: EntryPage,
+  hidden: HiddenPage,
+  posts: PostsPage,
+  preview: PreviewPage,
+  settings: SettingsPage,
+  blocked: BlockedPage,
+  sent: SentPage,
+  myReports: MyReportsPage,
+  report: ReportPage,
+};
