@@ -1,17 +1,94 @@
+import type { PhotoFeedItem } from "@friends-eye/shared";
+import { useEffect, useState } from "react";
+import { fetchPhotoFeed } from "../api/chat.js";
+import type { ApiFailure } from "../api/client.js";
 import { Page } from "../app/Page.js";
-import { PHOTOS } from "../placeholder/data.js";
-import { Empty } from "../ui/atoms.js";
-import { PhotoCard } from "./parts.js";
+import { Button, Empty } from "../ui/atoms.js";
+import { PhotoPost } from "./chatParts.js";
 
-/** B5 照片：各群照片按时间排，群名标签放在左上。 */
+type FeedState =
+  | { state: "loading" }
+  | { state: "error"; failure: ApiFailure }
+  | { state: "ok"; photos: PhotoFeedItem[]; hasMore: boolean; loadingMore: boolean; moreError: boolean };
+
+/** B5 照片：我所在各群、入群后发的照片，从新到旧，群名标签放在左上；点进对应群里的讨论。 */
 export function PhotosPage() {
-  return (
-    <Page title="照片">
-      {PHOTOS.length ? (
-        PHOTOS.map((photo) => <PhotoCard key={photo.id} photo={photo} showGroup />)
-      ) : (
-        <Empty>没有照片</Empty>
-      )}
-    </Page>
-  );
+  const [feed, setFeed] = useState<FeedState>({ state: "loading" });
+  const [round, setRound] = useState(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: round 用来手动重读。
+  useEffect(() => {
+    let live = true;
+    setFeed({ state: "loading" });
+    fetchPhotoFeed().then((result) => {
+      if (!live) return;
+      setFeed(
+        result.ok
+          ? {
+              state: "ok",
+              photos: result.data.photos,
+              hasMore: result.data.hasMore,
+              loadingMore: false,
+              moreError: false,
+            }
+          : { state: "error", failure: result },
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [round]);
+
+  const loadMore = async () => {
+    if (feed.state !== "ok" || feed.loadingMore) return;
+    const last = feed.photos.at(-1);
+    if (!last) return;
+    setFeed({ ...feed, loadingMore: true, moreError: false });
+    const result = await fetchPhotoFeed({ before: last.id });
+    setFeed((now) => {
+      if (now.state !== "ok") return now;
+      if (!result.ok) return { ...now, loadingMore: false, moreError: true };
+      const known = new Set(now.photos.map((photo) => photo.id));
+      return {
+        ...now,
+        photos: [...now.photos, ...result.data.photos.filter((photo) => !known.has(photo.id))],
+        hasMore: result.data.hasMore,
+        loadingMore: false,
+      };
+    });
+  };
+
+  let body = null;
+  if (feed.state === "error" && feed.failure.error.error === "network") {
+    body = (
+      <>
+        <Empty>网络连不上</Empty>
+        <div className="actions">
+          <Button variant="secondary" onClick={() => setRound((value) => value + 1)}>
+            重试
+          </Button>
+        </div>
+      </>
+    );
+  } else if (feed.state === "error") {
+    body = <Empty>{feed.failure.status === 401 ? "没有登录" : "没有照片"}</Empty>;
+  } else if (feed.state === "ok" && feed.photos.length === 0) {
+    body = <Empty>没有照片</Empty>;
+  } else if (feed.state === "ok") {
+    body = (
+      <>
+        {feed.photos.map((photo) => (
+          <PhotoPost key={photo.id} photo={photo} group={photo.group} />
+        ))}
+        {feed.hasMore ? (
+          <div className="actions">
+            <Button variant="secondary" disabled={feed.loadingMore} onClick={() => void loadMore()}>
+              {feed.moreError ? "没读到，重试" : "更早的照片"}
+            </Button>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+  return <Page title="照片">{body}</Page>;
 }

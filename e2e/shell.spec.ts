@@ -54,12 +54,12 @@ test("根地址进入照片首页，四个入口可切换且当前入口高亮",
 });
 
 test("子页能返回：应用内退回上一页，深链接退到上级页面", async ({ page }) => {
-  await page.goto("/chats");
-  await page.getByRole("link", { name: /深夜食堂/ }).click();
-  await expect(page).toHaveURL(/\/groups\/g1$/);
+  await page.goto("/me");
+  await page.getByRole("link", { name: "设置" }).click();
+  await expect(page).toHaveURL(/\/me\/settings$/);
   await expect(tabBar(page)).toHaveCount(0);
   await page.getByRole("button", { name: "返回" }).click();
-  await expect(page).toHaveURL(/\/chats$/);
+  await expect(page).toHaveURL(/\/me$/);
 
   await page.goto("/groups/g1/settings");
   await page.getByRole("button", { name: "返回" }).click();

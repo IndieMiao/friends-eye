@@ -20,7 +20,7 @@ import { useCopy } from "../ui/copy.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
 import { inviteStatusText } from "./inviteText.js";
-import { InviteHead } from "./parts.js";
+import { InviteHead, UnavailablePage } from "./parts.js";
 import { RecoveryCodeStep } from "./recovery.js";
 
 function failureText(failure: ApiFailure): string {
@@ -29,20 +29,7 @@ function failureText(failure: ApiFailure): string {
 
 /** 读不到群时（没登录、不是成员、网络）的整页提示。 */
 function GroupUnavailable({ title, failure, retry }: { title: string; failure: ApiFailure; retry: () => void }) {
-  const network = failure.error.error === "network";
-  const text = network ? "网络连不上" : failure.status === 401 ? "没有登录" : "没有这个群";
-  return (
-    <Page title={title}>
-      <Empty>{text}</Empty>
-      {network ? (
-        <div className="actions">
-          <Button variant="secondary" onClick={retry}>
-            重试
-          </Button>
-        </div>
-      ) : null}
-    </Page>
-  );
+  return <UnavailablePage title={title} failure={failure} retry={retry} missing="没有这个群" />;
 }
 
 /** A1 建群：种子用户凭建群码建群、取群名；第一次用时同时设昵称，建好后保存恢复码再去邀请。 */
