@@ -602,7 +602,10 @@ describe("新人提示“长按消息可以回应”（第 6 节）", () => {
       expect.objectContaining({ body: { event: "shown" } }),
     ]);
     fireEvent.pointerDown(document.body);
-    expect(screen.queryByText("长按消息可以回应")).toBeNull();
+    // 先淡出、占着位置（双击的第二下不会因为消息挪位置点空），过一会儿再收起
+    expect(bubbleHint.hasAttribute("data-leaving")).toBe(true);
+    expect(bubbleHint.nextElementSibling).toBe(row("我十点半才下班"));
+    await waitFor(() => expect(screen.queryByText("长按消息可以回应")).toBeNull());
   });
 
   it(`过 ${LONG_PRESS_HINT_MS / 1000} 秒自己消失；不用提示、或本群还没有别人的消息时不出现也不计数`, async () => {
@@ -616,7 +619,7 @@ describe("新人提示“长按消息可以回应”（第 6 节）", () => {
     const hide = timers.mock.calls.find(([, delay]) => delay === LONG_PRESS_HINT_MS)?.[0];
     timers.mockRestore();
     act(() => (hide as () => void)());
-    expect(screen.queryByText("长按消息可以回应")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("长按消息可以回应")).toBeNull());
     cleanup();
 
     resetGroupReactions();

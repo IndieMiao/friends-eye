@@ -1480,7 +1480,12 @@ body:has(.sheet[data-ui="message-panel"]) .shell .shell__main {
   background: var(--color-surface-raised);
   color: var(--color-text);
   font-size: var(--font-size-footnote);
+  transition: opacity var(--duration-fade) ease-out;
   animation: fade-in var(--duration-fade) ease-out;
+}
+
+.press-hint[data-leaving] {
+  opacity: 0;
 }
 
 .press-hint::after {

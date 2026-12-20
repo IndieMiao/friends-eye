@@ -245,6 +245,9 @@ const REVEAL_GAP = 16;
 /** 新人提示“长按消息可以回应”多久自己消失（毫秒）。 */
 export const LONG_PRESS_HINT_MS = 6000;
 
+/** 新人提示淡出后占着位置多久才收起（毫秒）：比双击两下的间隔长，第二下不会因为消息挪位置而点空。 */
+const HINT_COLLAPSE_MS = 600;
+
 /** 开始听滚动收起新人提示之前等多久（毫秒），避开第一次读到时自动滚到底。 */
 const HINT_SCROLL_GRACE_MS = 500;
 
@@ -257,9 +260,9 @@ const PhotoRepliesContext = createContext<readonly string[]>([]);
  */
 function useLongPressHint(groupId: string, items: readonly TimelineItem[] | null, meId: string | null) {
   const group = useGroupReactions(groupId);
-  const [hint, setHint] = useState<{ state: "pending" } | { state: "show"; itemId: string } | { state: "done" }>({
-    state: "pending",
-  });
+  const [hint, setHint] = useState<
+    { state: "pending" } | { state: "show" | "leaving"; itemId: string } | { state: "done" }
+  >({ state: "pending" });
   const ready = hint.state === "pending" && items !== null && meId !== null && group.settings !== null;
   // 每次进群只决定、只记一次（开发模式下副作用会跑两遍）。
   const decided = useRef(false);
@@ -279,7 +282,8 @@ function useLongPressHint(groupId: string, items: readonly TimelineItem[] | null
   const showing = hint.state === "show";
   useEffect(() => {
     if (!showing) return;
-    const done = () => setHint({ state: "done" });
+    // 先淡出、占着位置，等这一下点按（可能是双击的第一下）走完再收起，免得消息挪位置点空。
+    const done = () => setHint((now) => (now.state === "show" ? { ...now, state: "leaving" } : now));
     const timer = window.setTimeout(done, LONG_PRESS_HINT_MS);
     const grace = window.setTimeout(
       () => window.addEventListener("scroll", done, { passive: true, once: true }),
@@ -294,7 +298,14 @@ function useLongPressHint(groupId: string, items: readonly TimelineItem[] | null
     };
   }, [showing]);
 
-  return hint.state === "show" ? hint.itemId : null;
+  const leaving = hint.state === "leaving";
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setHint({ state: "done" }), HINT_COLLAPSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+
+  return hint.state === "show" || hint.state === "leaving" ? { itemId: hint.itemId, leaving } : null;
 }
 
 /** 群聊展示模式的参数：start 是翻到最早时放在最上面的一行（“某人 拉你进了群”）。 */
@@ -367,7 +378,8 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
       ) : null}
       {items.length === 0 && pending.length === 0 ? <Empty>没有消息</Empty> : null}
       {items.map((item) => {
-        const hint = item.id === hintFor ? <LongPressHint key={`hint-${item.id}`} /> : null;
+        const hint =
+          item.id === hintFor?.itemId ? <LongPressHint key={`hint-${item.id}`} leaving={hintFor.leaving} /> : null;
         if (item.kind === "text")
           return [hint, <TextBubble key={item.id} item={item} mine={item.author.id === meId} />];
         if (item.kind === "photo") {
@@ -408,9 +420,9 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
 }
 
 /** 新人提示的小气泡，小箭头朝下指着下面那条消息。 */
-function LongPressHint() {
+function LongPressHint({ leaving }: { leaving: boolean }) {
   return (
-    <p className="press-hint" role="status">
+    <p className="press-hint" role="status" data-leaving={leaving || undefined}>
       长按消息可以回应
     </p>
   );
