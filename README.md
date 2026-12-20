@@ -68,3 +68,5 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | e2e     | `pnpm e2e`                       | Playwright 起后端和手机端预览，跑 iPhone 14 与 Pixel 7 两种机型；要先 `pnpm build`，首次运行前 `pnpm e2e:install` 装浏览器 |
 
 `.github/workflows/cardigan-check.yml` 的六步执行的就是这六条命令；CI 里 install 前先 `corepack enable`，e2e 前先装 Chromium 和 WebKit。
+
+检查流水线六步说明：预检和合并检查都在 GitHub 的 ubuntu-latest 上按上表顺序执行，任一步退出码非 0 即判整次检查失败，后面的步骤不再执行。
