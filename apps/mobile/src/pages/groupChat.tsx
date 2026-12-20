@@ -4,6 +4,7 @@ import {
   type PhotoComment,
   type PhotoDiscussionResponse,
   type TimelineItem,
+  type WithdrawnTimelineItem,
 } from "@friends-eye/shared";
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchGroup, fetchMe } from "../api/account.js";
@@ -277,8 +278,10 @@ function GroupTimeline({ groupId }: { groupId: string }) {
       {items.map((item) =>
         item.kind === "text" ? (
           <TextBubble key={item.id} item={item} mine={item.author.id === meId} />
-        ) : (
+        ) : item.kind === "photo" ? (
           <PhotoPost key={item.id} photo={item.photo} />
+        ) : (
+          <WithdrawnLine key={item.id} id={item.id} text={withdrawnText(item)} />
         ),
       )}
       {pending.map((entry) =>
@@ -469,7 +472,7 @@ export function PhotoPage() {
                     replyTo({
                       commentId: line.comment.id,
                       nickname: line.comment.author.nickname,
-                      excerpt: excerpt(line.comment.text),
+                      excerpt: excerpt(line.comment.text ?? ""),
                     })
                   }
                 />
@@ -501,6 +504,20 @@ function CommentHead({ name, replyTo, time }: { name: string; replyTo?: string |
   );
 }
 
+/** 撤回了的消息、照片只留一行占位（交互稿 I3）。 */
+function withdrawnText(item: WithdrawnTimelineItem): string {
+  if (item.withdrawnBy === "subject") return "一张照片已按被拍的人要求移除";
+  return `${item.author.nickname}撤回了${item.was === "photo" ? "一张照片" : "一条消息"}`;
+}
+
+function WithdrawnLine({ id, text }: { id: string; text: string }) {
+  return (
+    <p className="muted" data-item-id={id} data-withdrawn>
+      {text}
+    </p>
+  );
+}
+
 function CommentItem({
   comment,
   reply,
@@ -515,6 +532,13 @@ function CommentItem({
   onReply: () => void;
 }) {
   const name = mine ? `${comment.author.nickname}（我）` : comment.author.nickname;
+  if (comment.withdrawn) {
+    return (
+      <div className="comment" data-comment-id={comment.id} data-reply={reply || undefined} data-withdrawn>
+        <p className="muted">{comment.author.nickname}撤回了一条评论</p>
+      </div>
+    );
+  }
   return (
     <div
       className="comment"
