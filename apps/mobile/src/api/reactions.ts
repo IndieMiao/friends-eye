@@ -8,6 +8,7 @@ import {
   type SaveCodewordRequest,
   type SuperReactionQuota,
   type SuperReactionResponse,
+  type SuperSeenResponse,
 } from "@friends-eye/shared";
 import { type ApiResult, api } from "./client.js";
 
@@ -37,6 +38,10 @@ export const sendSuperReaction = (
 
 /** 我今天的超级回应次数。 */
 export const fetchSuperQuota = (): Promise<ApiResult<SuperReactionQuota>> => api(REACTION_API_PATHS.mySuperReactions);
+
+/** 记下我在这个群看过这些超级回应，跟着账号存（FEY-C-37）；已记过的不重复记。 */
+export const recordSuperSeen = (groupId: string, ids: string[]): Promise<ApiResult<SuperSeenResponse>> =>
+  api(REACTION_API_PATHS.superSeen(groupId), { body: { ids } });
 
 /** 作者关闭或重新打开这条内容的回应。 */
 export const setReactionsClosed = (

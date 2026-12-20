@@ -32,6 +32,11 @@ export const REACTION_API_PATHS = {
     `/api/groups/${groupId}/reactions/${type}/${targetId}/super`,
   /** GET 我今天的超级回应次数。 */
   mySuperReactions: "/api/me/super-reactions",
+  /**
+   * 我在这个群看过哪些超级回应，跟着账号存（FEY-C-37）。GET `?ids=a,b` 查其中哪些看过；
+   * POST `{ ids }` 记下看过，已记过的不重复记。
+   */
+  superSeen: (groupId: string) => `/api/groups/${groupId}/super-reactions/seen`,
   /** GET 本群暗号；POST 新建暗号。 */
   codewords: (groupId: string) => `/api/groups/${groupId}/codewords`,
   /** PUT 修改暗号（只影响之后的回应）；DELETE 删除暗号（历史回应仍显示当时的含义）。 */
@@ -71,6 +76,19 @@ export interface SuperReactionMark {
   id: string;
   user: AuthorRef;
   sentAt: string;
+  /** 我看过这个超级回应（按账号记在服务器上，FEY-C-37）；自己发的也算看过。 */
+  seen: boolean;
+}
+
+/** 记下看过的超级回应，跟着账号存。 */
+export interface MarkSuperSeenRequest {
+  /** 超级回应编号，一次最多 REACTION_DEFAULTS.superSeenPerRequest 条。 */
+  ids: string[];
+}
+
+/** 查或记“看过没有”之后：问到的编号里我看过的那些（含自己发的），按问的先后排。 */
+export interface SuperSeenResponse {
+  seen: string[];
 }
 
 /** 我今天的超级回应次数。以服务器为准。 */

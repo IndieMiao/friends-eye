@@ -276,7 +276,7 @@ export function getReactionRoster(
 ): ReactionRosterResponse {
   const resolved = resolveTarget(db, groupId, target, userId);
   const closed = closedTargets(db, target.type, [target.id]).size > 0;
-  const rows = closed ? [] : activeReactionRows(db, target.type, [target.id]);
+  const rows = closed ? [] : activeReactionRows(db, target.type, [target.id], userId);
   const groups = groupByEmoji(rows, userId, emojiHistory(db, target.type, [target.id])).map(
     ({ rows: groupRows, ...count }) => ({
       ...count,

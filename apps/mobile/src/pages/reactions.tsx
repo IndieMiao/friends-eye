@@ -40,6 +40,7 @@ import {
   refreshQuota,
   requestReplay,
   setQuota,
+  syncSuperSeen,
   takeReplay,
   useSuperQuota,
 } from "../state/superReactions.js";
@@ -176,11 +177,11 @@ function ReactionChip({
   );
 }
 
-/** 这条内容上还没播过的超级回应（含自己的，播之前再按“是不是我”分开）。 */
+/** 这条内容上还没看过的超级回应（服务器把自己发的算看过；播之前仍按“是不是我”分开）。 */
 function unseenSupers(counts: readonly ReactionCount[]) {
   return counts.flatMap((count) =>
     count.supers
-      .filter((mark) => !isSuperSeen(mark.id))
+      .filter((mark) => !isSuperSeen(mark))
       .map((mark) => ({ ...mark, emoji: count.emoji, codeword: count.codeword })),
   );
 }
@@ -269,7 +270,10 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
       const me = await loadMeId();
       if (cancelled || !me) return;
       const marks = latestUnseen.current;
-      markSuperSeen(marks.map((mark) => mark.id));
+      markSuperSeen(
+        groupId,
+        marks.map((mark) => mark.id),
+      );
       const others = marks.filter((mark) => mark.user.id !== me);
       const last = others.at(-1);
       if (!last) return;
@@ -300,7 +304,10 @@ export function ReactionBar({ groupId, target, summary }: ReactionBarProps) {
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [unseenKey, replay, fold.ref, reactions.counts]);
+  }, [unseenKey, replay, fold.ref, reactions.counts, groupId]);
+
+  // 本机播过、服务器还没记上的补记到账号上。
+  useEffect(() => syncSuperSeen(groupId, reactions.counts), [groupId, reactions.counts]);
 
   if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
 

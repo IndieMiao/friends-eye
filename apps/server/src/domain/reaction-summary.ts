@@ -13,6 +13,7 @@ import {
   reactionClosures,
   reactions,
   superReactions,
+  superReactionViews,
   users,
 } from "../db/schema.js";
 import type { Q } from "./accounts.js";
@@ -41,12 +42,20 @@ export interface ReactionRow {
   nickname: string;
   createdAt: Date;
   codeword: CodewordMeaning | null;
-  /** 这条回应上的超级回应；没有为 null。 */
-  superReaction: { id: string; sentAt: Date } | null;
+  /** 这条回应上的超级回应；没有为 null。viewed：viewerId 记过看过它。 */
+  superReaction: { id: string; sentAt: Date; viewed: boolean } | null;
 }
 
-/** 一批同类内容上还挂着的回应，按点的先后排；暗号回应带上当时那一版的含义，超级回应带上谁发的、什么时候。 */
-export function activeReactionRows(q: Q, type: ReactionTargetType, targetIds: string[]): ReactionRow[] {
+/**
+ * 一批同类内容上还挂着的回应，按点的先后排；暗号回应带上当时那一版的含义，
+ * 超级回应带上谁发的、什么时候、viewerId 看过没有。
+ */
+export function activeReactionRows(
+  q: Q,
+  type: ReactionTargetType,
+  targetIds: string[],
+  viewerId: string,
+): ReactionRow[] {
   if (targetIds.length === 0) return [];
   return q
     .select({
@@ -61,11 +70,16 @@ export function activeReactionRows(q: Q, type: ReactionTargetType, targetIds: st
       description: codewordVersions.description,
       superId: superReactions.id,
       superAt: superReactions.createdAt,
+      viewedAt: superReactionViews.seenAt,
     })
     .from(reactions)
     .innerJoin(users, eq(users.id, reactions.userId))
     .leftJoin(codewordVersions, eq(codewordVersions.id, reactions.codewordVersionId))
     .leftJoin(superReactions, eq(superReactions.reactionId, reactions.id))
+    .leftJoin(
+      superReactionViews,
+      and(eq(superReactionViews.superReactionId, superReactions.id), eq(superReactionViews.userId, viewerId)),
+    )
     .where(and(eq(reactions.targetType, type), inArray(reactions.targetId, targetIds), isActiveReaction))
     .orderBy(asc(reactions.createdAt), asc(reactionRowid))
     .all()
@@ -76,7 +90,10 @@ export function activeReactionRows(q: Q, type: ReactionTargetType, targetIds: st
       nickname: row.nickname,
       createdAt: row.createdAt,
       codeword: toMeaning(row),
-      superReaction: row.superId === null || row.superAt === null ? null : { id: row.superId, sentAt: row.superAt },
+      superReaction:
+        row.superId === null || row.superAt === null
+          ? null
+          : { id: row.superId, sentAt: row.superAt, viewed: row.viewedAt !== null },
     }));
 }
 
@@ -164,6 +181,7 @@ export function groupByEmoji<T extends ReactionRow>(
         id: row.superReaction.id,
         user: { id: row.userId, nickname: row.nickname },
         sentAt: row.superReaction.sentAt.toISOString(),
+        seen: row.userId === userId || row.superReaction.viewed,
       });
     }
     if (row.userId === userId) group.mine = true;
@@ -202,7 +220,7 @@ export function loadReactions(q: Q, userId: string, targets: ReactionTarget[]): 
     const history = emojiHistory(q, type, unique);
     for (const id of closed) summaries.set(key(type, id), { closed: true, counts: [] });
     const rowsByTarget = new Map<string, ReactionRow[]>();
-    for (const row of activeReactionRows(q, type, unique)) {
+    for (const row of activeReactionRows(q, type, unique, userId)) {
       if (closed.has(row.targetId)) continue;
       const list = rowsByTarget.get(row.targetId) ?? [];
       list.push(row);

@@ -1,13 +1,14 @@
-import type { ReactionTarget, SuperReactionQuota, SuperReactionResponse } from "@friends-eye/shared";
-import { and, count, eq } from "drizzle-orm";
+import type { ReactionTarget, SuperReactionQuota, SuperReactionResponse, SuperSeenResponse } from "@friends-eye/shared";
+import { and, count, desc, eq, inArray, lt, notInArray, or, sql } from "drizzle-orm";
 import type { ReactionSettings } from "../config.js";
 import type { Db } from "../db/index.js";
-import { superReactions } from "../db/schema.js";
+import { superReactions, superReactionViews } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
-import { ApiFailure } from "./errors.js";
+import { ApiFailure, invalidInput } from "./errors.js";
 import { placeReaction, resolveTarget, stateOf } from "./reactions.js";
 import { randomId } from "./secrets.js";
 import { cleanEmoji } from "./text.js";
+import { requireJoinedAt } from "./visibility.js";
 
 /**
  * 每人每天能发几次超级回应从哪来。首版是配置里的固定次数；以后要换来源，只换这个实现，
@@ -131,4 +132,100 @@ export function sendSuperReaction(
     },
     { behavior: "immediate" },
   );
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 问到的编号里我看过的那些：记过看过的，加上自己发的。按问的先后排，重复的只留一个。 */
+function seenAmong(q: Q, groupId: string, userId: string, ids: readonly string[]): string[] {
+  const unique = [...new Set(ids)];
+  const viewed = q
+    .select({ id: superReactionViews.superReactionId })
+    .from(superReactionViews)
+    .where(
+      and(
+        eq(superReactionViews.userId, userId),
+        eq(superReactionViews.groupId, groupId),
+        inArray(superReactionViews.superReactionId, unique),
+      ),
+    )
+    .all();
+  const mine = q
+    .select({ id: superReactions.id })
+    .from(superReactions)
+    .where(
+      and(eq(superReactions.userId, userId), eq(superReactions.groupId, groupId), inArray(superReactions.id, unique)),
+    )
+    .all();
+  const seen = new Set([...viewed, ...mine].map((row) => row.id));
+  return unique.filter((id) => seen.has(id));
+}
+
+/** 这个群里我看过其中哪些超级回应（FEY-C-37）。不是成员 403；没有的编号当作没看过。 */
+export function superSeen(q: Q, groupId: string, userId: string, ids: readonly string[]): SuperSeenResponse {
+  requireJoinedAt(q, groupId, userId);
+  return { seen: seenAmong(q, groupId, userId, ids) };
+}
+
+/**
+ * 记下我在这个群看过这些超级回应，跟着账号存：换手机、清缓存后不再自动播（FEY-C-37）。
+ * 已记过的不重复记、不改时间。不是成员 403；有一个编号不是这个群的超级回应就 400，一条都不记。
+ * 记完顺带清掉我超过保留天数、超过保留条数的旧记录。
+ */
+export function markSuperSeen(
+  db: Db,
+  groupId: string,
+  userId: string,
+  ids: readonly string[],
+  settings: ReactionSettings,
+  now: Date,
+): SuperSeenResponse {
+  const unique = [...new Set(ids)];
+  return db.transaction(
+    (tx) => {
+      requireJoinedAt(tx, groupId, userId);
+      const found =
+        tx
+          .select({ n: count() })
+          .from(superReactions)
+          .where(and(eq(superReactions.groupId, groupId), inArray(superReactions.id, unique)))
+          .get()?.n ?? 0;
+      if (found !== unique.length) throw invalidInput("没有这条超级回应");
+      tx.insert(superReactionViews)
+        .values(unique.map((id) => ({ userId, superReactionId: id, groupId, seenAt: now })))
+        .onConflictDoNothing()
+        .run();
+      pruneSuperSeen(tx, userId, settings, now);
+      return { seen: seenAmong(tx, groupId, userId, unique) };
+    },
+    { behavior: "immediate" },
+  );
+}
+
+/** 只留我最近 superSeenDays 天、最新的 superSeenPerUser 条“看过”的记录。 */
+function pruneSuperSeen(q: Q, userId: string, settings: ReactionSettings, now: Date): void {
+  const keep = q
+    .select({ rowid: sql<number>`${superReactionViews}.rowid` })
+    .from(superReactionViews)
+    .where(eq(superReactionViews.userId, userId))
+    .orderBy(desc(superReactionViews.seenAt), desc(sql`${superReactionViews}.rowid`))
+    .limit(settings.superSeenPerUser);
+  q.delete(superReactionViews)
+    .where(
+      and(
+        eq(superReactionViews.userId, userId),
+        or(
+          lt(superReactionViews.seenAt, new Date(now.getTime() - settings.superSeenDays * DAY_MS)),
+          notInArray(sql`${superReactionViews}.rowid`, keep),
+        ),
+      ),
+    )
+    .run();
+}
+
+/** 退群时删掉我在这个群“看过”的记录；重新入群按没看过算。 */
+export function deleteSuperSeen(q: Q, groupId: string, userId: string): void {
+  q.delete(superReactionViews)
+    .where(and(eq(superReactionViews.groupId, groupId), eq(superReactionViews.userId, userId)))
+    .run();
 }

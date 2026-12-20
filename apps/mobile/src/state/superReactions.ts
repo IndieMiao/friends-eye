@@ -1,11 +1,17 @@
-import type { ReactionTarget, SuperReactionQuota } from "@friends-eye/shared";
+import {
+  REACTION_DEFAULTS,
+  type ReactionCount,
+  type ReactionTarget,
+  type SuperReactionMark,
+  type SuperReactionQuota,
+} from "@friends-eye/shared";
 import { useEffect, useSyncExternalStore } from "react";
 import { fetchMe } from "../api/account.js";
-import { fetchSuperQuota } from "../api/reactions.js";
+import { fetchSuperQuota, recordSuperSeen } from "../api/reactions.js";
 
 /**
  * 超级回应在界面上的共用状态（FEY-C-26，设计说明 FEY-C-16 v2 第 7、8 节）：
- * 今天的次数（以服务器为准，发出时先在本地减一）、别人发的超级回应看过没有、名单里点的重播。
+ * 今天的次数（以服务器为准，发出时先在本地减一）、别人发的超级回应看过没有（跟着账号存，FEY-C-37）、名单里点的重播。
  */
 
 // ---------- 今天的次数 ----------
@@ -82,49 +88,143 @@ export function loadMeId(): Promise<string | null> {
 }
 
 // ---------- 别人发的超级回应看过没有 ----------
+// 以服务器为准：回应条里每个超级回应带 seen，跟着账号存（FEY-C-37）。本机另记一份最近看过的，
+// 服务器暂时记不上时不重复播；没记上的排队，恢复后补记。
 
 const SEEN_KEY = "fey.superSeen";
-/** 本机最多记这么多条，旧的先丢。 */
+const PENDING_KEY = "fey.superSeenPending";
+/** 本机最多记这么多条（看过的、待补记的各自算），旧的先丢。 */
 export const SUPER_SEEN_LIMIT = 500;
+/** 补记失败后隔多久再试：从这么久起每次翻倍，最多 SEEN_RETRY_MAX_MS。 */
+export const SEEN_RETRY_MS = 5_000;
+export const SEEN_RETRY_MAX_MS = 5 * 60_000;
 
-/** 上次读到的原文和解析结果：原文没变就不再解析（回应条每次渲染都要查）。 */
-let seenCache: { raw: string | null; ids: string[]; set: ReadonlySet<string> } | null = null;
+/** 每个键上次读到的原文和解析结果：原文没变就不再解析（回应条每次渲染都要查）。 */
+const listCache = new Map<string, { raw: string | null; ids: string[]; set: ReadonlySet<string> }>();
 
-function readSeen(): { ids: string[]; set: ReadonlySet<string> } {
+function readList(key: string): { ids: string[]; set: ReadonlySet<string> } {
   let raw: string | null = null;
   try {
-    raw = window.localStorage.getItem(SEEN_KEY);
+    raw = window.localStorage.getItem(key);
   } catch {
-    // 读不到时当作都没看过。
+    // 读不到时当作空的。
   }
-  if (seenCache?.raw === raw) return seenCache;
+  const cached = listCache.get(key);
+  if (cached?.raw === raw) return cached;
   let ids: string[] = [];
   try {
     const parsed: unknown = JSON.parse(raw ?? "[]");
     if (Array.isArray(parsed)) ids = parsed.filter((id): id is string => typeof id === "string");
   } catch {
-    // 坏数据当作都没看过。
+    // 坏数据当作空的。
   }
-  seenCache = { raw, ids, set: new Set(ids) };
-  return seenCache;
+  const entry = { raw, ids, set: new Set(ids) };
+  listCache.set(key, entry);
+  return entry;
 }
 
-/** 这条超级回应在这台手机上播过没有。 */
-export function isSuperSeen(id: string): boolean {
-  return readSeen().set.has(id);
-}
-
-/** 记下已经播过（或是自己发的），之后不再自动播。 */
-export function markSuperSeen(ids: readonly string[]): void {
-  if (ids.length === 0) return;
-  const marking = new Set(ids);
-  const seen = readSeen().ids.filter((id) => !marking.has(id));
-  const next = [...seen, ...ids].slice(-SUPER_SEEN_LIMIT);
+/** 加到末尾（已有的挪到末尾）、去掉 drop 里的，只留最近 SUPER_SEEN_LIMIT 条。 */
+function writeList(key: string, add: readonly string[], drop: ReadonlySet<string> = new Set()): void {
+  const adding = new Set(add);
+  const kept = readList(key).ids.filter((id) => !adding.has(id) && !drop.has(id));
   try {
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+    window.localStorage.setItem(key, JSON.stringify([...kept, ...add].slice(-SUPER_SEEN_LIMIT)));
   } catch {
-    // 存不进去（隐私模式、空间满）时下次打开会再播一次。
+    // 存不进去（隐私模式、空间满）时只靠服务器的记录。
   }
+}
+
+/** 待补记的一条：哪个群的哪个超级回应。 */
+const pendingKey = (groupId: string, id: string) => `${groupId} ${id}`;
+
+/** 这次打开以来服务器已经确认记下的；旧的回应条还写着没看过时不再重复补记。 */
+const confirmed = new Set<string>();
+let flushing: Promise<void> | null = null;
+let flushAgain = false;
+let retryTimer = 0;
+let retryDelay = SEEN_RETRY_MS;
+let listening = false;
+
+/** 这条超级回应看过没有：服务器说看过，或这台手机上播过。 */
+export function isSuperSeen(mark: SuperReactionMark): boolean {
+  return mark.seen || readList(SEEN_KEY).set.has(mark.id);
+}
+
+/** 记下已经播过（或是自己发的），之后不再自动播：本机先记，再记到服务器上。 */
+export function markSuperSeen(groupId: string, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  writeList(SEEN_KEY, ids);
+  writeList(
+    PENDING_KEY,
+    ids.map((id) => pendingKey(groupId, id)),
+  );
+  void flushSuperSeen();
+}
+
+/**
+ * 回应条拿到服务器的数据后对一遍：本机播过、服务器还写着没看过的（之前没记上、或是本机先记的），
+ * 排队补记；之前没补记完的也接着记。
+ */
+export function syncSuperSeen(groupId: string, counts: readonly ReactionCount[]): void {
+  const local = readList(SEEN_KEY).set;
+  const pending = readList(PENDING_KEY).set;
+  const missing = counts.flatMap((count) =>
+    count.supers
+      .filter((mark) => !mark.seen && local.has(mark.id) && !confirmed.has(mark.id))
+      .map((mark) => pendingKey(groupId, mark.id))
+      .filter((key) => !pending.has(key)),
+  );
+  if (missing.length > 0) writeList(PENDING_KEY, missing);
+  if (readList(PENDING_KEY).ids.length > 0 && !flushing && !retryTimer) void flushSuperSeen();
+}
+
+/** 把待补记的按群分批记到服务器。没连上、服务器出错时留着，隔一会儿或网络恢复时再试；请求本身不对的丢掉。 */
+export function flushSuperSeen(): Promise<void> {
+  if (flushing) {
+    flushAgain = true;
+    return flushing;
+  }
+  window.clearTimeout(retryTimer);
+  retryTimer = 0;
+  if (!listening) {
+    listening = true;
+    window.addEventListener("online", onOnline);
+  }
+  flushing = (async () => {
+    let failed = false;
+    const byGroup = new Map<string, string[]>();
+    for (const key of readList(PENDING_KEY).ids) {
+      const [groupId = "", id = ""] = key.split(" ");
+      byGroup.set(groupId, [...(byGroup.get(groupId) ?? []), id]);
+    }
+    for (const [groupId, ids] of byGroup) {
+      for (let start = 0; start < ids.length; start += REACTION_DEFAULTS.superSeenPerRequest) {
+        const batch = ids.slice(start, start + REACTION_DEFAULTS.superSeenPerRequest);
+        const result = await recordSuperSeen(groupId, batch);
+        if (!result.ok && (result.status === 0 || result.status === 429 || result.status >= 500)) {
+          failed = true;
+          continue;
+        }
+        if (result.ok) for (const id of batch) confirmed.add(id);
+        writeList(PENDING_KEY, [], new Set(batch.map((id) => pendingKey(groupId, id))));
+      }
+    }
+    if (failed) {
+      retryTimer = window.setTimeout(() => void flushSuperSeen(), retryDelay);
+      retryDelay = Math.min(retryDelay * 2, SEEN_RETRY_MAX_MS);
+    } else retryDelay = SEEN_RETRY_MS;
+  })().finally(() => {
+    flushing = null;
+    if (flushAgain) {
+      flushAgain = false;
+      if (!retryTimer) void flushSuperSeen();
+    }
+  });
+  return flushing;
+}
+
+function onOnline(): void {
+  if (readList(PENDING_KEY).ids.length > 0) void flushSuperSeen();
 }
 
 // ---------- 名单里点的重播 ----------
@@ -159,6 +259,12 @@ export function resetSuperReactionState(): void {
   loading = null;
   me = null;
   replay = null;
-  seenCache = null;
+  listCache.clear();
+  confirmed.clear();
+  flushing = null;
+  flushAgain = false;
+  window.clearTimeout(retryTimer);
+  retryTimer = 0;
+  retryDelay = SEEN_RETRY_MS;
   emit();
 }

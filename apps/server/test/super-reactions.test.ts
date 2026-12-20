@@ -1,4 +1,5 @@
 import type { ReactionCount, ReactionTargetType } from "@friends-eye/shared";
+import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReactionSettings } from "../src/config.js";
 import { dayIn, nextDayStart, type SuperReactionAllowance } from "../src/domain/super-reactions.js";
@@ -9,6 +10,7 @@ import {
   type SeededGroup,
   seedGroup,
   sendText,
+  sessionCookie,
   T0,
   type TestApp,
   tick,
@@ -243,10 +245,12 @@ describe("取回应时看得出超级回应", () => {
     await react(owner.cookie, messageId, "😂");
 
     const thirdSuper = countOf(sent, "🔥")?.supers[0];
+    // 自己发的算看过。
     expect(thirdSuper).toEqual({
       id: expect.any(String),
       user: { id: third.userId, nickname: "阿琪" },
       sentAt: thirdAt,
+      seen: true,
     });
 
     const timeline = await t.app.inject({
@@ -263,8 +267,8 @@ describe("取回应时看得出超级回应", () => {
         codeword: null,
         // 小满先点了普通的、后来才发超级回应，按发出的先后排在阿琪后面。
         supers: [
-          thirdSuper,
-          { id: expect.any(String), user: { id: friend.userId, nickname: "小满" }, sentAt: friendAt },
+          { ...thirdSuper, seen: false },
+          { id: expect.any(String), user: { id: friend.userId, nickname: "小满" }, sentAt: friendAt, seen: false },
         ],
       },
       { emoji: "😂", count: 1, mine: true, codeword: null, supers: [] },
@@ -293,6 +297,167 @@ describe("取回应时看得出超级回应", () => {
     const notes = await t.app.inject({ method: "GET", url: "/api/notifications", headers: { cookie: owner.cookie } });
     expect(notes.json().notifications).toMatchObject([{ kind: "reactions", emojis: ["🔥"] }]);
     expect((await superReact(friend.cookie, "no-such-photo", "🔥", "photo")).statusCode).toBe(403);
+  });
+});
+
+describe("看过没有跟着账号存（FEY-C-37）", () => {
+  const seenPath = () => `/api/groups/${group.groupId}/super-reactions/seen`;
+
+  function markSeen(cookie: string, payload: unknown, groupId = group.groupId) {
+    return t.app.inject({
+      method: "POST",
+      url: `/api/groups/${groupId}/super-reactions/seen`,
+      headers: { cookie },
+      payload: payload as Record<string, unknown>,
+    });
+  }
+
+  function askSeen(cookie: string, query: string, groupId = group.groupId) {
+    return t.app.inject({
+      method: "GET",
+      url: `/api/groups/${groupId}/super-reactions/seen${query}`,
+      headers: { cookie },
+    });
+  }
+
+  async function superOn(cookie: string, text: string): Promise<{ messageId: string; superId: string }> {
+    const messageId = await textMessage(owner.cookie, text);
+    const sent = (await superReact(cookie, messageId, "🔥")).json();
+    const superId = countOf(sent, "🔥")?.supers[0]?.id;
+    if (!superId) throw new Error("没发出超级回应");
+    return { messageId, superId };
+  }
+
+  async function timelineSupers(cookie: string, messageId: string) {
+    const timeline = await t.app.inject({
+      method: "GET",
+      url: `/api/groups/${group.groupId}/messages`,
+      headers: { cookie },
+    });
+    const item = timeline.json().items.find((i: { id: string }) => i.id === messageId);
+    return item.reactions.counts[0].supers.map((mark: { seen: boolean }) => mark.seen);
+  }
+
+  function viewRows(): number {
+    return t.database.db.get<{ n: number }>(sql`select count(*) as n from super_reaction_views`)?.n ?? 0;
+  }
+
+  it("记下看过以后，同一账号换台设备登录，回应条和名单里都是看过；别人没看过，发的人算看过", async () => {
+    await setUp();
+    const { messageId, superId } = await superOn(friend.cookie, "十点吃面吗？");
+    expect(await timelineSupers(third.cookie, messageId)).toEqual([false]);
+    expect(await timelineSupers(friend.cookie, messageId)).toEqual([true]);
+
+    const marked = await markSeen(third.cookie, { ids: [superId, superId] });
+    expect(marked.statusCode).toBe(200);
+    expect(marked.json()).toEqual({ seen: [superId] });
+    // 重提不重复记。
+    expect((await markSeen(third.cookie, { ids: [superId] })).json()).toEqual({ seen: [superId] });
+    expect(viewRows()).toBe(1);
+
+    // 换一台设备：用恢复码重新登录，拿到新的会话。
+    const recovered = await t.app.inject({
+      method: "POST",
+      url: "/api/auth/recover",
+      payload: { recoveryCode: third.recoveryCode },
+    });
+    const otherDevice = sessionCookie(recovered);
+    expect(await timelineSupers(otherDevice, messageId)).toEqual([true]);
+    const roster = (
+      await t.app.inject({ method: "GET", url: base("message", messageId), headers: { cookie: otherDevice } })
+    ).json();
+    expect(roster.groups[0].supers[0].seen).toBe(true);
+    expect((await askSeen(otherDevice, `?ids=${superId},no-such`)).json()).toEqual({ seen: [superId] });
+
+    expect(await timelineSupers(owner.cookie, messageId)).toEqual([false]);
+    expect((await askSeen(owner.cookie, `?ids=${superId}`)).json()).toEqual({ seen: [] });
+    expect((await askSeen(friend.cookie, `?ids=${superId}`)).json()).toEqual({ seen: [superId] });
+  });
+
+  it("不是群成员读写都 403；没登录 401", async () => {
+    await setUp();
+    const { superId } = await superOn(friend.cookie, "十点吃面吗？");
+    const outsider = await seedGroup(t, "二群", "路人");
+    expect((await markSeen(outsider.owner.cookie, { ids: [superId] })).statusCode).toBe(403);
+    expect((await askSeen(outsider.owner.cookie, `?ids=${superId}`)).statusCode).toBe(403);
+    expect((await markSeen(third.cookie, { ids: [superId] }, "no-such-group")).statusCode).toBe(403);
+    expect(viewRows()).toBe(0);
+    expect((await t.app.inject({ method: "GET", url: `${seenPath()}?ids=${superId}` })).statusCode).toBe(401);
+  });
+
+  it("非法请求 400，已存的记录不变", async () => {
+    await setUp();
+    const { superId } = await superOn(friend.cookie, "十点吃面吗？");
+    const { superId: second } = await superOn(friend.cookie, "明天呢？");
+    await markSeen(third.cookie, { ids: [superId] });
+    // 别的群里的超级回应。
+    const other = await seedGroup(t, "二群", "路人");
+    const otherMessage = (await sendText(t, other.groupId, other.owner.cookie, "嗨")).json().id;
+    const otherSuper = (
+      await t.app.inject({
+        method: "POST",
+        url: `/api/groups/${other.groupId}/reactions/message/${otherMessage}/super`,
+        headers: { cookie: other.owner.cookie },
+        payload: { emoji: "🔥" },
+      })
+    ).json().reactions.counts[0].supers[0].id;
+
+    const bad: unknown[] = [
+      {},
+      { ids: [] },
+      { ids: "abc" },
+      { ids: [1] },
+      { ids: [""] },
+      { ids: ["x".repeat(65)] },
+      { ids: Array.from({ length: 101 }, (_, i) => `s${i}`) },
+      // 有一个不认识就一条都不记。
+      { ids: [second, "no-such"] },
+      { ids: [second, otherSuper] },
+    ];
+    for (const payload of bad) {
+      const response = await markSeen(third.cookie, payload);
+      expect(response.statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    for (const query of ["", "?ids=", "?ids=a,,b", `?ids=${"x".repeat(65)}`]) {
+      expect((await askSeen(third.cookie, query)).statusCode, query).toBe(400);
+    }
+    const many = Array.from({ length: 101 }, (_, i) => `s${i}`).join(",");
+    expect((await askSeen(third.cookie, `?ids=${many}`)).statusCode).toBe(400);
+    expect((await askSeen(third.cookie, `?ids=${superId},${second}`)).json()).toEqual({ seen: [superId] });
+    expect(viewRows()).toBe(1);
+  });
+
+  it("每人只留最近若干条、若干天内的", async () => {
+    await setUp({ superSeenPerUser: 2, superSeenDays: 30 });
+    const ids: string[] = [];
+    for (const text of ["一", "二", "三"]) ids.push((await superOn(friend.cookie, text)).superId);
+    for (const id of ids) {
+      await markSeen(third.cookie, { ids: [id] });
+      tick(t);
+    }
+    expect((await askSeen(third.cookie, `?ids=${ids.join(",")}`)).json()).toEqual({ seen: ids.slice(1) });
+    // 小满的记录不受阿琪的影响。
+    await markSeen(owner.cookie, { ids: [ids[0]] });
+    tick(t, 31 * 24 * 60 * 60 * 1000);
+    const { superId: late } = await superOn(friend.cookie, "四");
+    await markSeen(third.cookie, { ids: [late] });
+    expect((await askSeen(third.cookie, `?ids=${[...ids, late].join(",")}`)).json()).toEqual({ seen: [late] });
+    expect((await askSeen(owner.cookie, `?ids=${ids[0]}`)).json()).toEqual({ seen: [ids[0]] });
+  });
+
+  it("退群时删掉我在这个群的记录", async () => {
+    await setUp();
+    const { superId } = await superOn(friend.cookie, "十点吃面吗？");
+    await markSeen(third.cookie, { ids: [superId] });
+    await markSeen(owner.cookie, { ids: [superId] });
+    const left = await t.app.inject({
+      method: "POST",
+      url: `/api/groups/${group.groupId}/leave`,
+      headers: { cookie: third.cookie },
+    });
+    expect(left.statusCode).toBe(204);
+    expect(viewRows()).toBe(1);
+    expect((await askSeen(third.cookie, `?ids=${superId}`)).statusCode).toBe(403);
   });
 });
 
