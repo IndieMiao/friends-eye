@@ -48,7 +48,12 @@ export type ApiErrorCode =
   | "recovery_code_invalid"
   | "transfer_code_invalid"
   | "photo_too_large"
-  | "unsupported_image";
+  | "unsupported_image"
+  | "reactions_closed"
+  | "reaction_removed"
+  | "reaction_limit"
+  | "codeword_limit"
+  | "codeword_taken";
 
 export interface ApiError {
   error: ApiErrorCode;
@@ -58,6 +63,12 @@ export interface ApiError {
 }
 
 export interface MeResponse {
+  id: string;
+  nickname: string;
+}
+
+/** 内容的作者、回应的人等：只带编号和昵称。 */
+export interface AuthorRef {
   id: string;
   nickname: string;
 }

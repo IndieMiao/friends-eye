@@ -12,6 +12,7 @@ import type { PhotoStore } from "../storage/photo-store.js";
 import { type ImageLimits, processImage } from "../storage/process-image.js";
 import type { Q, UserRow } from "./accounts.js";
 import { forbidden, invalidInput } from "./errors.js";
+import { loadReactions, type ReactionLookup } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
 import { type Created, findByClientId, getTimelineItem, photoCommentCount, toPhotoInfo } from "./timeline.js";
@@ -93,7 +94,7 @@ export async function postPhoto(
             createdAt,
           })
           .run();
-        return { value: getTimelineItem(tx, messageId), created: true };
+        return { value: getTimelineItem(tx, messageId, user.id), created: true };
       },
       { behavior: "immediate" },
     );
@@ -132,8 +133,20 @@ function feedSelect(q: Q, userId: string) {
 
 type FeedRow = Awaited<ReturnType<ReturnType<typeof feedSelect>["all"]>>[number];
 
-function toFeedItem(row: FeedRow): PhotoFeedItem {
-  return { ...toPhotoInfo(row), group: { id: row.groupId, name: row.groupName } };
+function toFeedItem(row: FeedRow, reactionsOf: ReactionLookup): PhotoFeedItem {
+  return {
+    ...toPhotoInfo(row, reactionsOf("photo", row.photoId)),
+    group: { id: row.groupId, name: row.groupName },
+  };
+}
+
+function toFeedItems(q: Q, rows: FeedRow[], userId: string): PhotoFeedItem[] {
+  const reactionsOf = loadReactions(
+    q,
+    userId,
+    rows.map((row) => ({ type: "photo" as const, id: row.photoId })),
+  );
+  return rows.map((row) => toFeedItem(row, reactionsOf));
 }
 
 /** 照片对当前用户可见的条件：是该群成员、照片发在他入群之后。 */
@@ -165,14 +178,14 @@ export function listPhotoFeed(
     .orderBy(desc(photos.createdAt), desc(photoRowid))
     .limit(query.limit + 1)
     .all();
-  return { photos: rows.slice(0, query.limit).map(toFeedItem), hasMore: rows.length > query.limit };
+  return { photos: toFeedItems(db, rows.slice(0, query.limit), userId), hasMore: rows.length > query.limit };
 }
 
 /**
  * 当前用户在地址里这个群看得到的一张照片。照片不存在、照片不属于这个群、
  * 不是该群成员、照片发在他入群之前，一律 403，不暴露照片是否存在。
  */
-export function requireVisiblePhoto(q: Q, groupId: string, photoId: string, userId: string): PhotoFeedItem {
+export function checkVisiblePhoto(q: Q, groupId: string, photoId: string, userId: string): FeedRow {
   const row = q
     .select(feedColumns)
     .from(photos)
@@ -182,7 +195,12 @@ export function requireVisiblePhoto(q: Q, groupId: string, photoId: string, user
     .get();
   if (!row || row.groupId !== groupId) throw forbidden();
   if (!canSeeGroupContent(joinedAtOf(q, row.groupId, userId), row.createdAt)) throw forbidden();
-  return toFeedItem(row);
+  return row;
+}
+
+/** 同 checkVisiblePhoto，返回带回应条的照片。 */
+export function requireVisiblePhoto(q: Q, groupId: string, photoId: string, userId: string): PhotoFeedItem {
+  return toFeedItems(q, [checkVisiblePhoto(q, groupId, photoId, userId)], userId)[0] as PhotoFeedItem;
 }
 
 /** 读照片文件：每次都先查可见性。 */
@@ -194,7 +212,7 @@ export async function readPhotoImage(
   userId: string,
 ): Promise<Buffer> {
   const { groupId, photoId } = target;
-  requireVisiblePhoto(db, groupId, photoId, userId);
+  checkVisiblePhoto(db, groupId, photoId, userId);
   const file = await store.read(photoId, variant);
   if (!file) throw new Error(`照片 ${photoId} 的 ${variant} 文件不见了`);
   return file;

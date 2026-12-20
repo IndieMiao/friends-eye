@@ -3,8 +3,8 @@
  * 主页只有朋友能写：没有本人自填简介、标签的接口；本人只能收下、不收、隐藏、恢复、移除。
  */
 
-import type { GroupSummary } from "./account.js";
-import type { AuthorRef, PhotoSize } from "./chat.js";
+import type { AuthorRef, GroupSummary } from "./account.js";
+import type { PhotoSize } from "./chat.js";
 
 export const PROFILE_API_PATHS = {
   /** GET 同群访客视图：只有这个群里、本人已收下且没隐藏的条目。 */

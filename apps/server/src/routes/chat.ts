@@ -12,6 +12,7 @@ import {
   type PhotoFeedQuery,
   type PhotoFeedResponse,
   type PhotoVariant,
+  REACTION_DEFAULTS,
   type SendMessageRequest,
   type TimelineItem,
   type TimelineQuery,
@@ -35,6 +36,12 @@ const CLIENT_ID_PATTERN = "^[A-Za-z0-9_-]{1,64}$";
 const clientIdField = { type: "string", pattern: CLIENT_ID_PATTERN } as const;
 const cursorField = { type: "string", minLength: 1, maxLength: 64 } as const;
 const limitField = { type: "integer", minimum: 1, maximum: CHAT_DEFAULTS.pageSizeLimit } as const;
+/** 提到的群成员编号。 */
+const mentionsField = {
+  type: "array",
+  items: cursorField,
+  maxItems: REACTION_DEFAULTS.mentionsPerContent,
+} as const;
 
 /** 新发出的返回 201，按 clientId 认出是重发的返回 200。 */
 function respondCreated<T>(reply: FastifyReply, result: { value: T; created: boolean }): T {
@@ -113,7 +120,7 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
         body: {
           type: "object",
           required: ["text"],
-          properties: { text: textField(MESSAGE_MAX_LENGTH), clientId: clientIdField },
+          properties: { text: textField(MESSAGE_MAX_LENGTH), clientId: clientIdField, mentions: mentionsField },
         },
       },
     },
@@ -201,7 +208,12 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
         body: {
           type: "object",
           required: ["text"],
-          properties: { text: textField(COMMENT_MAX_LENGTH), replyTo: cursorField, clientId: clientIdField },
+          properties: {
+            text: textField(COMMENT_MAX_LENGTH),
+            replyTo: cursorField,
+            clientId: clientIdField,
+            mentions: mentionsField,
+          },
         },
       },
     },

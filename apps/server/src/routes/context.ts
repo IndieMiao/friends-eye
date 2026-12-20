@@ -1,4 +1,4 @@
-import type { AccountSettings, PhotoSettings } from "../config.js";
+import type { AccountSettings, PhotoSettings, ReactionSettings } from "../config.js";
 import type { Db } from "../db/index.js";
 import type { AttemptLimiter } from "../http/rate-limit.js";
 import type { PhotoStore } from "../storage/photo-store.js";
@@ -11,6 +11,7 @@ export interface RouteContext {
   limiter: AttemptLimiter;
   photoStore: PhotoStore;
   photoSettings: PhotoSettings;
+  reactionSettings: ReactionSettings;
 }
 
 /** 码一类的请求体字段：限制长度，防止超大输入。 */

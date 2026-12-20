@@ -9,7 +9,9 @@ import {
   type AccountSettings,
   DEFAULT_ACCOUNT_SETTINGS,
   DEFAULT_PHOTO_SETTINGS,
+  DEFAULT_REACTION_SETTINGS,
   type PhotoSettings,
+  type ReactionSettings,
 } from "../src/config.js";
 import { type DbHandle, openDatabase } from "../src/db/index.js";
 import { runMigrations } from "../src/db/migrate.js";
@@ -35,6 +37,7 @@ export function buildTestApp(
   overrides: Partial<AccountSettings> = {},
   path = ":memory:",
   photoSettings: Partial<PhotoSettings> = {},
+  reactionSettings: Partial<ReactionSettings> = {},
 ): TestApp {
   const database = openDatabase(path);
   const photoDir = mkdtempSync(joinPath(tmpdir(), "fey-photos-"));
@@ -54,6 +57,7 @@ export function buildTestApp(
       settings: { ...DEFAULT_ACCOUNT_SETTINGS, ...overrides },
       photoStore,
       photoSettings: { ...DEFAULT_PHOTO_SETTINGS, ...photoSettings },
+      reactionSettings: { ...DEFAULT_REACTION_SETTINGS, ...reactionSettings },
       now: () => clock.now,
     },
     { logger: { level: "info", stream } },

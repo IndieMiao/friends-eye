@@ -51,6 +51,25 @@ export const MESSAGE_MAX_LENGTH = 2000;
 export const CAPTION_MAX_LENGTH = 500;
 export const COMMENT_MAX_LENGTH = 1000;
 
+/** 表情回应和本群暗号的可调默认值（FEY-C-19、FEY-C-3#21）。后端可用环境变量覆盖。 */
+export const REACTION_DEFAULTS = {
+  /** 每群最多几个暗号。 */
+  codewordLimit: 6,
+  /** 谁能增改暗号：首版群成员都可以；有人起哄时改成只有建群的人。 */
+  codewordEditors: "member",
+  /** 一个人在同一条内容上最多同时点几种表情。 */
+  reactionsPerUserPerTarget: 20,
+  /** 一条消息或评论最多提到几个人。 */
+  mentionsPerContent: 20,
+  /** 通知每页默认条数和上限。 */
+  notificationPageSize: 50,
+  notificationPageSizeLimit: 100,
+} as const;
+
+/** 暗号含义、说明的长度上限（按字符计），通知里内容摘要的长度。 */
+export const CODEWORD_MEANING_MAX_LENGTH = 12;
+export const CODEWORD_DESCRIPTION_MAX_LENGTH = 100;
+export const NOTIFICATION_EXCERPT_LENGTH = 60;
 /** 朋友投稿：直接写的一条、标签的长度上限（按字符计）（FEY-C-21）。 */
 export const PROFILE_STORY_MAX_LENGTH = 1000;
 export const PROFILE_TAG_MAX_LENGTH = 20;

@@ -76,6 +76,14 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_PHOTO_DIR`       | 照片文件的存放目录（相对后端目录） | `data/photos`       |
 | `FEY_PHOTO_MAX_BYTES` | 上传照片的大小上限（字节），正整数 | `20971520`（20 MB） |
 
+表情回应、本群暗号和通知（集中在 `packages/shared/src/config.ts`，接口清单见 `docs/plans/C-19.md`）：
+
+| 环境变量                            | 作用                                                          | 默认值   |
+| ----------------------------------- | ------------------------------------------------------------- | -------- |
+| `FEY_CODEWORD_LIMIT`                | 每群最多几个暗号，正整数                                      | `6`      |
+| `FEY_CODEWORD_EDITORS`              | 谁能增改删暗号：`member` 群成员都可以，`creator` 只有建群的人 | `member` |
+| `FEY_REACTIONS_PER_USER_PER_TARGET` | 一个人在同一条内容上最多同时点几种表情，正整数                | `20`     |
+
 后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
 
 ## 运营命令
