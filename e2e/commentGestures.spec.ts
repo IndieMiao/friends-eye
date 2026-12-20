@@ -103,6 +103,21 @@ async function touch(page: Page, target: Locator, hold: number) {
   await target.dispatchEvent("pointerup", init);
 }
 
+const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+
+/**
+ * 面板关上后等它垫的那条历史记录退掉、页面回到打开面板前的位置、滚动事件也发完（FEY-C-47）。
+ * 面板打开时垫一条同地址的历史记录，并把被长按的那条推到面板上方；关上（返回、Esc、点外面）都是退掉那条记录，
+ * 浏览器按历史记录把页面滚回打开前的位置，比面板消失晚一两帧。
+ * 按住时页面一滚手势就作废，退记录没完成时跳页会被它打断，所以要等这些都过去再做下一步。
+ */
+async function settleAfterClose(page: Page, before: number) {
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.history.state?.overlay ?? null)).toBeNull();
+  await expect.poll(() => scrollY(page)).toBe(before);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
 async function openDiscussion(page: Page) {
   const calls = await mockApi(page);
   await page.goto("/groups/g1/photos/p1");
@@ -129,6 +144,7 @@ test("讨论页长按自己的评论 0.45 秒出 F1 菜单、整行高亮；按�
   await touch(page, mine, 250);
   await page.waitForTimeout(400);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  const before = await scrollY(page);
   await touch(page, mine, 600);
   const sheet = page.getByRole("dialog", { name: "操作" });
   await expect(sheet).toBeVisible();
@@ -137,6 +153,7 @@ test("讨论页长按自己的评论 0.45 秒出 F1 菜单、整行高亮；按�
   await page.goBack();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/groups\/g1\/photos\/p1$/);
+  await settleAfterClose(page, before);
 
   await touch(page, theirs, 600);
   await expect(page.getByRole("dialog", { name: "操作" }).getByRole("listitem")).toHaveText(["回复", "举报"]);
@@ -173,8 +190,11 @@ test("评论气泡和照片墙评论缩略关掉系统选字和长按菜单", as
     });
   const expected = { userSelect: "none", callout: "none", touchAction: "manipulation", prevented: true };
   const { theirs } = await openDiscussion(page);
+  const before = await scrollY(page);
+  // 拦下的 contextmenu 按鼠标右键打开了菜单：Esc 关上，等它退完历史记录再跳页
   expect(await computed(theirs)).toEqual(expected);
   await page.keyboard.press("Escape");
+  await settleAfterClose(page, before);
   // 缩略整块（链接）关掉系统菜单；touch-action 不继承，但浏览器按祖先的取交集，所以量在整块上。
   const { line } = await openWall(page);
   const list = page.locator(".wall-comments__list", { has: line });
