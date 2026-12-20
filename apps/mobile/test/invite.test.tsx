@@ -48,6 +48,12 @@ const heading = () => screen.getByRole("heading", { level: 1 });
 const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+/** 关页面或刷新前浏览器会不会先确认。 */
+const leaveIsGuarded = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
 
 beforeEach(() => {
   window.scrollTo = vi.fn();
@@ -59,7 +65,7 @@ afterEach(() => {
 });
 
 describe("打开邀请链接（A4–A6）", () => {
-  it("只看到邀请人和群名；码错原位提示可重试；看印象、存恢复码后进群", async () => {
+  it("只看到邀请人和群名；码错原位提示可重试；加入后先存恢复码，再看印象后进群", async () => {
     const accepted = {
       user: { id: "u2", nickname: "小满" },
       group: { id: "g9", name: "深夜食堂" },
@@ -74,7 +80,6 @@ describe("打开邀请链接（A4–A6）", () => {
         { status: 400, body: { error: "wrong_code", message: "内测码不对", attemptsLeft: 4 } },
         { body: accepted },
       ],
-      "GET /api/groups/g9": GROUP,
     });
     openAt("/i/tok123");
 
@@ -96,26 +101,36 @@ describe("打开邀请链接（A4–A6）", () => {
 
     type("内测码", "ABC235");
     fireEvent.click(button("加入"));
-    await waitFor(() => expect(heading().textContent).toBe("阿哲写给你"));
+    // 账号一建好就先给恢复码：不显示返回，关页面或刷新前浏览器会先确认。
+    await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
     const accepts = server.calls.filter((call) => call.key === "POST /api/invites/accept");
     expect(accepts[1]?.body).toEqual({ token: "tok123", code: "ABC235", nickname: "小满" });
-
-    expect(screen.getByText(`“${accepted.impression}”`)).toBeTruthy();
-    expect(screen.getByText("阿哲 · 深夜食堂")).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/收下后 深夜食堂 的 6 人可见/)).toBeTruthy());
-    fireEvent.click(button("收下"));
-
-    expect(heading().textContent).toBe("保存恢复码");
+    expect(screen.queryByText(`“${accepted.impression}”`)).toBeNull();
     expect(screen.getByText("ABCD-EFGH-2345-6789")).toBeTruthy();
     expect(screen.getByText(/恢复码只显示这一次/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
+    expect(leaveIsGuarded()).toBe(true);
     expect(button("继续").disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("我已保存恢复码"));
     expect(button("继续").disabled).toBe(false);
     fireEvent.click(button("继续"));
 
+    expect(heading().textContent).toBe("阿哲写给你");
+    expect(leaveIsGuarded()).toBe(false);
+    expect(screen.getByText(`“${accepted.impression}”`)).toBeTruthy();
+    expect(screen.getByText("阿哲 · 深夜食堂")).toBeTruthy();
+    // 收下还没写入后端，不能声称谁能看到。
+    expect(screen.queryByText(/可见/)).toBeNull();
+    fireEvent.click(button("收下"));
+
     expect(heading().textContent).toBe("已加入 深夜食堂");
-    expect(screen.getByText("已收下，放在你的主页")).toBeTruthy();
+    expect(screen.queryByText(/主页/)).toBeNull();
+    expect(server.calls.map((call) => call.key)).toEqual([
+      "POST /api/invites/preview",
+      "GET /api/me",
+      "POST /api/invites/accept",
+      "POST /api/invites/accept",
+    ]);
     fireEvent.click(button("进群看看"));
     expect(window.location.pathname).toBe("/groups/g9");
   });
@@ -141,11 +156,10 @@ describe("打开邀请链接（A4–A6）", () => {
     type("内测码", "ABC-234");
     fireEvent.click(button("加入"));
     await waitFor(() => expect(heading().textContent).toBe("已加入 深夜食堂"));
-    expect(screen.queryByText("已收下，放在你的主页")).toBeNull();
     expect(server.calls.at(-1)?.body).toEqual({ token: "tok123", code: "ABC-234" });
   });
 
-  it("没写印象的新账号直接去存恢复码", async () => {
+  it("没写印象的新账号存好恢复码后直接进群", async () => {
     fakeServer({
       "POST /api/invites/preview": PREVIEW,
       "GET /api/me": SIGNED_OUT,
@@ -165,6 +179,32 @@ describe("打开邀请链接（A4–A6）", () => {
     type("昵称", "小满");
     fireEvent.click(button("加入"));
     await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
+    fireEvent.click(screen.getByLabelText("我已保存恢复码"));
+    fireEvent.click(button("继续"));
+    expect(heading().textContent).toBe("已加入 深夜食堂");
+  });
+
+  it("有印象的老账号加入后直接看印象，先跳过也进群", async () => {
+    fakeServer({
+      "POST /api/invites/preview": PREVIEW,
+      "GET /api/me": ME,
+      "POST /api/invites/accept": {
+        body: {
+          user: { id: "u1", nickname: "阿哲" },
+          group: { id: "g9", name: "深夜食堂" },
+          inviterNickname: "老周",
+          impression: "最会挑店",
+        },
+      },
+    });
+    openAt("/i/tok123");
+    await waitFor(() => expect(screen.queryByLabelText("昵称")).toBeNull());
+    type("内测码", "ABC234");
+    await waitFor(() => expect(button("加入").disabled).toBe(false));
+    fireEvent.click(button("加入"));
+    await waitFor(() => expect(heading().textContent).toBe("老周写给你"));
+    fireEvent.click(button("先跳过"));
+    expect(heading().textContent).toBe("已加入 深夜食堂");
   });
 
   it("打开后邀请被撤销：提交时原位提示已失效；网络失败可重试", async () => {
@@ -186,9 +226,10 @@ describe("打开邀请链接（A4–A6）", () => {
     fireEvent.click(button("加入"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("这个邀请已被邀请人撤销"));
     expect(heading().textContent).toBe("加入 深夜食堂");
+    expect(button("加入").disabled).toBe(true);
   });
 
-  it("锁定的提示原样显示", async () => {
+  it("锁定的提示原样显示，加入按钮置灰", async () => {
     fakeServer({
       "POST /api/invites/preview": PREVIEW,
       "GET /api/me": SIGNED_OUT,
@@ -203,6 +244,7 @@ describe("打开邀请链接（A4–A6）", () => {
     type("昵称", "小满");
     fireEvent.click(button("加入"));
     expect((await screen.findByRole("alert")).textContent).toContain("已锁定");
+    expect(button("加入").disabled).toBe(true);
   });
 
   it("链接已失效时只显示原因", async () => {
@@ -345,7 +387,7 @@ function invite(overrides: Partial<InviteSummary>): InviteSummary {
 }
 
 describe("已发出的邀请（A3）", () => {
-  it("显示外部看到的样子和状态；撤销以服务器返回为准，失败原位重试", async () => {
+  it("显示外部看到的样子（邀请卡）和状态；撤销以服务器返回为准，失败原位重试", async () => {
     fakeServer({
       "GET /api/groups/g9": GROUP,
       "GET /api/me": ME,
@@ -363,7 +405,8 @@ describe("已发出的邀请（A3）", () => {
     await screen.findByText("“每次聚餐都是她找的店”");
     expect(screen.getByText("剩 1 次 · 2 天 23 小时后过期")).toBeTruthy();
     expect(screen.getByText("已过期")).toBeTruthy();
-    await screen.findByText("外部看到的样子");
+    await screen.findByText("阿哲");
+    expect(screen.queryByText("外部看到的样子")).toBeNull();
     expect(screen.getAllByRole("button", { name: "撤销" })).toHaveLength(1);
 
     fireEvent.click(button("撤销"));

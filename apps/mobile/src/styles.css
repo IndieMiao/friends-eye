@@ -430,10 +430,22 @@ label.row {
 }
 
 button.chip {
+  position: relative;
   border: 0;
   font-family: inherit;
   line-height: inherit;
   cursor: pointer;
+}
+
+/* 可点的胶囊看起来仍是 32 高，点击区域上下各扩出一截补到 --tap-min；换行时行距留够，扩出的部分不重叠。 */
+button.chip::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--space-3) / -2) 0;
+}
+
+.chips:has(> button.chip) {
+  row-gap: var(--space-3);
 }
 
 .chip[data-selected="true"] {

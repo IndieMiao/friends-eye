@@ -279,7 +279,7 @@ export function GroupInvitesPage() {
   return (
     <Page title="邀请" subtitle={group.data.name}>
       {me.state === "ok" ? (
-        <Section title="外部看到的样子">
+        <Section>
           <InviteHead inviter={me.data.nickname} groupName={group.data.name} framed />
         </Section>
       ) : null}
