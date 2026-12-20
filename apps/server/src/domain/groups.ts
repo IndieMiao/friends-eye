@@ -5,9 +5,9 @@ import {
   type GroupSummary,
   type GroupWelcomeResponse,
 } from "@friends-eye/shared";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { groupCodes, groups, invites, memberships, users } from "../db/schema.js";
+import { entryClosures, groupCodes, groups, invites, memberships, profileEntries, users } from "../db/schema.js";
 import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
 import { ApiFailure, forbidden } from "./errors.js";
 import { hashCode, newGroupCode, normalizeCode, randomId } from "./secrets.js";
@@ -152,4 +152,40 @@ export function getWelcome(db: Db, groupId: string, userId: string): GroupWelcom
     .where(and(eq(memberships.groupId, groupId), eq(memberships.userId, userId)))
     .get();
   return { inviterNickname: row?.inviterNickname ?? null, impression: row?.impression ?? null };
+}
+
+/**
+ * 退群（FEY-C-23）。成员关系一删，这个群的时间线、照片、照片文件、评论、回应、通知、主页访客视图都按“不是成员”
+ * 立即 403 或不再列出——每个请求都现查成员关系，已登录的会话也一样。另外：
+ * - 本人在这个群作为作者或本人的主页条目记成已移除，重新入群也不恢复；
+ * - 本人在这个群发出、还没撤销的邀请一起撤销；本人这个群的投稿开关删掉。
+ * 本人在群里发过的内容留在群里，要撤回请在退群前撤回。
+ */
+export function leaveGroup(db: Db, groupId: string, userId: string, now: Date): void {
+  db.transaction(
+    (tx) => {
+      requireMember(tx, groupId, userId);
+      tx.delete(memberships)
+        .where(and(eq(memberships.groupId, groupId), eq(memberships.userId, userId)))
+        .run();
+      tx.update(profileEntries)
+        .set({ status: "removed", decidedAt: now })
+        .where(
+          and(
+            eq(profileEntries.groupId, groupId),
+            or(eq(profileEntries.authorId, userId), eq(profileEntries.recipientId, userId)),
+            inArray(profileEntries.status, ["pending", "accepted", "hidden"]),
+          ),
+        )
+        .run();
+      tx.update(invites)
+        .set({ revokedAt: now })
+        .where(and(eq(invites.groupId, groupId), eq(invites.inviterId, userId), isNull(invites.revokedAt)))
+        .run();
+      tx.delete(entryClosures)
+        .where(and(eq(entryClosures.groupId, groupId), eq(entryClosures.userId, userId)))
+        .run();
+    },
+    { behavior: "immediate" },
+  );
 }

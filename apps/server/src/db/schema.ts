@@ -170,10 +170,14 @@ export const messages = sqliteTable(
     clientId: text("client_id"),
     createdAt: timestamp("created_at").notNull(),
     /**
-     * 作者撤回或删除的时间（撤回入口在 FEY-C-23）。照片消息撤回就是照片撤回。
-     * 由它送到主页的条目在所有读取路径上一起下架（FEY-C-21）。
+     * 撤回的时间（FEY-C-23）。照片消息撤回就是照片撤回：照片文件删掉，照片下的评论、回应一起读不到。
+     * 由它送到主页的条目在所有读取路径上一起下架（FEY-C-21）。时间线上留一条“撤回了”的占位。
      */
     withdrawnAt: timestamp("withdrawn_at"),
+    /** 谁撤回的：作者本人，或者请求移除原图的被拍的人。 */
+    withdrawnBy: text("withdrawn_by").references(() => users.id),
+    /** author 作者撤回；subject 被拍的人请求移除原图。 */
+    withdrawReason: text("withdraw_reason", { enum: ["author", "subject"] }),
   },
   (t) => [
     index("messages_group_created_idx").on(t.groupId, t.createdAt),
@@ -201,8 +205,11 @@ export const photoComments = sqliteTable(
     text: text("text").notNull(),
     clientId: text("client_id"),
     createdAt: timestamp("created_at").notNull(),
-    /** 作者撤回或删除的时间（撤回入口在 FEY-C-23）；由它送到主页的条目一起下架。 */
+    /** 撤回的时间（FEY-C-23）；由它送到主页的条目、它上面的回应一起下架。 */
     withdrawnAt: timestamp("withdrawn_at"),
+    withdrawnBy: text("withdrawn_by").references(() => users.id),
+    /** author 作者撤回（讨论里留占位）；parent 它回复的那条被撤回，跟着下架（不留占位）。 */
+    withdrawReason: text("withdraw_reason", { enum: ["author", "parent"] }),
   },
   (t) => [
     index("photo_comments_photo_created_idx").on(t.photoId, t.createdAt),
@@ -218,7 +225,7 @@ export const photoComments = sqliteTable(
  * - group_id 是投稿来源群，也是可见范围：只有这个群的成员能看到。
  * - 状态：pending 待收（只有作者和本人能读）→ accepted 收下 / declined 不收；
  *   accepted ⇄ hidden 隐藏和恢复；accepted、hidden → removed 移除。作者撤回直接删掉这一行。
- * - 原内容撤回（withdrawn_at）或被删掉、作者或本人不在这个群里时，这条在所有读取路径上都读不到。
+ * - 原内容撤回（withdrawn_at）或被删掉、作者或本人不在这个群里、两人之间有屏蔽时，这条在所有读取路径上都读不到。
  */
 export const profileEntries = sqliteTable(
   "profile_entries",
@@ -419,5 +426,112 @@ export const notifications = sqliteTable(
       .where(sql`${t.kind} = 'reactions' and ${t.readAt} is null`),
     check("notifications_kind", sql`${t.kind} in ('reactions', 'reply', 'mention')`),
     check("notifications_target_type", sql`${t.targetType} in ('photo', 'message', 'comment')`),
+  ],
+);
+
+/** 本人关闭了某个群的投稿：这个群的朋友不能再给他投稿（FEY-C-23）。默认开放，没有这一行就是开着。 */
+export const entryClosures = sqliteTable(
+  "entry_closures",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    closedAt: timestamp("closed_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.groupId] })],
+);
+
+/**
+ * 本人拒收某人的投稿，跨群有效。对方看到的和本人关闭投稿时一样，看不出被拒收（FEY-C-3#21）。
+ */
+export const entryRefusals = sqliteTable(
+  "entry_refusals",
+  {
+    recipientId: text("recipient_id")
+      .notNull()
+      .references(() => users.id),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.recipientId, t.authorId] }),
+    check("entry_refusals_not_self", sql`${t.recipientId} <> ${t.authorId}`),
+  ],
+);
+
+/**
+ * 屏蔽：切断两个人之间的私人往来，不分谁屏蔽谁——互相看不到主页、两人之间的主页条目下架、
+ * 不能互相投稿、互相不再收到对方触发的通知。群聊内容不受影响。取消屏蔽删掉这一行。
+ */
+export const userBlocks = sqliteTable(
+  "user_blocks",
+  {
+    blockerId: text("blocker_id")
+      .notNull()
+      .references(() => users.id),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.blockerId, t.blockedId] }),
+    index("user_blocks_blocked_idx").on(t.blockedId),
+    check("user_blocks_not_self", sql`${t.blockerId} <> ${t.blockedId}`),
+  ],
+);
+
+export const REPORT_TARGET_KINDS = [
+  "photo",
+  "caption",
+  "message",
+  "comment",
+  "reaction",
+  "entry",
+  "tag",
+  "impression",
+  "member",
+  "group",
+] as const;
+export const REPORT_REASONS = ["offensive", "harassment", "unconsented_photo", "other"] as const;
+
+/**
+ * 举报：先记下来，运营者用命令导出处理（admin reports export），没有对外的读取接口；
+ * 举报人只能看到自己的。target_id 是被举报的那个对象本身：照片和配文是照片编号，回应是那一次回应，
+ * 标签和主页条目是条目编号，首条印象是那张邀请，成员是用户编号，群是群编号。
+ * snapshot 记下举报时看到的文字，原内容之后撤回了运营者也有据可查。
+ */
+export const reports = sqliteTable(
+  "reports",
+  {
+    id: text("id").primaryKey(),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => users.id),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    targetKind: text("target_kind", { enum: REPORT_TARGET_KINDS }).notNull(),
+    targetId: text("target_id").notNull(),
+    /** 被举报的人：内容作者、点这个回应的人、写这条投稿的人、写印象的邀请人、被举报的成员；举报整个群时为空。 */
+    reportedUserId: text("reported_user_id").references(() => users.id),
+    reason: text("reason", { enum: REPORT_REASONS }).notNull(),
+    note: text("note"),
+    snapshot: text("snapshot"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("reports_reporter_target_idx").on(t.reporterId, t.targetKind, t.targetId),
+    index("reports_created_idx").on(t.createdAt),
+    check(
+      "reports_target_kind",
+      sql`${t.targetKind} in ('photo', 'caption', 'message', 'comment', 'reaction', 'entry', 'tag', 'impression', 'member', 'group')`,
+    ),
+    check("reports_reason", sql`${t.reason} in ('offensive', 'harassment', 'unconsented_photo', 'other')`),
   ],
 );

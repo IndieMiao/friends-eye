@@ -95,7 +95,14 @@ pnpm --filter @friends-eye/server admin group-code create            # 默认可
 pnpm --filter @friends-eye/server admin group-code create --uses 3 --days 14
 ```
 
-命令读写 `DATABASE_PATH` 指向的数据库，和后端用的是同一个。账号与邀请接口的清单见 `docs/plans/C-8.md`。
+导出举报（每行一条 JSON，交给运营者处理；举报没有对外的读取接口）：
+
+```sh
+pnpm --filter @friends-eye/server admin reports export > reports.jsonl
+pnpm --filter @friends-eye/server admin reports export --since 2026-12-01T00:00:00Z
+```
+
+命令读写 `DATABASE_PATH` 指向的数据库，和后端用的是同一个。账号与邀请接口的清单见 `docs/plans/C-8.md`，隐私、屏蔽、举报与撤回见 `docs/plans/C-23.md`。
 
 在安卓模拟器里看：先 `adb reverse tcp:5173 tcp:5173`，再在模拟器浏览器打开 `http://localhost:5173`。
 

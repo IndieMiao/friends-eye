@@ -9,5 +9,6 @@ export interface HealthResponse {
 export * from "./account.js";
 export * from "./chat.js";
 export * from "./config.js";
+export * from "./privacy.js";
 export * from "./profile.js";
 export * from "./reactions.js";

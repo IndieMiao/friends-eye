@@ -5,7 +5,7 @@ import {
   type NotificationListResponse,
   type ReactionTarget,
 } from "@friends-eye/shared";
-import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import {
   groups,
@@ -20,6 +20,7 @@ import {
 } from "../db/schema.js";
 import type { Q } from "./accounts.js";
 import { invalidInput } from "./errors.js";
+import { blockedAmong, blockedBetweenSql, isBlockedBetween } from "./privacy.js";
 import { isActiveReaction, reactionRowid } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { canSeeGroupContent } from "./visibility.js";
@@ -55,9 +56,11 @@ function insertNotification(
     .run();
 }
 
-/** 有人评论了我的照片、回复了我的评论：单独一条，不合并。自己回自己不通知。返回收到通知的人。 */
+/**
+ * 有人评论了我的照片、回复了我的评论：单独一条，不合并。自己回自己、两人之间有屏蔽都不通知。返回收到通知的人。
+ */
 export function notifyReply(tx: Q, source: NotifySource, recipientId: string, now: Date): Set<string> {
-  if (recipientId === source.actorId) return new Set();
+  if (recipientId === source.actorId || isBlockedBetween(tx, recipientId, source.actorId)) return new Set();
   insertNotification(tx, source, recipientId, "reply", now);
   return new Set([recipientId]);
 }
@@ -65,7 +68,7 @@ export function notifyReply(tx: Q, source: NotifySource, recipientId: string, no
 /**
  * 消息或评论里提到的人各收到一条提及通知，不合并。只通知现在还在这个群、看得到这条内容的人
  * （visibleFrom 是内容的可见时间：消息是发出时间，评论跟着照片走，是照片的发出时间）；
- * 提到自己、重复提到、已经因为回复收到通知的人（skip）不再发。
+ * 提到自己、重复提到、已经因为回复收到通知的人（skip）、和提到他的人之间有屏蔽的不再发。
  */
 export function notifyMentions(
   tx: Q,
@@ -75,7 +78,10 @@ export function notifyMentions(
   options: { visibleFrom: Date; skip?: Set<string> },
 ): void {
   const skip = options.skip ?? new Set<string>();
-  const wanted = [...new Set(mentions ?? [])].filter((id) => id !== source.actorId && !skip.has(id));
+  const candidates = [...new Set(mentions ?? [])].filter((id) => id !== source.actorId && !skip.has(id));
+  // 和提到他的人之间有屏蔽的不通知（FEY-C-23）。
+  const blocked = blockedAmong(tx, source.actorId, candidates);
+  const wanted = candidates.filter((id) => !blocked.has(id));
   if (wanted.length === 0) return;
   const members = tx
     .select({ userId: memberships.userId, joinedAt: memberships.joinedAt })
@@ -106,10 +112,10 @@ function unreadReactionNotification(tx: Q, recipientId: string, target: Reaction
 
 /**
  * 有人回应了我的内容：同一条内容在我读之前只有一条通知，新回应合并进去（更新时间和最近的人）。
- * 读过之后再有回应另起一条。给自己的内容点表情不通知。
+ * 读过之后再有回应另起一条。给自己的内容点表情、两人之间有屏蔽都不通知。
  */
 export function notifyReaction(tx: Q, source: NotifySource, recipientId: string, now: Date): void {
-  if (recipientId === source.actorId) return;
+  if (recipientId === source.actorId || isBlockedBetween(tx, recipientId, source.actorId)) return;
   const existing = unreadReactionNotification(tx, recipientId, source.target);
   if (existing) {
     tx.update(notifications)
@@ -216,6 +222,8 @@ function reactionsInWindow(
     eq(reactions.targetId, target.id),
     ne(reactions.userId, recipientId),
     gte(reactions.createdAt, window.from),
+    // 屏蔽之前已经点下的回应也不再算进通知。
+    not(blockedBetweenSql(reactions.userId, recipientId)),
   ];
   if (isActiveReaction) conditions.push(isActiveReaction);
   // 读掉的那一刻点的算下一条通知的，两条不重复。
@@ -272,6 +280,8 @@ function toNotificationItem(q: Q, userId: string, row: NotificationRow): Notific
   if (!content || !canSeeGroupContent(row.joinedAt, content.visibleFrom)) return null;
   let actors: AuthorRef[] = [{ id: row.actorId, nickname: row.actorNickname }];
   let emojis: string[] = [];
+  // 屏蔽之前收到的回复、提及，屏蔽之后不再显示。
+  if (row.kind !== "reactions" && isBlockedBetween(q, userId, row.actorId)) return null;
   if (row.kind === "reactions") {
     if (isClosed(q, target)) return null;
     ({ actors, emojis } = reactionsInWindow(q, userId, target, { from: row.createdAt, to: row.readAt }));

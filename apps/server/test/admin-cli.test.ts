@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PRIVACY_API_PATHS } from "@friends-eye/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdmin } from "../src/cli/admin.js";
-import { buildTestApp, T0, type TestApp } from "./helpers.js";
+import { buildTestApp, join as joinGroup, seedGroup, sendText, T0, type TestApp } from "./helpers.js";
 
 const dirs: string[] = [];
 let t: TestApp | undefined;
@@ -61,5 +62,45 @@ describe("运营者命令：生成建群码", () => {
     expect(run(["group-code", "delete"], { DATABASE_PATH: ":memory:" }).code).toBe(2);
     expect(run(["group-code", "create", "--uses", "0"], { DATABASE_PATH: ":memory:" }).code).toBe(1);
     expect(run(["group-code", "create", "--bogus"], { DATABASE_PATH: ":memory:" }).code).toBe(2);
+  });
+});
+
+describe("运营者命令：导出举报", () => {
+  it("一条命令把举报记录导出成 JSON Lines，可按时间筛；参数不对时报用法", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fey-cli-"));
+    dirs.push(dir);
+    const path = join(dir, "fey.db");
+    t = buildTestApp({}, path);
+    const { groupId, owner } = await seedGroup(t, "深夜食堂", "阿哲");
+    const xiaolu = await joinGroup(t, groupId, owner.cookie, "小鹿");
+    const message = await sendText(t, groupId, owner.cookie, "随便吃");
+    const reported = await t.app.inject({
+      method: "POST",
+      url: PRIVACY_API_PATHS.groupReports(groupId),
+      headers: { cookie: xiaolu.cookie },
+      payload: { target: { kind: "message", id: message.json().id }, reason: "offensive", note: "起哄" },
+    });
+    expect(reported.statusCode).toBe(201);
+    await t.close();
+    t = undefined;
+
+    const result = run(["reports", "export"], { DATABASE_PATH: path });
+    expect(result.code).toBe(0);
+    expect(result.out).toHaveLength(1);
+    expect(JSON.parse(result.out[0] as string)).toMatchObject({
+      targetKind: "message",
+      targetId: message.json().id,
+      reason: "offensive",
+      note: "起哄",
+      group: { id: groupId, name: "深夜食堂" },
+      reporter: { id: xiaolu.userId, nickname: "小鹿" },
+      reportedUser: { id: owner.userId, nickname: "阿哲" },
+      snapshot: "随便吃",
+    });
+    expect(result.err).toEqual(["共导出 1 条举报。"]);
+
+    expect(run(["reports", "export", "--since", "2027-01-01T00:00:00Z"], { DATABASE_PATH: path }).out).toEqual([]);
+    expect(run(["reports", "export", "--since", "昨天"], { DATABASE_PATH: path }).code).toBe(2);
+    expect(run(["reports", "list"], { DATABASE_PATH: path }).code).toBe(2);
   });
 });

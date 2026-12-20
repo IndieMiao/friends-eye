@@ -53,7 +53,8 @@ export type ApiErrorCode =
   | "reaction_removed"
   | "reaction_limit"
   | "codeword_limit"
-  | "codeword_taken";
+  | "codeword_taken"
+  | "entries_closed";
 
 export interface ApiError {
   error: ApiErrorCode;

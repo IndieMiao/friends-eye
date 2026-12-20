@@ -13,12 +13,13 @@ import {
   type SentEntryStatus,
   type SentProfileEntry,
 } from "@friends-eye/shared";
-import { and, desc, eq, gte, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "../db/index.js";
 import { groups, memberships, messages, photoComments, photos, profileEntries, users } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { forbidden, invalidInput } from "./errors.js";
+import { blockedBetweenSql, entriesClosed, isBlockedBetween, isEntriesClosed } from "./privacy.js";
 import { randomId } from "./secrets.js";
 import { cleanLine, cleanText } from "./text.js";
 import type { Created } from "./timeline.js";
@@ -28,7 +29,7 @@ type EntryStatus = (typeof profileEntries.$inferSelect)["status"];
 
 /*
  * 朋友投稿的读取都走 entrySelect + liveEntry 这一处：
- * 原内容撤回或被删、作者或本人已不在来源群时，条目在待收、私人视图、访客视图、作者的“我送出的”里一起读不到。
+ * 原内容撤回或被删、作者或本人已不在来源群、两人之间有屏蔽时，条目在待收、私人视图、访客视图、作者的“我送出的”里一起读不到。
  */
 
 const author = alias(users, "entry_author");
@@ -50,6 +51,7 @@ const contentCreatedAt = sql<number>`coalesce(${sourcePhoto.createdAt}, ${source
 
 const entryColumns = {
   id: profileEntries.id,
+  visibleFrom: contentCreatedAt,
   kind: profileEntries.kind,
   status: profileEntries.status,
   groupId: groups.id,
@@ -99,11 +101,15 @@ function entrySelect(q: Q) {
 
 type EntryRow = Awaited<ReturnType<ReturnType<typeof entrySelect>["all"]>>[number];
 
-/** 原内容还在：消息、评论、照片（以及评论所在的照片）都没撤回。没有原内容的列在左连接里是 null，同样成立。 */
+/**
+ * 条目还在：原内容（消息、评论、照片以及评论所在的照片）都没撤回，没有原内容的列在左连接里是 null，同样成立；
+ * 作者和本人之间没有屏蔽（FEY-C-23，取消屏蔽后恢复）。
+ */
 const liveEntry = and(
   isNull(sourceMessage.withdrawnAt),
   isNull(sourceComment.withdrawnAt),
   isNull(sourcePhotoMessage.withdrawnAt),
+  not(blockedBetweenSql(profileEntries.authorId, profileEntries.recipientId)),
 ) as SQL;
 
 function sourceOf(row: EntryRow): ProfileEntrySource | null {
@@ -255,6 +261,9 @@ export function sendProfileEntry(
       const recipientJoinedAt = joinedAtOf(tx, groupId, recipientId);
       if (recipientJoinedAt === null) throw forbidden();
       if (recipientId === user.id) throw invalidInput("不能写给自己");
+      // 对方关了这个群的投稿、拒收了我、两人之间有屏蔽：同一个查询、同一个结果，看不出是哪一种。
+      // 放在按 clientId 认重发之前：关了就是关了，重发也一样。
+      if (isEntriesClosed(tx, groupId, user.id, recipientId)) throw entriesClosed();
 
       if (input.clientId !== undefined) {
         const existing = tx
@@ -423,6 +432,8 @@ export function getMemberProfile(db: Db, groupId: string, ownerId: string, viewe
     .where(and(eq(memberships.groupId, groupId), eq(memberships.userId, ownerId)))
     .get();
   if (!owner) throw forbidden();
+  // 两人之间有屏蔽：互相看不到主页（FEY-C-23）。
+  if (isBlockedBetween(db, ownerId, viewerId)) throw forbidden();
   const rows = entrySelect(db)
     .where(
       and(
@@ -440,4 +451,29 @@ export function getMemberProfile(db: Db, groupId: string, ownerId: string, viewe
     group: { id: groupId, name: owner.groupName },
     entries: rows.map(toEntry),
   };
+}
+
+/** 举报主页上的一条时用：这条现在对 viewerId 可见时返回作者、文字和标签，否则 null。 */
+export interface ReportableEntry {
+  authorId: string;
+  text: string | null;
+  tag: string | null;
+}
+
+/**
+ * 主页上的一条对 viewerId 可见：本人看得到自己的待收、已收下、已隐藏的；
+ * 别的同群成员只看得到访客视图里的那些（已收下没隐藏、发在他入群之后、和本人之间没有屏蔽）。
+ */
+export function findVisibleEntry(q: Q, groupId: string, entryId: string, viewerId: string): ReportableEntry | null {
+  const row = entrySelect(q)
+    .where(and(eq(profileEntries.id, entryId), eq(profileEntries.groupId, groupId), liveEntry))
+    .get();
+  if (!row) return null;
+  const found = { authorId: row.authorId, text: toEntry(row).text, tag: row.tag };
+  if (row.recipientId === viewerId) return ["pending", "accepted", "hidden"].includes(row.status) ? found : null;
+  if (row.status !== "accepted") return null;
+  const joinedAt = joinedAtOf(q, groupId, viewerId);
+  if (!canSeeGroupContent(joinedAt, new Date(Number(row.visibleFrom)))) return null;
+  if (isBlockedBetween(q, viewerId, row.recipientId)) return null;
+  return found;
 }

@@ -46,7 +46,7 @@ export interface PhotoInfo {
   createdAt: string;
   full: PhotoSize;
   thumb: PhotoSize;
-  /** 评论和回复的总数；时间线上的照片卡只显示这个数。 */
+  /** 评论和回复的总数（撤回了的不算）；时间线上的照片卡只显示这个数。 */
   commentCount: number;
   /** 挂在照片上的回应；给评论、回复点的表情不算在这里。 */
   reactions: ReactionSummary;
@@ -72,7 +72,22 @@ export interface PhotoTimelineItem {
   photo: PhotoInfo;
 }
 
-export type TimelineItem = TextTimelineItem | PhotoTimelineItem;
+/**
+ * 撤回了的消息或照片，时间线上留一条占位（“阿哲撤回了一条消息”），不带原文、照片和回应。
+ * withdrawnBy：author 作者自己撤回；subject 被拍的人请求移除了这张照片（FEY-C-23）。
+ */
+export interface WithdrawnTimelineItem {
+  kind: "withdrawn";
+  id: string;
+  groupId: string;
+  author: AuthorRef;
+  createdAt: string;
+  /** 撤回的原来是文字还是照片。 */
+  was: "text" | "photo";
+  withdrawnBy: "author" | "subject";
+}
+
+export type TimelineItem = TextTimelineItem | PhotoTimelineItem | WithdrawnTimelineItem;
 
 /**
  * 时间线查询参数：不带游标读最新一页；before=条目编号 往前翻更早的；
@@ -122,7 +137,9 @@ export interface PhotoComment {
   id: string;
   photoId: string;
   author: AuthorRef;
-  text: string;
+  /** 作者撤回了的评论只留占位：text 为 null、withdrawn 为 true，没有回应（FEY-C-23）。 */
+  text: string | null;
+  withdrawn: boolean;
   createdAt: string;
   /** 直接评论照片时为 null；回复时是被回复的那条评论。 */
   parentId: string | null;
