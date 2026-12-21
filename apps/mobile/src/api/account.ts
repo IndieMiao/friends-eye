@@ -1,5 +1,8 @@
 import {
+  type AccountInfoResponse,
   API_PATHS,
+  type BindEmailRequest,
+  type ChangePasswordRequest,
   type CreateGroupRequest,
   type CreateGroupResponse,
   type CreateInviteRequest,
@@ -11,7 +14,12 @@ import {
   type InviteListResponse,
   type InvitePreviewResponse,
   type InviteSummary,
+  type LoginRequest,
+  type LoginResponse,
   type MeResponse,
+  type RecoverRequest,
+  type RecoverResponse,
+  type RegenerateRecoveryCodeResponse,
 } from "@friends-eye/shared";
 import { type ApiFailure, type ApiResult, api } from "./client.js";
 
@@ -61,4 +69,40 @@ export function isInviteGone(failure: ApiFailure): boolean {
   return ["invite_not_found", "invite_used_up", "invite_expired", "invite_revoked", "invite_locked"].includes(
     failure.error.error,
   );
+}
+
+// ---------- 邮箱加密码账号（FEY-C-59 接口，FEY-C-60 界面） ----------
+
+export const login = (body: LoginRequest): Promise<ApiResult<LoginResponse>> => api(API_PATHS.login, { body });
+
+export const fetchAccount = (): Promise<ApiResult<AccountInfoResponse>> => api(API_PATHS.account);
+
+export const bindEmail = (body: BindEmailRequest): Promise<ApiResult<AccountInfoResponse>> =>
+  api(API_PATHS.bindEmail, { body });
+
+export const changePassword = (body: ChangePasswordRequest): Promise<ApiResult<{ ok: true }>> =>
+  api(API_PATHS.changePassword, { body });
+
+export const recover = (body: RecoverRequest): Promise<ApiResult<RecoverResponse>> => api(API_PATHS.recover, { body });
+
+export const regenerateRecoveryCode = (): Promise<ApiResult<RegenerateRecoveryCodeResponse>> =>
+  api(API_PATHS.regenerateRecoveryCode, { method: "POST" });
+
+export const logout = (): Promise<ApiResult<{ ok: true }>> => api(API_PATHS.logout, { method: "POST" });
+
+/**
+ * 注册、登录、绑定邮箱、改密码、恢复码找回失败时按钮旁的原位提示。
+ * 其余（邮箱或密码不对、邮箱已被用、密码太短、恢复码不对、当前密码不对）用后端的原话，密码最短几位以后端设置为准。
+ */
+export function authFailureText(failure: ApiFailure): string {
+  switch (failure.error.error) {
+    case "network":
+      return "网络连不上，请重试";
+    case "rate_limited":
+      return "试得太频繁，请稍后再试";
+    case "unauthorized":
+      return "没有登录";
+    default:
+      return failure.error.message;
+  }
 }

@@ -55,6 +55,7 @@ import { NavAction } from "../ui/NavBar.js";
 import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
 import { isAtEnd, scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
+import { SignInForm } from "./account.js";
 import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
 import { excerpt, postTime } from "./chatText.js";
 import { useCommentRow } from "./commentRow.js";
@@ -86,6 +87,8 @@ export function ChatsPage() {
         </div>
       </>
     );
+  } else if (groups.state === "error" && groups.failure.status === 401) {
+    body = <SignInForm />;
   } else if (groups.state === "error" || (groups.state === "ok" && groups.data.groups.length === 0)) {
     body = <Empty>没有群聊</Empty>;
   } else if (groups.state === "ok") {

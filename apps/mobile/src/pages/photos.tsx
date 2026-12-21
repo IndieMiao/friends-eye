@@ -6,6 +6,7 @@ import type { ApiFailure } from "../api/client.js";
 import { useLoad } from "../api/useLoad.js";
 import { Page } from "../app/Page.js";
 import { Button, Empty } from "../ui/atoms.js";
+import { SignInForm } from "./account.js";
 import { PhotoPost } from "./chatParts.js";
 import { MessageActionsProvider } from "./messageRow.js";
 
@@ -76,7 +77,7 @@ export function PhotosPage() {
       </>
     );
   } else if (feed.state === "error") {
-    body = <Empty>{feed.failure.status === 401 ? "没有登录" : "没有照片"}</Empty>;
+    body = feed.failure.status === 401 ? <SignInForm /> : <Empty>没有照片</Empty>;
   } else if (feed.state === "ok" && feed.photos.length === 0) {
     body = <Empty>没有照片</Empty>;
   } else if (feed.state === "ok") {

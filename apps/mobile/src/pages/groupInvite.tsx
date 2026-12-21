@@ -9,6 +9,7 @@ import {
 } from "@friends-eye/shared";
 import { type FormEvent, useEffect, useState } from "react";
 import {
+  authFailureText,
   createGroup,
   createInvite,
   fetchGroup,
@@ -28,6 +29,7 @@ import { Button, ButtonLink, Chip, Empty, ErrorText, Field } from "../ui/atoms.j
 import { useCopy } from "../ui/copy.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
+import { SignInLink, useNewAccount } from "./account.js";
 import { postTime } from "./chatText.js";
 import { SendActions, useStartContactInvite } from "./contactInvite.js";
 import { inviteMessage, inviteStatusText, ttlDays } from "./inviteText.js";
@@ -44,7 +46,8 @@ function GroupUnavailable({ title, failure, retry }: { title: string; failure: A
 }
 
 /**
- * A1 建群：种子用户凭建群码建群、取群名；第一次用时同时设昵称，建好后保存恢复码再去邀请。
+ * A1 建群：种子用户凭建群码建群、取群名；第一次用时同时设昵称、邮箱和密码（注册账号），建好直接去邀请（FEY-C-60）。
+ * 后端仍按老做法给了恢复码时（只靠恢复码的账号），照旧先保存恢复码再去邀请。
  * 要不要建群码以后端为准：读到之前不显示建群码一栏，读不到时照旧要码。
  */
 export function GroupNewPage() {
@@ -54,6 +57,7 @@ export function GroupNewPage() {
   const [groupCode, setGroupCode] = useState("");
   const [name, setName] = useState("");
   const [nickname, setNickname] = useState("");
+  const account = useNewAccount();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ groupId: string; recoveryCode: string } | null>(null);
@@ -64,7 +68,7 @@ export function GroupNewPage() {
     creation.state !== "loading" &&
     (!needsCode || groupCode.trim() !== "") &&
     name.trim() !== "" &&
-    (!needsNickname || nickname.trim() !== "");
+    (!needsNickname || (nickname.trim() !== "" && account.filled));
 
   const goInvite = (groupId: string) => navigate(pathTo("groupInvite", { groupId }), { replace: true });
 
@@ -76,11 +80,11 @@ export function GroupNewPage() {
     const result = await createGroup({
       ...(needsCode ? { groupCode } : {}),
       name: name.trim(),
-      ...(needsNickname ? { nickname: nickname.trim() } : {}),
+      ...(needsNickname ? { nickname: nickname.trim(), ...account.credentials } : {}),
     });
     setSending(false);
     if (!result.ok) {
-      setError(failureText(result));
+      setError(authFailureText(result));
       return;
     }
     const { group, recoveryCode } = result.data;
@@ -124,11 +128,13 @@ export function GroupNewPage() {
             autoComplete="nickname"
           />
         ) : null}
+        {needsNickname ? account.fields : null}
         <div className="actions">
           <Button type="submit" disabled={!ready || sending}>
             {sending ? "正在建群" : "建好了，去邀请"}
           </Button>
           {error ? <ErrorText>{error}</ErrorText> : null}
+          {needsNickname ? <SignInLink /> : null}
         </div>
       </form>
     </Page>

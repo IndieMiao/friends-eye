@@ -55,6 +55,7 @@ import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { ConfirmSheet, MenuSheet } from "../ui/Sheet.js";
+import { AccountSection, SignInForm } from "./account.js";
 import { PhotoPost } from "./chatParts.js";
 import { excerpt, shortDate } from "./chatText.js";
 import { MessageActionsProvider } from "./messageRow.js";
@@ -68,6 +69,7 @@ import {
   UnavailableBody,
   VisitorView,
 } from "./profileParts.js";
+import { RecoveryCodeStep } from "./recovery.js";
 import { REPORT_KIND_LABELS, REPORT_REASON_LABELS, reportPath } from "./reportTarget.js";
 
 const entryPath = (entry: ProfileEntry) => pathTo("entry", { entryId: entry.id });
@@ -113,9 +115,16 @@ export function MePage() {
     );
   if (profile.state === "error") {
     const network = profile.failure.error.error === "network";
+    if (!network && profile.failure.status === 401) {
+      return (
+        <Page title="关于我" actions={settings}>
+          <SignInForm />
+        </Page>
+      );
+    }
     return (
       <Page title="关于我" actions={settings}>
-        <Empty>{network ? "网络连不上" : profile.failure.status === 401 ? "没有登录" : "没有读到"}</Empty>
+        <Empty>{network ? "网络连不上" : "没有读到"}</Empty>
         {network ? (
           <div className="actions">
             <Button variant="secondary" onClick={reload}>
@@ -691,16 +700,20 @@ function useHealth(): HealthState {
 }
 
 /**
- * I1 设置：不让谁送到我主页（跨群）、可见范围预览、屏蔽、记录。各群“让本群朋友把话送到我主页”的开关在各自的群设置里
- * （所有者 FEY-C-24#63：权限按群设，不叫“投稿”）。以服务器为准，每次进来重读。
+ * I1 设置：账号（FEY-C-60）、不让谁送到我主页（跨群）、可见范围预览、屏蔽、记录。各群“让本群朋友把话送到我主页”的开关在
+ * 各自的群设置里（所有者 FEY-C-24#63：权限按群设，不叫“投稿”）。以服务器为准，每次进来重读。
+ * 刚生成的恢复码整页显示，确认保存后回到设置。
  */
 export function SettingsPage() {
   const health = useHealth();
   const [privacy] = useLoad(fetchPrivacy, "privacy");
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const count = (list: (data: { refused: AuthorRef[]; blocked: AuthorRef[] }) => AuthorRef[]) =>
     privacy.state === "ok" ? String(list(privacy.data).length) : undefined;
+  if (recoveryCode) return <RecoveryCodeStep code={recoveryCode} onDone={() => setRecoveryCode(null)} />;
   return (
     <Page title="设置">
+      <AccountSection onRecoveryCode={setRecoveryCode} />
       <Section title="送到我主页">
         <List>
           <Row title="不让 TA 送到我主页" trailing={count((data) => data.refused)} to={pathTo("refused")} />
