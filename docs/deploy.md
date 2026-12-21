@@ -1,6 +1,6 @@
 # friends-eye 部署说明
 
-适用版本：0.2.0。部署包里也带着这份说明（`DEPLOY.md`）。
+适用版本：0.2.1。部署包里也带着这份说明（`DEPLOY.md`）。
 
 一台机器上跑一个后端进程：它同时提供接口（`/api/...`）和手机端页面，数据存在一个 SQLite 文件和一个照片目录里。对外由 HTTPS 反向代理（Caddy 或 nginx）接进来，后端本身只监听本机。
 
@@ -28,12 +28,12 @@ pnpm release
 `pnpm release` 依次做这些事：检查各包版本号一致 → `pnpm build`（类型检查、编译后端、构建手机端）→ 取后端的生产依赖 → 组装 → 打包并算 SHA-256。产出在 `release/`：
 
 ```
-release/friends-eye-0.2.0-linux-x64.tar.gz          部署包
-release/friends-eye-0.2.0-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
-release/friends-eye-0.2.0/                          打包用的临时目录，可以删
+release/friends-eye-0.2.1-linux-x64.tar.gz          部署包
+release/friends-eye-0.2.1-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
+release/friends-eye-0.2.1/                          打包用的临时目录，可以删
 ```
 
-包解开是一个目录 `friends-eye-0.2.0/`：
+包解开是一个目录 `friends-eye-0.2.1/`：
 
 ```
 dist/src/        后端（编译好的 JS）
@@ -51,7 +51,7 @@ DEPLOY.md        本说明
 
 | 放什么               | 位置                                    | 属主                       |
 | -------------------- | --------------------------------------- | -------------------------- |
-| 程序（每版一个目录） | `/opt/friends-eye/releases/0.2.0/`      | root，只读即可             |
+| 程序（每版一个目录） | `/opt/friends-eye/releases/0.2.1/`      | root，只读即可             |
 | 当前版本             | `/opt/friends-eye/current` → 上面的目录 | root                       |
 | 数据库               | `/var/lib/friends-eye/friends-eye.db`   | friends-eye                |
 | 照片                 | `/var/lib/friends-eye/photos/`          | friends-eye                |
@@ -59,11 +59,11 @@ DEPLOY.md        本说明
 
 ```sh
 # 校验并解开
-sha256sum -c friends-eye-0.2.0-linux-x64.tar.gz.sha256
+sha256sum -c friends-eye-0.2.1-linux-x64.tar.gz.sha256
 sudo mkdir -p /opt/friends-eye/releases
-sudo tar -xzf friends-eye-0.2.0-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.2.0 /opt/friends-eye/releases/0.2.0
-sudo ln -sfn /opt/friends-eye/releases/0.2.0 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.2.1-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.2.1 /opt/friends-eye/releases/0.2.1
+sudo ln -sfn /opt/friends-eye/releases/0.2.1 /opt/friends-eye/current
 
 # 运行用户和数据目录（数据目录要能写，程序目录不用）
 sudo useradd --system --home /var/lib/friends-eye --shell /usr/sbin/nologin friends-eye
@@ -282,9 +282,9 @@ sudo -u friends-eye sh -c 'set -a; . /etc/friends-eye/friends-eye.env; set +a; c
 
 ```sh
 # 先备份（第 9 节），再解开新版本
-sudo tar -xzf friends-eye-0.2.0-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.2.0 /opt/friends-eye/releases/0.2.0
-sudo ln -sfn /opt/friends-eye/releases/0.2.0 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.2.1-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.2.1 /opt/friends-eye/releases/0.2.1
+sudo ln -sfn /opt/friends-eye/releases/0.2.1 /opt/friends-eye/current
 sudo systemctl restart friends-eye
 curl -s http://127.0.0.1:3000/api/health
 ```
