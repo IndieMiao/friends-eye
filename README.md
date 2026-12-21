@@ -142,3 +142,9 @@ pnpm release
 `.github/workflows/cardigan-check.yml` 的六步执行的就是这六条命令；CI 里 install 前先 `corepack enable`，e2e 前先装 Chromium 和 WebKit。
 
 检查流水线六步说明：预检和合并检查都在 GitHub 的 ubuntu-latest 上按上表顺序执行，任一步退出码非 0 即判整次检查失败，后面的步骤不再执行。
+
+## 许可
+
+- 代码：源码、脚本、工具、配置、测试和文档按 Apache License 2.0 授权，全文见 [LICENSE](LICENSE)。
+- 自有素材：应用图标等本项目自有的非代码素材（设计稿、插图、截图、动效、音效等）不在 Apache License 2.0 范围内，保留所有权利。具体是哪些文件见 [ASSETS-LICENSE](ASSETS-LICENSE)，目前是 `apps/mobile/public/` 下的三张应用图标。
+- 第三方素材：保持原许可。`apps/mobile/public/noto/` 里的 Noto 动态表情来自 Google，按 CC BY 4.0 授权，署名在 关于我 › 设置 › 关于 里，详见 [ASSETS-LICENSE](ASSETS-LICENSE) 和 [该目录的说明](apps/mobile/public/noto/README.md)。

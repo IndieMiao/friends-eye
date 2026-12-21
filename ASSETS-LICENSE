@@ -1,0 +1,56 @@
+friends-eye 素材许可说明
+========================
+
+本仓库的源码、脚本、工具、配置、测试和文档按 Apache License 2.0 授权，全文见根目录 LICENSE。
+下面列出的文件不在 Apache License 2.0 的授权范围内。
+
+English summary: Source code, scripts, tools, configuration, tests and
+documentation are licensed under the Apache License 2.0 (see LICENSE). The
+project's own artwork listed in section 1 is NOT covered by that license; all
+rights are reserved. Third-party assets in section 2 keep their original
+licenses.
+
+
+一、自有素材：保留所有权利
+--------------------------
+
+Copyright © 2026 IndieMiao. All rights reserved.
+
+以下文件是本项目自有的非代码素材，保留所有权利。未经版权人书面许可，不得复制、修改、
+分发或用在其它项目里。为了构建、运行和测试本项目，可以原样使用这些文件。
+Fork 本项目再发布时，请换成自己的素材。
+
+  apps/mobile/public/apple-touch-icon.png   应用图标（主屏幕图标，180×180）
+  apps/mobile/public/pwa-192.png            应用图标（PWA 图标，192×192）
+  apps/mobile/public/pwa-512.png            应用图标（PWA 图标，512×512）
+
+以后加进仓库的自有设计稿、插图、截图、图标图片、动效、音效等非代码素材，同样保留所有权利，
+加入时请补进上面的清单。
+
+清单之外的说明：
+- 界面里的线条图标是 apps/mobile/src/ui/Icon.tsx 里的 SVG 路径代码，属于源码，
+  按 Apache License 2.0 授权。
+- 截至 2026-12-21，仓库里没有设计稿、插图、截图、音效文件，也没有放字体文件。
+  界面字体用系统自带字体，见 apps/mobile/src/theme/tokens.css 的 --font-family。
+  docs/ 下的文字文档（含界面规范 docs/design/ui-guidelines.md）随源码按
+  Apache License 2.0 授权。
+
+
+二、第三方素材：保持原许可
+--------------------------
+
+以下文件来自第三方，按原许可使用，不适用 Apache License 2.0，也不属于上面
+“保留所有权利”的范围。再分发时请遵守原许可，并保留署名。
+
+1. Noto 动态表情（Animated Noto Emoji）
+
+  文件：apps/mobile/public/noto/ 下的 *.json（Lottie 动画）
+  来源：Google Noto Animated Emoji，https://googlefonts.github.io/noto-emoji-animation/
+  许可：Creative Commons Attribution 4.0 International（CC BY 4.0），
+        https://creativecommons.org/licenses/by/4.0/
+  署名：Animated Noto Emoji © Google · CC BY 4.0
+        （手机端 关于我 › 设置 › 关于 里显示这条署名）
+  改动：未改动，文件取自 Google 官方地址；来源、下载日期和对照表见
+        apps/mobile/public/noto/README.md。
+
+通过 npm 安装的第三方依赖（不在仓库里，安装在 node_modules/）按各自的许可证授权。
