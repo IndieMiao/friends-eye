@@ -67,7 +67,9 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_INVITE_CODE_MAX_ATTEMPTS`    | 同一张邀请连续输错内测码多少次后锁定                                 | `5`    |
 | `FEY_SESSION_TTL_DAYS`            | 登录有效天数                                                         | `180`  |
 | `FEY_TRANSFER_CODE_TTL_MINUTES`   | 设备转移码有效分钟数                                                 | `10`   |
-| `FEY_CODE_ATTEMPTS_PER_WINDOW`    | 同一 IP 在一个时间窗内最多试几次码（内测码、建群码等合计）           | `30`   |
+| `FEY_PASSWORD_MIN_LENGTH`         | 密码至少几位                                                         | `8`    |
+| `FEY_PASSWORD_SCRYPT_LOG_N`       | 密码哈希 scrypt 的成本 log2 N（10–20），调高只影响之后设的密码       | `15`   |
+| `FEY_CODE_ATTEMPTS_PER_WINDOW`    | 同一 IP 在一个时间窗内最多试几次码（内测码、建群码、邮箱登录等合计） | `30`   |
 | `FEY_CODE_ATTEMPT_WINDOW_MINUTES` | 上面那个时间窗的分钟数                                               | `10`   |
 | `FEY_COOKIE_SECURE`               | 登录 Cookie 是否带 Secure；只在用局域网 IP 走 http 调试时设 `false`  | `true` |
 | `FEY_GROUP_CODE_REQUIRED`         | 建群要不要建群码；`false` 时不用码就能建群，新建群页不显示建群码一栏 | `true` |

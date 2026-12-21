@@ -16,11 +16,15 @@ export interface AccountSettings {
   inviteCodeMaxAttempts: number;
   sessionTtlDays: number;
   transferCodeTtlMinutes: number;
+  /** 密码至少几个字符（FEY-C-59）。 */
+  passwordMinLength: number;
+  /** 密码 scrypt 哈希的成本 log2 N（10–20）；调高只影响之后设的密码。 */
+  passwordScryptLogN: number;
   /** 会话 Cookie 带不带 Secure；只有本机用局域网 IP 走 http 调试时才关。 */
   cookieSecure: boolean;
   /** 建群要不要建群码；测试阶段可关掉，谁都能直接建群（FEY-C-52）。进群的邀请链接和内测码不受影响。 */
   groupCodeRequired: boolean;
-  /** 同一 IP 在一个窗口内最多能试多少次码（内测码、建群码、恢复码、转移码合计）。 */
+  /** 同一 IP 在一个窗口内最多能试多少次码（内测码、建群码、恢复码、转移码、邮箱登录和改密码合计）。 */
   codeAttemptsPerWindow: number;
   codeAttemptWindowMinutes: number;
   /** 通讯录邀请一次最多生成几份，每份的可用次数和有效天数（FEY-C-31）。 */
@@ -114,6 +118,8 @@ export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
   inviteCodeMaxAttempts: ACCOUNT_DEFAULTS.inviteCodeMaxAttempts,
   sessionTtlDays: ACCOUNT_DEFAULTS.sessionTtlDays,
   transferCodeTtlMinutes: ACCOUNT_DEFAULTS.transferCodeTtlMinutes,
+  passwordMinLength: ACCOUNT_DEFAULTS.passwordMinLength,
+  passwordScryptLogN: 15,
   cookieSecure: true,
   groupCodeRequired: true,
   codeAttemptsPerWindow: 30,
@@ -137,6 +143,8 @@ const ACCOUNT_INT_ENV: ReadonlyArray<
   ["FEY_INVITE_CODE_MAX_ATTEMPTS", "inviteCodeMaxAttempts"],
   ["FEY_SESSION_TTL_DAYS", "sessionTtlDays"],
   ["FEY_TRANSFER_CODE_TTL_MINUTES", "transferCodeTtlMinutes"],
+  ["FEY_PASSWORD_MIN_LENGTH", "passwordMinLength"],
+  ["FEY_PASSWORD_SCRYPT_LOG_N", "passwordScryptLogN"],
   ["FEY_CODE_ATTEMPTS_PER_WINDOW", "codeAttemptsPerWindow"],
   ["FEY_CODE_ATTEMPT_WINDOW_MINUTES", "codeAttemptWindowMinutes"],
   ["FEY_CONTACT_INVITE_BATCH_LIMIT", "contactInviteBatchLimit"],
@@ -169,6 +177,9 @@ export function readAccountSettings(env: NodeJS.ProcessEnv = process.env): Accou
   }
   if (settings.inviteTtlDays > settings.inviteTtlDaysLimit) {
     throw new Error("FEY_INVITE_TTL_DAYS 不能大于 FEY_INVITE_TTL_DAYS_LIMIT");
+  }
+  if (settings.passwordScryptLogN < 10 || settings.passwordScryptLogN > 20) {
+    throw new Error("FEY_PASSWORD_SCRYPT_LOG_N 要在 10 到 20 之间");
   }
   settings.cookieSecure = readBoolean(env, "FEY_COOKIE_SECURE", settings.cookieSecure);
   settings.groupCodeRequired = readBoolean(env, "FEY_GROUP_CODE_REQUIRED", settings.groupCodeRequired);

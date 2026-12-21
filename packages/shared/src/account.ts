@@ -15,6 +15,13 @@ export const API_PATHS = {
   /** 打开邀请链接：令牌放在请求体里，不进网址和访问日志。 */
   invitePreview: "/api/invites/preview",
   inviteAccept: "/api/invites/accept",
+  /** 邮箱加密码登录（FEY-C-59）。 */
+  login: "/api/auth/login",
+  /** 我的账号：邮箱、有没有恢复码。 */
+  account: "/api/auth/account",
+  /** 老账号绑定邮箱和密码。 */
+  bindEmail: "/api/auth/email",
+  changePassword: "/api/auth/password",
   recover: "/api/auth/recover",
   regenerateRecoveryCode: "/api/auth/recovery-code",
   createTransferCode: "/api/auth/transfer-codes",
@@ -49,6 +56,13 @@ export type ApiErrorCode =
   | "already_member"
   | "recovery_code_invalid"
   | "transfer_code_invalid"
+  | "email_invalid"
+  | "email_taken"
+  | "email_already_set"
+  | "email_not_set"
+  | "password_too_short"
+  | "login_invalid"
+  | "password_wrong"
   | "photo_too_large"
   | "unsupported_image"
   | "reactions_closed"
@@ -108,14 +122,23 @@ export interface GroupCreationResponse {
   groupCodeRequired: boolean;
 }
 
+/**
+ * 新账号的邮箱和密码（FEY-C-59）：两项要么都带、要么都不带。
+ * 带了就建邮箱账号，可以用邮箱加密码登录，不返回恢复码；都不带时沿用只靠恢复码的老做法。已登录时忽略。
+ */
+export interface NewAccountCredentials {
+  email?: string;
+  password?: string;
+}
+
 /** 未登录时要带 nickname，会同时建账号；已登录时忽略 nickname。后端不要建群码时可不带 groupCode，带了也忽略。 */
-export interface CreateGroupRequest {
+export interface CreateGroupRequest extends NewAccountCredentials {
   groupCode?: string;
   name: string;
   nickname?: string;
 }
 
-/** 新建账号时才有 recoveryCode，只在这一次返回。 */
+/** 不带邮箱和密码新建账号时才有 recoveryCode，只在这一次返回；邮箱账号要恢复码时在设置里自己生成。 */
 export interface AccountCreatedFields {
   user: MeResponse;
   recoveryCode?: string;
@@ -173,7 +196,7 @@ export interface InvitePreviewResponse {
   groupName: string;
 }
 
-export interface InviteAcceptRequest {
+export interface InviteAcceptRequest extends NewAccountCredentials {
   token: string;
   code: string;
   /** 未登录时必填。 */
@@ -203,6 +226,8 @@ export interface GroupWelcomeResponse {
 
 export interface RecoverRequest {
   recoveryCode: string;
+  /** 忘记密码时顺便设新密码；只有已绑定邮箱的账号能带（FEY-C-59）。 */
+  newPassword?: string;
 }
 
 /** 恢复后旧恢复码作废，返回新的恢复码（只显示这一次），其它设备的会话全部退出。 */
@@ -238,4 +263,32 @@ export interface SessionInfo {
 
 export interface SessionListResponse {
   sessions: SessionInfo[];
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+/** 登录成功后种下会话 Cookie；其它设备保持登录。 */
+export interface LoginResponse {
+  user: MeResponse;
+}
+
+/** 我的账号。没绑定邮箱时 email 为 null；hasRecoveryCode 表示用户拿到过、现在还有效的恢复码。 */
+export interface AccountInfoResponse {
+  email: string | null;
+  hasRecoveryCode: boolean;
+}
+
+/** 老账号绑定邮箱和密码；已经绑定过的不能再绑。 */
+export interface BindEmailRequest {
+  email: string;
+  password: string;
+}
+
+/** 改密码后，除当前设备外的设备全部退出。 */
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
 }

@@ -13,7 +13,7 @@ import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { AccountSettings } from "../config.js";
 import type { Db } from "../db/index.js";
 import { groups, invites, memberships, profileEntries, users } from "../db/schema.js";
-import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
+import { cleanNickname, createSession, createUser, type NewCredentials, type Q, type UserRow } from "./accounts.js";
 import { ApiFailure, forbidden, invalidInput } from "./errors.js";
 import { isMember, requireMember } from "./groups.js";
 import { isEntriesClosed } from "./privacy.js";
@@ -204,6 +204,8 @@ export interface AcceptInput {
   code: string;
   nickname?: string | undefined;
   currentUser: UserRow | null;
+  /** 新建邮箱账号时的邮箱和密码哈希；已登录或建老式账号时不传。 */
+  credentials?: NewCredentials | null;
 }
 
 export interface AcceptResult {
@@ -291,10 +293,10 @@ export function acceptInvite(db: Db, input: AcceptInput, settings: AccountSettin
       if (consumed !== 1) return { ok: false, failure: STATUS_FAILURES.used_up() };
 
       let user = input.currentUser;
-      let recoveryCode: string | undefined;
+      let recoveryCode: string | null = null;
       let sessionToken: string | null = null;
       if (!user) {
-        const created = createUser(tx, nickname as string, now);
+        const created = createUser(tx, nickname as string, now, input.credentials ?? null);
         user = created.user;
         recoveryCode = created.recoveryCode;
         sessionToken = createSession(tx, user.id, now, settings.sessionTtlDays).token;
@@ -318,7 +320,7 @@ export function acceptInvite(db: Db, input: AcceptInput, settings: AccountSettin
         impression: invite.impression,
         impressionEntryId,
       };
-      if (recoveryCode !== undefined) response.recoveryCode = recoveryCode;
+      if (recoveryCode !== null) response.recoveryCode = recoveryCode;
       return { ok: true, result: { response, sessionToken } };
     },
     { behavior: "immediate" },

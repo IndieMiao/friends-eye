@@ -1,3 +1,4 @@
+import { EMAIL_MAX_LENGTH, PASSWORD_MAX_LENGTH } from "@friends-eye/shared";
 import type { AccountSettings, PhotoSettings, ReactionSettings } from "../config.js";
 import type { Db } from "../db/index.js";
 import type { SuperReactionAllowance } from "../domain/super-reactions.js";
@@ -19,3 +20,6 @@ export interface RouteContext {
 /** 码一类的请求体字段：限制长度，防止超大输入。 */
 export const codeField = { type: "string", minLength: 1, maxLength: 64 } as const;
 export const textField = (maxLength: number) => ({ type: "string", maxLength: maxLength * 4 }) as const;
+/** 邮箱和密码：长度按字符的细查在 domain/passwords.ts，这里只挡超大输入。 */
+export const emailField = textField(EMAIL_MAX_LENGTH);
+export const passwordField = textField(PASSWORD_MAX_LENGTH);

@@ -14,12 +14,21 @@ import {
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
-/** 账号：不存手机号和邮箱，只有昵称和恢复码哈希。 */
+/** 账号：不存手机号；邮箱和密码是 FEY-C-59 加的，老账号可以没有。 */
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
   nickname: text("nickname").notNull(),
-  /** 当前有效恢复码的哈希；恢复码用过或重新生成后就换掉。 */
+  /**
+   * 当前有效恢复码的哈希；恢复码用过或重新生成后就换掉。
+   * 邮箱账号注册时没有给用户恢复码，这里存的是一个谁都没见过的随机码的哈希，等于还没有恢复码。
+   */
   recoveryCodeHash: text("recovery_code_hash").notNull().unique(),
+  /** 最近一次把恢复码交给用户的时间；邮箱账号没生成过恢复码时为空。 */
+  recoveryCodeSetAt: timestamp("recovery_code_set_at"),
+  /** 小写规整后的邮箱，全局唯一；老账号没绑定时为空。 */
+  email: text("email").unique(),
+  /** 密码的 scrypt 哈希（带盐和参数，格式见 domain/passwords.ts）；和邮箱一起设。 */
+  passwordHash: text("password_hash"),
   createdAt: timestamp("created_at").notNull(),
 });
 

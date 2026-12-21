@@ -18,7 +18,7 @@ import {
   profileEntries,
   users,
 } from "../db/schema.js";
-import { cleanNickname, createSession, createUser, type Q, type UserRow } from "./accounts.js";
+import { cleanNickname, createSession, createUser, type NewCredentials, type Q, type UserRow } from "./accounts.js";
 import { ApiFailure, forbidden } from "./errors.js";
 import { deleteGestures } from "./gestures.js";
 import { hashCode, newGroupCode, normalizeCode, randomId } from "./secrets.js";
@@ -53,6 +53,8 @@ export interface CreateGroupInput {
   name: string;
   nickname?: string | undefined;
   currentUser: UserRow | null;
+  /** 新建邮箱账号时的邮箱和密码哈希；已登录或建老式账号时不传。 */
+  credentials?: NewCredentials | null;
 }
 
 export interface CreateGroupResult {
@@ -93,10 +95,10 @@ export function createGroup(db: Db, input: CreateGroupInput, now: Date, sessionT
       const groupCodeId = groupCode === null ? null : consumeGroupCode(tx, groupCode, now);
 
       let user = input.currentUser;
-      let recoveryCode: string | undefined;
+      let recoveryCode: string | null = null;
       let sessionToken: string | null = null;
       if (!user) {
-        const created = createUser(tx, nickname as string, now);
+        const created = createUser(tx, nickname as string, now, input.credentials ?? null);
         user = created.user;
         recoveryCode = created.recoveryCode;
         sessionToken = createSession(tx, user.id, now, sessionTtlDays).token;
@@ -107,7 +109,7 @@ export function createGroup(db: Db, input: CreateGroupInput, now: Date, sessionT
         .run();
       tx.insert(memberships).values({ groupId: group.id, userId: user.id, joinedAt: now }).run();
       const response: CreateGroupResponse = { user, group };
-      if (recoveryCode !== undefined) response.recoveryCode = recoveryCode;
+      if (recoveryCode !== null) response.recoveryCode = recoveryCode;
       return { response, sessionToken };
     },
     { behavior: "immediate" },
