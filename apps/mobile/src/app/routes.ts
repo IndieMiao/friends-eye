@@ -1,4 +1,5 @@
 import { buildPath, matchPath, normalizePath, type Params } from "../router/path.js";
+import { photoFeedEnabled } from "./features.js";
 
 export type TabId = "photos" | "chats" | "camera" | "me";
 
@@ -8,7 +9,7 @@ export interface TabDef {
   path: string;
 }
 
-/** 底部四个主入口，顺序同交互稿 v2。 */
+/** 底部四个主入口，顺序同交互稿 v2。照片流关着时不显示“照片”，见 `visibleTabs`。 */
 export const TABS: readonly TabDef[] = [
   { id: "photos", label: "照片", path: "/photos" },
   { id: "chats", label: "群聊", path: "/chats" },
@@ -16,14 +17,28 @@ export const TABS: readonly TabDef[] = [
   { id: "me", label: "关于我", path: "/me" },
 ];
 
-export const HOME_PATH = "/photos";
+/** 底部入口栏现在显示的入口（FEY-C-66：照片流关着时没有“照片”）。 */
+export function visibleTabs(): readonly TabDef[] {
+  return photoFeedEnabled() ? TABS : TABS.filter((tab) => tab.id !== "photos");
+}
+
+/** 首页：入口栏的第一个入口。照片流开着时是照片，关着时是群聊。 */
+export function homeTab(): TabDef {
+  const [first] = visibleTabs();
+  if (!first) throw new Error("没有主入口");
+  return first;
+}
+
+export function homePath(): string {
+  return homeTab().path;
+}
 
 export interface RouteDef {
   id: string;
   path: string;
   /** 交互稿 v2（FEY-C-3）里由这个页面承载的画面编号；FEY-C-30 交互稿 v1 的画面写成 `C30-P1` 这样，免得和 v2 同名画面混淆。 */
   screens: readonly string[];
-  /** 只有四个入口首页带 tab，带 tab 的页面显示底部入口栏。 */
+  /** 只有入口首页带 tab，带 tab 的页面显示底部入口栏。 */
   tab?: TabId;
   /** 直接打开深链接时“返回”去的页面，可以引用本路由的参数。 */
   parent?: string;
@@ -35,7 +50,7 @@ export interface RouteDef {
  * 由群聊时间线承载，不单独占路由；只有 D4 回应名单单独一页。
  */
 export const ROUTES = [
-  // 照片
+  // 照片（照片流关着时直接打开会跳到群聊，见 redirectFor）
   { id: "photos", path: "/photos", screens: ["B5"], tab: "photos" },
 
   // 群聊
@@ -179,10 +194,20 @@ export function resolveRoute(pathname: string): ResolvedRoute | null {
   return null;
 }
 
-/** 深链接直接打开时的返回目标；没有上级的页面回到照片首页。 */
+/**
+ * 地址要换到别处时给出新地址，不用换时为 null：根地址进首页；照片流关着时直接打开 /photos 进群聊。
+ */
+export function redirectFor(pathname: string): string | null {
+  const path = normalizePath(pathname);
+  if (path === "/") return homePath();
+  if (path === pathTo("photos") && !photoFeedEnabled()) return pathTo("chats");
+  return null;
+}
+
+/** 深链接直接打开时的返回目标；没有上级的页面回到首页。 */
 export function parentPath(resolved: ResolvedRoute): string {
   const { parent } = resolved.route;
-  return parent ? buildPath(parent, resolved.params) : HOME_PATH;
+  return parent ? buildPath(parent, resolved.params) : homePath();
 }
 
 /** 用路由编号和参数拼地址，页面里的链接都走这里，路由改了编译期就能发现。 */

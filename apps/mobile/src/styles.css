@@ -212,7 +212,9 @@ html:has(.page[data-tone="preview"]) body {
   bottom: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 入口几个就分几等份（照片流关着时三个，FEY-C-66） */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   max-width: var(--content-max-width);
   margin: 0 auto;
   padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);

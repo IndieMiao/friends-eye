@@ -1,13 +1,12 @@
 import { useEffect } from "react";
 import { PAGES } from "../pages/index.js";
 import { NotFoundPage } from "../pages/NotFoundPage.js";
-import { normalizePath } from "../router/path.js";
 import { RouterProvider, useRouter } from "../router/Router.js";
 import { refreshInboxCount, useInboxCount } from "../state/inboxCount.js";
 import { useSessionEpoch } from "../state/session.js";
 import { TabBar } from "../ui/TabBar.js";
 import { CurrentRouteContext } from "./current.js";
-import { HOME_PATH, resolveRoute, TABS } from "./routes.js";
+import { redirectFor, resolveRoute, visibleTabs } from "./routes.js";
 
 export function App() {
   return (
@@ -19,13 +18,14 @@ export function App() {
 
 function Shell() {
   const { location, navigate } = useRouter();
-  const isRoot = normalizePath(location.pathname) === "/";
+  // 根地址进首页；照片流关着时 /photos 进群聊。换地址前先按新地址显示，不闪一下旧页面。
+  const redirect = redirectFor(location.pathname);
 
   useEffect(() => {
-    if (isRoot) navigate(HOME_PATH, { replace: true });
-  }, [isRoot, navigate]);
+    if (redirect) navigate(redirect, { replace: true });
+  }, [redirect, navigate]);
 
-  const resolved = resolveRoute(isRoot ? HOME_PATH : location.pathname);
+  const resolved = resolveRoute(redirect ?? location.pathname);
   const PageComponent = resolved ? PAGES[resolved.route.id] : NotFoundPage;
   const tab = resolved?.route.tab;
   const inboxCount = useInboxCount();
@@ -48,9 +48,11 @@ function Shell() {
       <div className="shell">
         <main className="shell__main" data-shell="main" data-route={resolved?.route.id ?? "notFound"}>
           {/* 登录、退出后当前页面整个重新挂载，所有数据重读。 */}
-          <PageComponent key={`${epoch}:${location.pathname}`} />
+          <PageComponent key={`${epoch}:${redirect ?? location.pathname}`} />
         </main>
-        {tab ? <TabBar tabs={TABS} current={tab} badges={{ me: { count: inboxCount, label: "条待收" } }} /> : null}
+        {tab ? (
+          <TabBar tabs={visibleTabs()} current={tab} badges={{ me: { count: inboxCount, label: "条待收" } }} />
+        ) : null}
       </div>
     </CurrentRouteContext>
   );

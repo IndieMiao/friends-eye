@@ -432,7 +432,7 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
       },
     });
     const meTab = () => document.querySelector('.tabbar [data-tab="me"]') as HTMLElement;
-    openAt("/photos");
+    openAt("/chats");
     await waitFor(() => expect(meTab().querySelector(".badge")?.textContent).toBe("2"));
     expect(meTab().getAttribute("aria-label")).toBe("关于我，2 条待收");
 
@@ -452,7 +452,7 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
 
     // 另一条在别处处理掉了：再回到入口首页时以服务器为准，角标消失。
     pending = [];
-    fireEvent.click(within(screen.getByRole("navigation", { name: "主入口" })).getByRole("link", { name: "照片" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "主入口" })).getByRole("link", { name: "群聊" }));
     await waitFor(() => expect(meTab().querySelector(".badge")).toBeNull());
     expect(meTab().getAttribute("aria-label")).toBeNull();
     expect(meTab().textContent).toBe("关于我");
@@ -465,10 +465,10 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
   ])("待收 %i 条时角标写 %s", async (count, text) => {
     const many = Array.from({ length: count }, (_, index) => entry(`m${index}`));
     fakeServer({
-      "GET /api/photos": { body: { photos: [], hasMore: false } },
+      "GET /api/groups": MY_GROUPS,
       "GET /api/me/profile/inbox": { body: { entries: many } },
     });
-    openAt("/photos");
+    openAt("/chats");
     const meTab = () => document.querySelector('.tabbar [data-tab="me"]') as HTMLElement;
     await waitFor(() => expect(meTab().querySelector(".badge")?.textContent).toBe(text));
     expect(meTab().getAttribute("aria-label")).toBe(`关于我，${count} 条待收`);

@@ -628,7 +628,15 @@ describe("B3 照片讨论、B4 定向回复", () => {
   });
 });
 
-describe("B5 照片流", () => {
+describe("B5 照片流（打开照片流开关，FEY-C-66）", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_FEY_PHOTO_FEED", "on");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("各群照片从新到旧，群名标签在左上，点进对应群的讨论；还有更早的可以接着翻", async () => {
     const photo = (info: PhotoInfo, name: string): PhotoFeedItem => ({ ...info, group: { id: info.groupId, name } });
     const server = fakeServer({

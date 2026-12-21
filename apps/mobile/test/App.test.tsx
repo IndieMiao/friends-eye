@@ -39,9 +39,55 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
-describe("主入口", () => {
+function clickThroughTabs(tabs: readonly (readonly [string, string])[]) {
+  for (const [label, path] of tabs) {
+    fireEvent.click(within(tabBar()).getByRole("link", { name: label }));
+    expect(window.location.pathname).toBe(path);
+    expect(heading().textContent).toBe(label);
+    expect(within(tabBar()).getByRole("link", { current: "page" }).textContent).toBe(label);
+  }
+}
+
+describe("主入口（照片流先隐藏，FEY-C-66）", () => {
+  it("打开根地址进入群聊首页，底部三个入口，群聊高亮", async () => {
+    openAt("/");
+    await waitFor(() => expect(window.location.pathname).toBe("/chats"));
+    const links = within(tabBar()).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["群聊", "拍照", "关于我"]);
+    expect(within(tabBar()).getByRole("link", { current: "page" }).textContent).toBe("群聊");
+    expect(heading().textContent).toBe("群聊");
+    expect(document.title).toBe("朋友眼里的我");
+    expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
+  });
+
+  it("直接打开 /photos 跳到群聊，不留在历史里", async () => {
+    const entries = window.history.length;
+    openAt("/photos");
+    expect(heading().textContent).toBe("群聊");
+    expect(screen.queryByRole("link", { name: "照片" })).toBeNull();
+    await waitFor(() => expect(window.location.pathname).toBe("/chats"));
+    expect(window.history.length).toBe(entries);
+    expect(within(tabBar()).getByRole("link", { current: "page" }).textContent).toBe("群聊");
+  });
+
+  it("点入口切换页面，高亮跟着走", () => {
+    openAt("/chats");
+    clickThroughTabs([
+      ["拍照", "/camera"],
+      ["关于我", "/me"],
+      ["群聊", "/chats"],
+    ]);
+  });
+});
+
+describe("主入口（打开照片流开关）", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_FEY_PHOTO_FEED", "on");
+  });
+
   it("打开根地址进入照片首页，底部四个入口，照片高亮", async () => {
     openAt("/");
     await waitFor(() => expect(window.location.pathname).toBe("/photos"));
@@ -49,22 +95,24 @@ describe("主入口", () => {
     expect(links.map((link) => link.textContent)).toEqual(["照片", "群聊", "拍照", "关于我"]);
     expect(within(tabBar()).getByRole("link", { current: "page" }).textContent).toBe("照片");
     expect(heading().textContent).toBe("照片");
+    expect(document.title).toBe("朋友眼里的我");
     expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
   });
 
   it("点入口切换页面，高亮跟着走", () => {
     openAt("/photos");
-    for (const [label, path] of [
+    clickThroughTabs([
       ["群聊", "/chats"],
       ["拍照", "/camera"],
       ["关于我", "/me"],
       ["照片", "/photos"],
-    ] as const) {
-      fireEvent.click(within(tabBar()).getByRole("link", { name: label }));
-      expect(window.location.pathname).toBe(path);
-      expect(heading().textContent).toBe(label);
-      expect(within(tabBar()).getByRole("link", { current: "page" }).textContent).toBe(label);
-    }
+    ]);
+  });
+
+  it("未知地址可回到照片", () => {
+    openAt("/nowhere");
+    fireEvent.click(screen.getByRole("link", { name: "回到照片" }));
+    expect(window.location.pathname).toBe("/photos");
   });
 });
 
@@ -106,11 +154,11 @@ describe("子页返回", () => {
     },
   );
 
-  it("未知地址显示没有这个页面，可回到照片", () => {
+  it("未知地址显示没有这个页面，可回到群聊", () => {
     openAt("/nowhere");
     expect(heading().textContent).toBe("没有这个页面");
-    fireEvent.click(screen.getByRole("link", { name: "回到照片" }));
-    expect(window.location.pathname).toBe("/photos");
+    fireEvent.click(screen.getByRole("link", { name: "回到群聊" }));
+    expect(window.location.pathname).toBe("/chats");
   });
 });
 
