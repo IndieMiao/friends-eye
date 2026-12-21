@@ -615,12 +615,26 @@ label.row[data-disabled] {
 /* 真实照片：按原图比例占位，太高的裁到 --photo-max-height */
 .photo {
   display: block;
-  width: 100%;
   height: auto;
-  max-height: var(--photo-max-height);
   object-fit: cover;
   border-radius: var(--radius-m);
   background: var(--color-surface-raised);
+}
+
+.photo:not([data-fit]) {
+  width: 100%;
+  max-height: var(--photo-max-height);
+}
+
+/*
+ * 聊天气泡里的照片（FEY-C-58）：宽度取 img 的 width（按原图比例缩到最高时的宽），不超过气泡、不窄于最窄宽度；
+ * 高度按比例跟着变，超长的竖图到最高为止，上下居中裁切。
+ */
+.photo[data-fit="bubble"] {
+  flex: none;
+  min-width: var(--chat-photo-min-width);
+  max-width: 100%;
+  max-height: var(--chat-photo-max-height);
 }
 
 /* 主页“朋友镜头里的我”：缩略图统一裁成照片占位的比例 */
@@ -932,7 +946,8 @@ textarea.field__input {
   touch-action: manipulation;
 }
 
-.card__link .photo {
+.card__link .photo,
+.message__photo .photo {
   -webkit-user-drag: none;
 }
 
@@ -1634,6 +1649,48 @@ button.message__body {
 /* 和 accent-soft 看起来一样，但不透明：表情动效的粒子从气泡后面经过时看不到 */
 .message[data-mine] .message__body {
   background: var(--color-accent-soft-opaque);
+}
+
+/*
+ * 聊天模式的照片气泡（FEY-C-58）：气泡最宽占内容区（页面去掉左右内边距）的 --chat-photo-max-share，
+ * 且不超过 --chat-photo-max-width；回应条和评论入口在气泡下方，评论入口靠右，气泡已有上限，这一条不再按 80% 收窄，
+ * 窄屏上表情和评论入口也能排在一行。
+ * 气泡内边距 4，照片圆角 10 和气泡圆角 14 同心；配文的字离气泡边和文字气泡一样（上下 8、左右 12），
+ * 配文不撑宽气泡，跟着照片的宽度折行。
+ */
+.message__photo {
+  display: flex;
+  flex-direction: column;
+  max-width: min(
+    calc(
+      (
+        min(100vw, var(--content-max-width)) -
+        max(var(--space-4), var(--safe-left)) -
+        max(var(--space-4), var(--safe-right))
+      ) *
+      var(--chat-photo-max-share)
+    ),
+    var(--chat-photo-max-width)
+  );
+  padding: var(--space-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+.message[data-ui="photo-bubble"] .message__stack {
+  max-width: 100%;
+}
+
+.message__caption {
+  width: 0;
+  min-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.message__stack > .card__foot {
+  align-self: stretch;
+  margin-top: var(--space-1);
 }
 
 .comment[data-reply] {

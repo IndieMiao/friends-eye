@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { THEME_BACKGROUND } from "../src/theme/theme.js";
+import { CHAT_PHOTO_MAX_HEIGHT, THEME_BACKGROUND } from "../src/theme/theme.js";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 const srcRoot = join(appRoot, "src");
@@ -103,6 +103,10 @@ describe("深色主题与设计变量", () => {
     const html = readFileSync(join(appRoot, "index.html"), "utf8");
     expect(html).not.toMatch(COLOR_LITERAL);
     expect(html).toContain("%FEY_THEME_BACKGROUND%");
+  });
+
+  it("聊天模式照片的最高高度和 theme.ts 一致（FEY-C-58）", () => {
+    expect(/--chat-photo-max-height:\s*([^;]+);/.exec(tokens)?.[1]).toBe(`${CHAT_PHOTO_MAX_HEIGHT}px`);
   });
 
   it("页面和组件样式都从 styles.css 引入设计变量", () => {
