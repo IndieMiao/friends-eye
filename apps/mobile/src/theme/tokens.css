@@ -103,6 +103,14 @@
   --photo-aspect: 4 / 3;
   --viewfinder-aspect: 3 / 4;
   --photo-max-height: 480px;
+  /*
+   * 聊天模式的照片气泡（FEY-C-58）：气泡最宽占内容区的比例和上限，照片最高多少；
+   * 照片按原图比例缩小，超长的竖图缩到最窄宽度后上下居中裁切。改最高值时同步 theme.ts 的 CHAT_PHOTO_MAX_HEIGHT。
+   */
+  --chat-photo-max-share: 0.65;
+  --chat-photo-max-width: 260px;
+  --chat-photo-max-height: 320px;
+  --chat-photo-min-width: 128px;
   --sheet-max-height: 80dvh;
   /* 全部表情面板：初始约为消息区的 84%，搜索或往上拖时几乎全屏 */
   --sheet-tall-height: 84dvh;

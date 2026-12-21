@@ -9,6 +9,7 @@ import type {
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
+import { chatPhotoBox } from "../src/pages/chatParts.js";
 import { postTime, shortDate } from "../src/pages/chatText.js";
 import { releasePhoto } from "../src/state/compose.js";
 import { draftKeys, writeDraft } from "../src/state/drafts.js";
@@ -214,6 +215,16 @@ describe("B1 群聊列表", () => {
   });
 });
 
+describe("聊天模式照片气泡的占位宽高（FEY-C-58）", () => {
+  it("按原图比例缩到最高 320；样式再按气泡宽度上限缩小，超长竖图到最窄宽度后裁切", () => {
+    expect(chatPhotoBox({ width: 1200, height: 900 })).toEqual({ width: 427, height: 320 });
+    expect(chatPhotoBox({ width: 900, height: 1200 })).toEqual({ width: 240, height: 320 });
+    expect(chatPhotoBox({ width: 600, height: 1800 })).toEqual({ width: 107, height: 320 });
+    // 没有宽高（异常数据）时按方图占位
+    expect(chatPhotoBox({ width: 0, height: 0 })).toEqual({ width: 320, height: 320 });
+  });
+});
+
 describe("B2 群聊时间线", () => {
   it("文字和照片混排，照片卡只显示评论数，点照片或评论数进讨论页", async () => {
     fakeServer({
@@ -233,6 +244,16 @@ describe("B2 群聊时间线", () => {
     const comments = within(card).getByRole("link", { name: "💬 2 条评论" });
     expect(comments.getAttribute("href")).toBe("/groups/g1/photos/p1");
     expect(within(card).queryByText(/她每次都说/)).toBeNull();
+    // 聊天模式里照片是气泡（FEY-C-58）：自己发的靠右、不带名字；照片按原图比例缩到最高 320 占位，配文在图下方。
+    expect(card.classList.contains("message")).toBe(true);
+    expect(card.hasAttribute("data-mine")).toBe(true);
+    expect(card.querySelector(".message__author")).toBeNull();
+    expect(image.dataset.fit).toBe("bubble");
+    expect([image.getAttribute("width"), image.getAttribute("height")]).toEqual(["427", "320"]);
+    const photoBubble = image.closest(".message__photo") as HTMLElement;
+    expect(photoBubble.getAttribute("href")).toBe("/groups/g1/photos/p1");
+    expect(within(photoBubble).getByText("十点吃面吗？这家开到两点。")).toBeTruthy();
+    expect(photoBubble.contains(comments)).toBe(false);
     // 自己发的靠右、不带名字；别人的带名字。没有回应的内容下面什么都没有，不显示 🙂＋（FEY-C-27）。
     expect(screen.getByText("那就十点半，等你").closest(".message")?.hasAttribute("data-mine")).toBe(true);
     expect(screen.getByText("阿琪")).toBeTruthy();
@@ -435,6 +456,11 @@ describe("C 拍照、配文、选群发送", () => {
     expect(first.form?.get("photo")).toBeInstanceOf(Blob);
     first.progress(62, 100);
     expect(screen.getByText("上传中 62%")).toBeTruthy();
+    // 发送中的照片也是靠右的气泡（FEY-C-58）
+    const sending = screen.getByText("宿舍阳台").closest("[data-ui]") as HTMLElement;
+    expect(sending.dataset.ui).toBe("photo-bubble");
+    expect(sending.hasAttribute("data-mine")).toBe(true);
+    expect(sending.dataset.state).toBe("sending");
     await first.fail();
     expect(screen.getByRole("alert").textContent).toBe("⚠ 没发出去");
 
@@ -447,6 +473,9 @@ describe("C 拍照、配文、选群发送", () => {
     await second.respond(201, photoItem(posted, "i9"));
     const card = screen.getByRole("article");
     expect(within(card).getByRole("img").getAttribute("src")).toBe("/api/groups/g2/photos/p9/image/thumb");
+    // 发出去以后仍是自己的照片气泡，靠右
+    expect(card.dataset.ui).toBe("photo-bubble");
+    expect(card.hasAttribute("data-mine")).toBe(true);
     expect(within(card).getByRole("link", { name: "💬 评论" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     // 配文草稿发出去以后就清掉了。

@@ -305,6 +305,7 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
                 itemId={item.id}
                 photo={added ? { ...item.photo, commentCount: item.photo.commentCount + added } : item.photo}
                 mine={item.photo.author.id === meId}
+                layout="bubble"
               >
                 {mineReplies
                   .filter((entry) => entry.status !== "sent")
@@ -324,7 +325,13 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
         })}
         {pending.map((entry) =>
           entry.kind === "photo" ? (
-            <PendingPhotoPost key={entry.clientId} entry={entry} nickname={nickname} onImageLoad={scrollToEnd} />
+            <PendingPhotoPost
+              key={entry.clientId}
+              entry={entry}
+              nickname={nickname}
+              onImageLoad={scrollToEnd}
+              layout="bubble"
+            />
           ) : entry.kind === "message" ? (
             <PendingTextBubble key={entry.clientId} entry={entry} />
           ) : null,
