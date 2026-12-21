@@ -2,6 +2,8 @@
 
 「朋友眼里的我」手机端。当前有界面框架：底部四个主入口（照片、群聊、拍照、关于我）和交互稿 v2 各画面的占位页面，只有深色主题。邀请入群、群聊与照片、朋友投稿与“关于我”（写进朋友主页、待收、收下/隐藏/移除、可见范围预览、同群访客视图）已接上后端，其余页面还是占位数据。界面规范和界面验收清单见 [docs/design/ui-guidelines.md](docs/design/ui-guidelines.md)。
 
+每个版本改了什么见 [CHANGELOG.md](CHANGELOG.md)；给受邀内测朋友看的上手说明见 [docs/beta-guide.md](docs/beta-guide.md)。
+
 技术栈（FEY-C-2 方案，所有者已确认）：可添加到主屏幕的手机网页应用（PWA），React + Vite + vite-plugin-pwa 写前端，Node 24 + Fastify 写后端，SQLite + Drizzle 存数据，pnpm 工作区管理。
 
 ## 目录
