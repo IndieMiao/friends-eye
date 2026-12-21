@@ -5,6 +5,7 @@ import { pathTo } from "../app/routes.js";
 import { Link, useRouter } from "../router/Router.js";
 import type { MessageEntry, PhotoEntry } from "../state/outbox.js";
 import { discardSend, retrySend } from "../state/outbox.js";
+import { CHAT_PHOTO_MAX_HEIGHT } from "../theme/theme.js";
 import { Avatar, PhotoImage, SendState } from "../ui/atoms.js";
 import { commentLabel, postTime } from "./chatText.js";
 import { useMessageRow } from "./messageRow.js";
@@ -23,6 +24,20 @@ interface PhotoPostProps {
   gestures?: boolean;
   /** 群时间线里这张照片的条目编号：记下停在哪条、回来时滚回去。 */
   itemId?: string | undefined;
+  /**
+   * card：通栏照片卡（照片流、照片墙、讨论页、我发过的）。
+   * bubble：群聊的聊天模式，和文字消息一样的气泡，别人的在左、自己的在右（FEY-C-58）。
+   */
+  layout?: "card" | "bubble";
+}
+
+/**
+ * 聊天气泡里照片的占位宽高：按原图比例缩到 CHAT_PHOTO_MAX_HEIGHT 高。
+ * 样式再按气泡宽度上限等比缩小；超长的竖图缩到最窄宽度后，高度到上限为止、上下居中裁切。
+ */
+export function chatPhotoBox(size: { width: number; height: number }): { width: number; height: number } {
+  if (!(size.width > 0 && size.height > 0)) return { width: CHAT_PHOTO_MAX_HEIGHT, height: CHAT_PHOTO_MAX_HEIGHT };
+  return { width: Math.round((CHAT_PHOTO_MAX_HEIGHT * size.width) / size.height), height: CHAT_PHOTO_MAX_HEIGHT };
 }
 
 /**
@@ -37,6 +52,7 @@ export function PhotoPost({
   children,
   gestures = true,
   itemId,
+  layout = "card",
 }: PhotoPostProps) {
   const { navigate } = useRouter();
   const discussion = pathTo("photo", { groupId: photo.groupId, photoId: photo.id });
@@ -53,6 +69,42 @@ export function PhotoPost({
   });
   const size = linked ? photo.thumb : photo.full;
   const label = photo.caption ? `${photo.author.nickname} 的照片：${photo.caption}` : `${photo.author.nickname} 的照片`;
+  const comments = linked ? (
+    <Link to={discussion} className="card__comments tap-target" {...message.area}>
+      💬 {commentLabel(photo.commentCount)}
+    </Link>
+  ) : null;
+  if (layout === "bubble") {
+    const box = chatPhotoBox(size);
+    return (
+      <Bubble
+        mine={mine}
+        author={photo.author.nickname}
+        itemId={itemId}
+        message={message}
+        photo
+        to={linked ? discussion : undefined}
+        foot={
+          <>
+            <div className="card__foot">
+              {message.strip}
+              {comments}
+            </div>
+            {children}
+          </>
+        }
+      >
+        <PhotoImage
+          src={photoSrc(photo.groupId, photo.id, linked ? "thumb" : "full")}
+          width={box.width}
+          height={box.height}
+          alt={label}
+          fit="bubble"
+        />
+        {photo.caption ? <span className="message__caption">{photo.caption}</span> : null}
+      </Bubble>
+    );
+  }
   const body = (
     <>
       <div className="card__meta">
@@ -89,11 +141,7 @@ export function PhotoPost({
       )}
       <div className="card__foot">
         {message.strip}
-        {linked ? (
-          <Link to={discussion} className="card__comments tap-target" {...message.area}>
-            💬 {commentLabel(photo.commentCount)}
-          </Link>
-        ) : null}
+        {comments}
       </div>
       {children}
       {message.overlays}
@@ -106,11 +154,14 @@ export function PendingPhotoPost({
   entry,
   nickname,
   onImageLoad,
+  layout = "card",
 }: {
   entry: PhotoEntry;
   nickname: string;
   /** 本机预览没有事先知道的宽高，图出来以后页面会变高。 */
   onImageLoad?: (() => void) | undefined;
+  /** bubble：群聊的聊天模式，靠右的气泡（FEY-C-58）；照片墙仍是照片卡。 */
+  layout?: "card" | "bubble";
 }) {
   const message = useMessageRow({
     groupId: entry.groupId,
@@ -121,6 +172,24 @@ export function PendingPhotoPost({
     author: { id: "", nickname },
     text: entry.caption || null,
   });
+  const state = (
+    <SendState
+      status={entry.status}
+      error={entry.error}
+      sendingText={`上传中 ${entry.progress}%`}
+      onRetry={entry.retryable ? () => retrySend(entry.clientId) : undefined}
+      onDiscard={() => discardSend(entry.clientId)}
+    />
+  );
+  if (layout === "bubble")
+    return (
+      <Bubble mine author="" state={entry.status} message={message} photo foot={state}>
+        {entry.previewUrl ? (
+          <PhotoImage src={entry.previewUrl} alt={entry.caption || "照片"} onLoad={onImageLoad} fit="bubble" />
+        ) : null}
+        {entry.caption ? <span className="message__caption">{entry.caption}</span> : null}
+      </Bubble>
+    );
   return (
     <article className="card" data-ui="photo-card" data-state={entry.status} {...message.row}>
       <div className="card__link" {...message.area}>
@@ -133,15 +202,7 @@ export function PendingPhotoPost({
         ) : null}
         {entry.caption ? <p className="card__caption">{entry.caption}</p> : null}
       </div>
-      <div className="card__foot">
-        <SendState
-          status={entry.status}
-          error={entry.error}
-          sendingText={`上传中 ${entry.progress}%`}
-          onRetry={entry.retryable ? () => retrySend(entry.clientId) : undefined}
-          onDiscard={() => discardSend(entry.clientId)}
-        />
-      </div>
+      <div className="card__foot">{state}</div>
       {message.overlays}
     </article>
   );
@@ -149,7 +210,10 @@ export function PendingPhotoPost({
 
 type MessageRowParts = ReturnType<typeof useMessageRow>;
 
-/** 一条文字消息的一行：别人的带头像和名字。气泡是消息区，长按出操作面板、双击快速回应。 */
+/**
+ * 聊天里的一条消息：别人的带头像和名字，自己的靠右。气泡是消息区，长按出操作面板、双击快速回应。
+ * 照片气泡（photo）里是照片和配文，传 to 时单击进讨论页（FEY-C-58）。
+ */
 function Bubble({
   mine,
   author,
@@ -158,6 +222,8 @@ function Bubble({
   message,
   children,
   foot,
+  photo = false,
+  to,
 }: {
   mine: boolean;
   author: string;
@@ -166,19 +232,36 @@ function Bubble({
   message: MessageRowParts;
   children: ReactNode;
   foot: ReactNode;
+  photo?: boolean;
+  to?: string | undefined;
 }) {
+  const Row = photo ? "article" : "div";
+  const className = photo ? "message__body message__photo" : "message__body";
   return (
-    <div className="message" data-mine={mine || undefined} data-state={state} data-item-id={itemId} {...message.row}>
+    <Row
+      className="message"
+      data-ui={photo ? "photo-bubble" : undefined}
+      data-mine={mine || undefined}
+      data-state={state}
+      data-item-id={itemId}
+      {...message.row}
+    >
       {mine ? null : <Avatar name={author} size="s" />}
       <div className="message__stack">
         {mine ? null : <span className="message__author">{author}</span>}
-        <button type="button" className="message__body" aria-haspopup="dialog" {...message.area}>
-          {children}
-        </button>
+        {to ? (
+          <Link to={to} className={className} aria-haspopup="dialog" {...message.area}>
+            {children}
+          </Link>
+        ) : (
+          <button type="button" className={className} aria-haspopup="dialog" {...message.area}>
+            {children}
+          </button>
+        )}
         {foot}
       </div>
       {message.overlays}
-    </div>
+    </Row>
   );
 }
 

@@ -4,3 +4,9 @@
  * 全站只有深色主题（项目记忆 ui/theme-dark-only）。
  */
 export const THEME_BACKGROUND = "#0f1115";
+
+/**
+ * 聊天模式里照片的最高高度（px）：照片按原图比例缩到这个高度来占位，再由样式按气泡宽度上限缩小（FEY-C-58）。
+ * 必须和 tokens.css 里的 --chat-photo-max-height 一致（有单测核对）。
+ */
+export const CHAT_PHOTO_MAX_HEIGHT = 320;

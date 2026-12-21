@@ -296,10 +296,11 @@ test("点暗号表情：含义字幕从回应条右侧弹出，过一会儿收�
   expect(state.posts).toEqual(["message/m2"]);
 });
 
-test("照片卡上蓄力：次数气泡不盖住评论入口；自己发暗号时次数气泡和盖章字不重叠", async ({ page }) => {
+test("照片上蓄力：次数气泡不盖住评论入口；自己发暗号时次数气泡和盖章字不重叠", async ({ page }) => {
   const state = fake();
   await openChat(page, state);
-  const card = page.locator(".card").filter({ hasText: "十点吃面吗" });
+  // 聊天模式里照片是气泡（FEY-C-58）
+  const card = page.locator('[data-ui="photo-bubble"]').filter({ hasText: "十点吃面吗" });
   const comments = card.locator(".card__comments");
 
   // 蓄力中途滑走取消：只看次数气泡的位置

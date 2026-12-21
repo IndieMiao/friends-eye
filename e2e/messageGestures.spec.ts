@@ -162,7 +162,7 @@ test("双击消息用双击表情快速回应，再双击不撤回", async ({ pa
 
 test("单击照片等确认不是双击才进讨论页", async ({ page }) => {
   await openChat(page);
-  const photo = page.locator(".card__link").first();
+  const photo = page.locator(".message__photo").first();
   await photo.scrollIntoViewIfNeeded();
   await touch(page, photo, 30);
   await photo.dispatchEvent("click");
@@ -270,7 +270,7 @@ test("真实触摸长按后松手：面板留着，松手补发的点按不关�
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // 照片卡的下半部：面板弹出后手指下面正好是操作项
-  const photo = page.locator(".card__link").first();
+  const photo = page.locator(".message__photo").first();
   await photo.scrollIntoViewIfNeeded();
   const card = await photo.boundingBox();
   if (!card) throw new Error("看不到照片");

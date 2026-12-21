@@ -268,6 +268,9 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     serve([photo(AQI)]);
     openAt("/groups/g1");
     await screen.findByText("山顶日出");
+    // 聊天模式里别人的照片是靠左的气泡，带名字（FEY-C-58）
+    expect(row("山顶日出").hasAttribute("data-mine")).toBe(false);
+    expect(row("山顶日出").querySelector(".message__author")).not.toBeNull();
     await longPress(bubble("山顶日出"));
     expect(actionTitles()).toEqual(["回复", "复制文字", "保存图片", "举报"]);
     fireEvent.click(within(panel()).getByRole("button", { name: "举报" }));
@@ -278,7 +281,9 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     serve([photo(AZHE, NONE, null)]);
     openAt("/groups/g1");
     await screen.findByRole("article");
-    await longPress(screen.getByRole("article").querySelector(".card__link") as HTMLElement);
+    // 聊天模式里照片是气泡（FEY-C-58）：长按照片气泡
+    expect(screen.getByRole("article").hasAttribute("data-mine")).toBe(true);
+    await longPress(screen.getByRole("article").querySelector(".message__photo") as HTMLElement);
     // 没有配文时没有“复制文字”
     expect(actionTitles()).toEqual(["回复", "写进朋友主页", "保存图片", "管理回应", "撤回"]);
     fireEvent.click(within(panel()).getByRole("button", { name: "写进朋友主页" }));

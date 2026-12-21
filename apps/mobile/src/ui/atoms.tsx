@@ -302,6 +302,7 @@ export function PhotoImage({
   alt,
   onLoad,
   onError,
+  fit = "fill",
 }: {
   src: string;
   width?: number | undefined;
@@ -310,10 +311,16 @@ export function PhotoImage({
   onLoad?: (() => void) | undefined;
   /** 没加载出来（断网、服务器出错）：页面换成 PhotoFailed，点重试再挂一张新的。 */
   onError?: (() => void) | undefined;
+  /**
+   * fill：占满所在区域的宽度（照片卡、照片墙、讨论页）。
+   * bubble：聊天气泡里，宽高就用 width、height（见 chatPhotoBox），再按气泡宽度上限缩小（FEY-C-58）。
+   */
+  fit?: "fill" | "bubble";
 }) {
   return (
     <img
       className="photo"
+      data-fit={fit === "bubble" ? fit : undefined}
       src={src}
       width={width}
       height={height}
