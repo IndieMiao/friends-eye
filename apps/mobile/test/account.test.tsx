@@ -64,6 +64,7 @@ describe("没登录时原位登录", () => {
     type("密码", "wrong-pass");
     expect(input("密码").type).toBe("password");
     expect(input("密码").autocomplete).toBe("current-password");
+    expect(input("邮箱").placeholder).toBe("");
     expect(button("登录").disabled).toBe(false);
 
     fireEvent.click(button("登录"));
@@ -202,6 +203,13 @@ describe("设置 › 账号", () => {
     const first = openAt("/me/settings");
     const prompt = await screen.findByRole("dialog");
     expect(within(prompt).getByText("给账号绑定邮箱")).toBeTruthy();
+    // 只有标题和两个按钮，不加解释为什么要绑的说明。
+    expect(prompt.querySelector(".sheet__detail")).toBeNull();
+    expect(
+      within(prompt)
+        .getAllByRole("button")
+        .map((item) => item.textContent),
+    ).toEqual(["去绑定", "以后再说"]);
     fireEvent.click(within(prompt).getByRole("button", { name: "以后再说" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(localStorage.getItem("fey.bindEmailPrompted")).toBe("true");

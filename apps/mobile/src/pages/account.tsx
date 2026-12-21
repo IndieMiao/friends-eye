@@ -22,8 +22,16 @@ import { Section } from "../ui/Section.js";
 import { ConfirmSheet, Sheet } from "../ui/Sheet.js";
 import { RecoveryCodeStep } from "./recovery.js";
 
-/** 邮箱一栏：注册、登录、绑定共用。 */
-export function EmailField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/** 邮箱一栏：注册、登录、绑定共用。登录时不写占位（和密码栏一致）。 */
+export function EmailField({
+  value,
+  onChange,
+  isNew,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  isNew: boolean;
+}) {
   return (
     <Field
       label="邮箱"
@@ -31,7 +39,7 @@ export function EmailField({ value, onChange }: { value: string; onChange: (valu
       type="email"
       value={value}
       onChange={onChange}
-      placeholder="常用邮箱"
+      placeholder={isNew ? "常用邮箱" : undefined}
       maxLength={EMAIL_MAX_LENGTH}
       autoComplete="email"
     />
@@ -72,7 +80,7 @@ export function useNewAccount() {
   const [password, setPassword] = useState("");
   const fields = (
     <>
-      <EmailField value={email} onChange={setEmail} />
+      <EmailField value={email} onChange={setEmail} isNew />
       <PasswordField value={password} onChange={setPassword} isNew />
     </>
   );
@@ -117,7 +125,7 @@ export function SignInForm({ onDone }: { onDone?: () => void }) {
 
   return (
     <form className="form" onSubmit={submit} noValidate aria-label="登录">
-      <EmailField value={email} onChange={setEmail} />
+      <EmailField value={email} onChange={setEmail} isNew={false} />
       <PasswordField value={password} onChange={setPassword} isNew={false} />
       <div className="actions">
         <Button type="submit" disabled={!ready || sending}>
@@ -269,7 +277,7 @@ export function BindEmailPage() {
       ready={email.trim() !== "" && password !== ""}
       send={() => bindEmail({ email: email.trim(), password })}
     >
-      <EmailField value={email} onChange={setEmail} />
+      <EmailField value={email} onChange={setEmail} isNew />
       <PasswordField value={password} onChange={setPassword} isNew />
     </AccountFormPage>
   );
@@ -321,7 +329,7 @@ function BindEmailPrompt() {
     setOpen(false);
   };
   return (
-    <Sheet title="给账号绑定邮箱" detail="绑定后，换手机时用邮箱和密码登录。" onClose={close}>
+    <Sheet title="给账号绑定邮箱" onClose={close}>
       <div className="actions">
         <Button
           onClick={() => {
