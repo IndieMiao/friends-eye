@@ -5,6 +5,7 @@ import {
   type CreateInviteRequest,
   type CreateInviteResponse,
   GROUP_NAME_MAX_LENGTH,
+  type GroupCreationResponse,
   type GroupDetail,
   type GroupWelcomeResponse,
   IMPRESSION_MAX_LENGTH,
@@ -14,16 +15,23 @@ import {
   NICKNAME_MAX_LENGTH,
 } from "@friends-eye/shared";
 import type { FastifyInstance } from "fastify";
-import { createGroupWithCode, getGroupDetail, getWelcome, listMyGroups } from "../domain/groups.js";
+import { createGroup, getGroupDetail, getWelcome, listMyGroups } from "../domain/groups.js";
 import { createInvite, listMyInvites, revokeInvite } from "../domain/invites.js";
 import { currentSession, requireSession, setSessionCookie } from "../http/session.js";
 import { codeField, type RouteContext, textField } from "./context.js";
 
 type GroupParams = { Params: { groupId: string } };
 
-/** 群相关接口。除了凭建群码建群，其余都要求登录且是该群成员（见 requireMember）。 */
+/** 群相关接口。除了建群和读建群设置，其余都要求登录且是该群成员（见 requireMember）。 */
 export function registerGroupRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, settings } = ctx;
+
+  app.get(
+    API_PATHS.groupCreation,
+    async (): Promise<GroupCreationResponse> => ({
+      groupCodeRequired: settings.groupCodeRequired,
+    }),
+  );
 
   app.post<{ Body: CreateGroupRequest }>(
     API_PATHS.createGroup,
@@ -31,7 +39,7 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: RouteContext): vo
       schema: {
         body: {
           type: "object",
-          required: ["groupCode", "name"],
+          required: settings.groupCodeRequired ? ["groupCode", "name"] : ["name"],
           properties: {
             groupCode: codeField,
             name: textField(GROUP_NAME_MAX_LENGTH),
@@ -44,10 +52,10 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: RouteContext): vo
       const now = ctx.now();
       ctx.limiter.hit(request.ip, now.getTime());
       const session = currentSession(db, request, now);
-      const result = createGroupWithCode(
+      const result = createGroup(
         db,
         {
-          groupCode: request.body.groupCode,
+          groupCode: settings.groupCodeRequired ? (request.body.groupCode ?? "") : null,
           name: request.body.name,
           nickname: request.body.nickname,
           currentUser: session?.user ?? null,

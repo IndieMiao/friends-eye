@@ -3,7 +3,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { DEFAULT_ACCOUNT_SETTINGS } from "../../src/config.js";
 import { openDatabase } from "../../src/db/index.js";
 import { ApiFailure } from "../../src/domain/errors.js";
-import { createGroupWithCode } from "../../src/domain/groups.js";
+import { createGroup } from "../../src/domain/groups.js";
 import { acceptInvite } from "../../src/domain/invites.js";
 
 interface RaceInput {
@@ -34,7 +34,7 @@ try {
       now,
     );
   } else {
-    createGroupWithCode(
+    createGroup(
       handle.db,
       { groupCode: input.code, name: input.nickname, nickname: input.nickname, currentUser: null },
       now,

@@ -2,8 +2,10 @@
 
 export const API_PATHS = {
   me: "/api/me",
-  /** 种子用户凭建群码建群。 */
+  /** 种子用户凭建群码建群；后端关掉建群码时不用码。 */
   createGroup: "/api/groups",
+  /** 建群要不要建群码，不用登录就能读（新建群页按它决定显示不显示建群码一栏）。 */
+  groupCreation: "/api/group-creation",
   myGroups: "/api/groups",
   group: (groupId: string) => `/api/groups/${groupId}`,
   /** 当前用户入群时那张邀请的邀请人和印象；接受邀请之后才读得到。 */
@@ -100,9 +102,15 @@ export interface MyGroupsResponse {
   groups: GroupSummary[];
 }
 
-/** 未登录时要带 nickname，会同时建账号；已登录时忽略 nickname。 */
+/** 建群前要知道的后端设置。 */
+export interface GroupCreationResponse {
+  /** 建群要不要建群码；false 时只填群名（和昵称）。 */
+  groupCodeRequired: boolean;
+}
+
+/** 未登录时要带 nickname，会同时建账号；已登录时忽略 nickname。后端不要建群码时可不带 groupCode，带了也忽略。 */
 export interface CreateGroupRequest {
-  groupCode: string;
+  groupCode?: string;
   name: string;
   nickname?: string;
 }

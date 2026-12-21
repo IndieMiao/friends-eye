@@ -1,5 +1,16 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestApp, createInvite, join, seedGroup, sessionCookie, type TestApp } from "./helpers.js";
+import { groupCodes, groups } from "../src/db/schema.js";
+import {
+  accept,
+  buildTestApp,
+  createInvite,
+  join,
+  seedGroup,
+  sessionCookie,
+  type TestApp,
+  wrongCode,
+} from "./helpers.js";
 
 let t: TestApp;
 beforeEach(() => {
@@ -119,6 +130,104 @@ describe("凭建群码建群", () => {
     expect(response.json().recoveryCode).toBeUndefined();
     const groups = await t.app.inject({ method: "GET", url: "/api/groups", headers: { cookie: owner.cookie } });
     expect(groups.json().groups.map((g: { name: string }) => g.name)).toEqual(["深夜食堂", "二群"]);
+  });
+});
+
+describe("建群码开关（FEY_GROUP_CODE_REQUIRED）", () => {
+  let off: TestApp;
+  beforeEach(() => {
+    off = buildTestApp({ groupCodeRequired: false });
+  });
+  afterEach(async () => {
+    await off.close();
+  });
+
+  it("不用登录就能读到建群要不要码：默认要，关掉后不要", async () => {
+    const on = await t.app.inject({ method: "GET", url: "/api/group-creation" });
+    expect(on.statusCode).toBe(200);
+    expect(on.json()).toEqual({ groupCodeRequired: true });
+    const offResponse = await off.app.inject({ method: "GET", url: "/api/group-creation" });
+    expect(offResponse.json()).toEqual({ groupCodeRequired: false });
+  });
+
+  it("默认要建群码：不带码或码为空都建不了群", async () => {
+    const missing = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { name: "一群", nickname: "甲" },
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().error).toBe("invalid_input");
+    const blank = await t.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: " - ", name: "一群", nickname: "甲" },
+    });
+    expect(blank.statusCode).toBe(400);
+    expect(blank.json().error).toBe("group_code_invalid");
+    expect(t.database.db.select().from(groups).all()).toEqual([]);
+  });
+
+  it("关掉后不填建群码也能建群，新账号照样拿到会话和恢复码", async () => {
+    const response = await off.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { name: " 深夜食堂 ", nickname: "阿哲" },
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    expect(body.group.name).toBe("深夜食堂");
+    expect(body.recoveryCode).toMatch(/^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){3}$/);
+    const row = off.database.db.select().from(groups).where(eq(groups.id, body.group.id)).get();
+    expect(row?.groupCodeId).toBeNull();
+    const me = await off.app.inject({ method: "GET", url: "/api/me", headers: { cookie: sessionCookie(response) } });
+    expect(me.json().nickname).toBe("阿哲");
+  });
+
+  it("关掉后带了码也不查、不扣用量；群名和昵称照常校验", async () => {
+    const code = off.groupCode();
+    const withWrong = await off.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: "AAAA-BBBB-CCCC", name: "一群", nickname: "甲" },
+    });
+    expect(withWrong.statusCode).toBe(201);
+    const withReal = await off.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { groupCode: code, name: "二群", nickname: "乙" },
+    });
+    expect(withReal.statusCode).toBe(201);
+    expect(off.database.db.select({ usedCount: groupCodes.usedCount }).from(groupCodes).all()).toEqual([
+      { usedCount: 0 },
+    ]);
+    const noNickname = await off.app.inject({ method: "POST", url: "/api/groups", payload: { name: "三群" } });
+    expect(noNickname.statusCode).toBe(400);
+    const emptyName = await off.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { name: "  ", nickname: "丙" },
+    });
+    expect(emptyName.statusCode).toBe(400);
+  });
+
+  it("关掉后进群仍要邀请链接和内测码", async () => {
+    const created = await off.app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: { name: "一群", nickname: "甲" },
+    });
+    const groupId = created.json().group.id;
+    const invite = await createInvite(off, groupId, sessionCookie(created));
+    const noToken = await accept(off, { code: invite.code, nickname: "乙" });
+    expect(noToken.statusCode).toBe(400);
+    const noCode = await accept(off, { token: invite.token, nickname: "乙" });
+    expect(noCode.statusCode).toBe(400);
+    const wrong = await accept(off, { token: invite.token, code: wrongCode(invite.code), nickname: "乙" });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json().error).toBe("wrong_code");
+    const right = await accept(off, { token: invite.token, code: invite.code, nickname: "乙" });
+    expect(right.statusCode).toBe(200);
   });
 });
 

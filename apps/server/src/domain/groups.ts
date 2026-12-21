@@ -48,7 +48,8 @@ export function createGroupCode(
 }
 
 export interface CreateGroupInput {
-  groupCode: string;
+  /** null 表示后端关掉了建群码（FEY_GROUP_CODE_REQUIRED=false），不查也不扣。 */
+  groupCode: string | null;
   name: string;
   nickname?: string | undefined;
   currentUser: UserRow | null;
@@ -60,36 +61,36 @@ export interface CreateGroupResult {
   sessionToken: string | null;
 }
 
-/** 凭建群码建群。建群码的用量在同一个事务里条件扣减，用满即失效。 */
-export function createGroupWithCode(
-  db: Db,
-  input: CreateGroupInput,
-  now: Date,
-  sessionTtlDays: number,
-): CreateGroupResult {
+/** 在事务里核对并扣减一次建群码，返回码的编号；用满即失效。 */
+function consumeGroupCode(tx: Q, groupCode: string, now: Date): string {
+  const code = tx
+    .select()
+    .from(groupCodes)
+    .where(eq(groupCodes.codeHash, hashCode(groupCode)))
+    .get();
+  if (!code) throw new ApiFailure(400, "group_code_invalid", "建群码不对");
+  if (code.usedCount >= code.maxUses) throw new ApiFailure(410, "group_code_used_up", "建群码已经用过了");
+  if (code.expiresAt.getTime() <= now.getTime()) throw new ApiFailure(410, "group_code_expired", "建群码已过期");
+  const consumed = tx
+    .update(groupCodes)
+    .set({ usedCount: sql`${groupCodes.usedCount} + 1` })
+    .where(and(eq(groupCodes.id, code.id), lt(groupCodes.usedCount, groupCodes.maxUses), gt(groupCodes.expiresAt, now)))
+    .run().changes;
+  if (consumed !== 1) throw new ApiFailure(410, "group_code_used_up", "建群码已经用过了");
+  return code.id;
+}
+
+/** 建群。要建群码时，码的用量在同一个事务里条件扣减；关掉建群码时直接建。 */
+export function createGroup(db: Db, input: CreateGroupInput, now: Date, sessionTtlDays: number): CreateGroupResult {
   const name = cleanLine(input.name, "群名", GROUP_NAME_MAX_LENGTH);
   const nickname = input.currentUser ? null : cleanNickname(input.nickname);
-  if (normalizeCode(input.groupCode).length === 0) {
+  const groupCode = input.groupCode;
+  if (groupCode !== null && normalizeCode(groupCode).length === 0) {
     throw new ApiFailure(400, "group_code_invalid", "建群码不对");
   }
   return db.transaction(
     (tx) => {
-      const code = tx
-        .select()
-        .from(groupCodes)
-        .where(eq(groupCodes.codeHash, hashCode(input.groupCode)))
-        .get();
-      if (!code) throw new ApiFailure(400, "group_code_invalid", "建群码不对");
-      if (code.usedCount >= code.maxUses) throw new ApiFailure(410, "group_code_used_up", "建群码已经用过了");
-      if (code.expiresAt.getTime() <= now.getTime()) throw new ApiFailure(410, "group_code_expired", "建群码已过期");
-      const consumed = tx
-        .update(groupCodes)
-        .set({ usedCount: sql`${groupCodes.usedCount} + 1` })
-        .where(
-          and(eq(groupCodes.id, code.id), lt(groupCodes.usedCount, groupCodes.maxUses), gt(groupCodes.expiresAt, now)),
-        )
-        .run().changes;
-      if (consumed !== 1) throw new ApiFailure(410, "group_code_used_up", "建群码已经用过了");
+      const groupCodeId = groupCode === null ? null : consumeGroupCode(tx, groupCode, now);
 
       let user = input.currentUser;
       let recoveryCode: string | undefined;
@@ -102,7 +103,7 @@ export function createGroupWithCode(
       }
       const group = { id: randomId(), name };
       tx.insert(groups)
-        .values({ ...group, createdBy: user.id, groupCodeId: code.id, createdAt: now })
+        .values({ ...group, createdBy: user.id, groupCodeId, createdAt: now })
         .run();
       tx.insert(memberships).values({ groupId: group.id, userId: user.id, joinedAt: now }).run();
       const response: CreateGroupResponse = { user, group };
