@@ -132,8 +132,13 @@ export const ROUTES = [
   },
 
   // 邀请链接（从群外打开）。地址和后端生成的 linkPath（INVITE_LINK_PREFIX + 令牌）一致；
-  // A4 输码 → A5 首条印象 → 保存恢复码 → A6 进群都在这一页里走完，中途离开再打开从头开始。
+  // A4 输码（新账号同时填昵称、邮箱、密码）→ A5 首条印象 → A6 进群都在这一页里走完，中途离开再打开从头开始。
   { id: "invite", path: "/i/:token", screens: ["A4", "A5", "A6"], parent: "/chats" },
+
+  // 账号（FEY-C-60，没有交互稿）：没登录时读后端的页面原位换成登录表单；这里是单独的登录页（注册页上“已有账号，去登录”）
+  // 和忘记密码时凭恢复码找回。
+  { id: "login", path: "/login", screens: [] },
+  { id: "recover", path: "/login/recover", screens: [], parent: "/login" },
 
   // 拍照
   { id: "camera", path: "/camera", screens: ["C1"], tab: "camera" },
@@ -149,6 +154,9 @@ export const ROUTES = [
   { id: "posts", path: "/me/posts", screens: ["H1"], parent: "/me" },
   { id: "preview", path: "/me/preview", screens: ["H2"], parent: "/me" },
   { id: "settings", path: "/me/settings", screens: ["I1"], parent: "/me" },
+  // 设置 › 账号（FEY-C-60）：老账号绑定邮箱和密码、改密码。
+  { id: "bindEmail", path: "/me/settings/email", screens: [], parent: "/me/settings" },
+  { id: "changePassword", path: "/me/settings/password", screens: [], parent: "/me/settings" },
   { id: "refused", path: "/me/settings/refused", screens: ["I1", "G3"], parent: "/me/settings" },
   { id: "blocked", path: "/me/settings/blocked", screens: ["I1"], parent: "/me/settings" },
   { id: "sent", path: "/me/settings/sent", screens: ["I1"], parent: "/me/settings" },

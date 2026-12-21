@@ -26,7 +26,8 @@ export default defineConfig({
     {
       command: "node apps/server/dist/src/index.js",
       cwd: repoRoot,
-      env: { HOST: "127.0.0.1", PORT: String(apiPort), DATABASE_PATH: ":memory:" },
+      // 关掉建群码：account.spec.ts 连真后端从建群注册开始走（其余用例在浏览器里假装接口）。
+      env: { HOST: "127.0.0.1", PORT: String(apiPort), DATABASE_PATH: ":memory:", FEY_GROUP_CODE_REQUIRED: "false" },
       url: `http://127.0.0.1:${apiPort}/api/health`,
       reuseExistingServer: !isCI,
       timeout: 30_000,

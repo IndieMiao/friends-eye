@@ -1,6 +1,7 @@
 import type { ApiFailure } from "../api/client.js";
 import { Page } from "../app/Page.js";
 import { Avatar, Button, Empty } from "../ui/atoms.js";
+import { SignInForm } from "./account.js";
 
 /** 地址里的群、成员、照片等不存在时，整页只显示空状态。 */
 export function MissingPage({
@@ -19,7 +20,7 @@ export function MissingPage({
   );
 }
 
-/** 读接口失败时的整页提示：没登录、网络连不上（可重试），其余（不是成员、不存在）按 missing 显示。 */
+/** 读接口失败时的整页提示：没登录时原位显示登录表单，网络连不上可重试，其余（不是成员、不存在）按 missing 显示。 */
 export function UnavailablePage({
   title,
   subtitle,
@@ -34,10 +35,16 @@ export function UnavailablePage({
   missing: string;
 }) {
   const network = failure.error.error === "network";
-  const text = network ? "网络连不上" : failure.status === 401 ? "没有登录" : missing;
+  if (!network && failure.status === 401) {
+    return (
+      <Page title={title} subtitle={subtitle}>
+        <SignInForm />
+      </Page>
+    );
+  }
   return (
     <Page title={title} subtitle={subtitle}>
-      <Empty>{text}</Empty>
+      <Empty>{network ? "网络连不上" : missing}</Empty>
       {network ? (
         <div className="actions">
           <Button variant="secondary" onClick={retry}>

@@ -8,6 +8,7 @@ import {
 import { useEffect, useSyncExternalStore } from "react";
 import { fetchMe } from "../api/account.js";
 import { fetchSuperQuota, recordSuperSeen } from "../api/reactions.js";
+import { onSessionChange } from "./session.js";
 
 /**
  * 超级回应在界面上的共用状态（FEY-C-26，设计说明 FEY-C-16 v2 第 7、8 节）：
@@ -76,6 +77,11 @@ export function useSuperQuota(refresh = false): SuperReactionQuota | null {
 // ---------- 我是谁 ----------
 
 let me: Promise<string | null> | null = null;
+// 换了账号：我的编号和今天的次数都要按新账号重读。
+onSessionChange(() => {
+  me = null;
+  quota = null;
+});
 
 /** 我的编号，只读一次；读不到时为 null，下次再试。别人发的超级回应要和自己的区分开。 */
 export function loadMeId(): Promise<string | null> {

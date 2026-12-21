@@ -211,6 +211,8 @@ interface FieldProps {
   autoComplete?: string | undefined;
   autoCapitalize?: "off" | "characters" | undefined;
   inputMode?: "text" | "numeric" | undefined;
+  /** email：邮箱（手机键盘带 @）；password：密码（输入时显示成圆点）。不传是普通文字。 */
+  type?: "text" | "email" | "password" | undefined;
   /** 输入框右边的按钮（如“添加”）。 */
   action?: ReactNode;
 }
@@ -228,6 +230,7 @@ export function Field({
   autoComplete,
   autoCapitalize,
   inputMode,
+  type,
   action,
 }: FieldProps) {
   const id = useId();
@@ -240,8 +243,9 @@ export function Field({
     value: value ?? "",
     readOnly: !onChange,
     autoComplete,
-    autoCapitalize,
-    spellCheck: autoCapitalize === "characters" ? false : undefined,
+    // 邮箱、密码不自动大写、不查拼写。
+    autoCapitalize: type === "email" || type === "password" ? "off" : autoCapitalize,
+    spellCheck: autoCapitalize === "characters" || type === "email" || type === "password" ? false : undefined,
     onChange: onChange
       ? (event: { currentTarget: { value: string } }) => onChange(event.currentTarget.value)
       : undefined,
@@ -255,11 +259,11 @@ export function Field({
         <textarea {...common} rows={3} />
       ) : action ? (
         <span className="field__bar">
-          <input {...common} inputMode={inputMode} />
+          <input {...common} type={type} inputMode={inputMode} />
           {action}
         </span>
       ) : (
-        <input {...common} inputMode={inputMode} />
+        <input {...common} type={type} inputMode={inputMode} />
       )}
     </div>
   );

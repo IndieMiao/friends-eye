@@ -26,6 +26,13 @@ const heading = () => screen.getByRole("heading", { level: 1 });
 const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+/** 没登录时 A4 一次填完内测码和新账号的昵称、邮箱、密码。 */
+const fillNewAccount = () => {
+  type("内测码", "ABC234");
+  type("昵称", "小满");
+  type("邮箱", "xiaoman@example.com");
+  type("密码", "chili-oil-88");
+};
 /** 关页面或刷新前浏览器会不会先确认。 */
 const leaveIsGuarded = () => {
   const event = new Event("beforeunload", { cancelable: true });
@@ -43,20 +50,20 @@ afterEach(() => {
 });
 
 describe("打开邀请链接（A4–A6）", () => {
-  it("只看到邀请人和群名；码错原位提示可重试；加入后先存恢复码，再看印象后进群", async () => {
+  it("只看到邀请人和群名；新账号填昵称、邮箱和密码；码错、邮箱已被用原位提示可重试；不用先存恢复码，看印象后进群", async () => {
     const accepted = {
       user: { id: "u2", nickname: "小满" },
       group: { id: "g9", name: "深夜食堂" },
       inviterNickname: "阿哲",
       impression: "每次聚餐都是她找的店，从来没踩过雷。",
       impressionEntryId: "e-imp",
-      recoveryCode: "ABCDEFGH23456789",
     };
     const server = fakeServer({
       "POST /api/invites/preview": PREVIEW,
       "GET /api/me": SIGNED_OUT,
       "POST /api/invites/accept": [
         { status: 400, body: { error: "wrong_code", message: "内测码不对", attemptsLeft: 4 } },
+        { status: 409, body: { error: "email_taken", message: "这个邮箱已经被用了" } },
         { body: accepted },
       ],
       "GET /api/groups/g9": GROUP,
@@ -73,8 +80,16 @@ describe("打开邀请链接（A4–A6）", () => {
 
     await screen.findByLabelText("昵称");
     expect(button("加入").disabled).toBe(true);
+    // 已有账号的人去登录页。
+    expect(screen.getByRole("link", { name: "已有账号，去登录" }).getAttribute("href")).toBe("/login");
     type("内测码", "abc234");
     type("昵称", "小满");
+    expect(button("加入").disabled).toBe(true);
+    type("邮箱", " Xiaoman@Example.com ");
+    expect(button("加入").disabled).toBe(true);
+    type("密码", "chili-oil-88");
+    expect(input("密码").type).toBe("password");
+    expect(input("邮箱").type).toBe("email");
     expect(button("加入").disabled).toBe(false);
 
     fireEvent.click(button("加入"));
@@ -83,22 +98,22 @@ describe("打开邀请链接（A4–A6）", () => {
 
     type("内测码", "ABC235");
     fireEvent.click(button("加入"));
-    // 账号一建好就先给恢复码：不显示返回，关页面或刷新前浏览器会先确认。
-    await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
-    const accepts = server.calls.filter((call) => call.key === "POST /api/invites/accept");
-    expect(accepts[1]?.body).toEqual({ token: "tok123", code: "ABC235", nickname: "小满" });
-    expect(screen.queryByText(`“${accepted.impression}”`)).toBeNull();
-    expect(screen.getByText("ABCD-EFGH-2345-6789")).toBeTruthy();
-    expect(screen.getByText(/恢复码只显示这一次/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
-    // 离页确认挂在 effect 里，标题出来时 effect 可能还没执行，等它挂上。
-    await waitFor(() => expect(leaveIsGuarded()).toBe(true));
-    expect(button("继续").disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText("我已保存恢复码"));
-    expect(button("继续").disabled).toBe(false);
-    fireEvent.click(button("继续"));
+    expect((await screen.findByRole("alert")).textContent).toBe("这个邮箱已经被用了");
+    expect(heading().textContent).toBe("加入 深夜食堂");
+    expect(button("加入").disabled).toBe(false);
 
-    expect(heading().textContent).toBe("阿哲写给你");
+    fireEvent.click(button("加入"));
+    // 邮箱账号不再先保存恢复码，直接看印象。
+    await waitFor(() => expect(heading().textContent).toBe("阿哲写给你"));
+    const accepts = server.calls.filter((call) => call.key === "POST /api/invites/accept");
+    expect(accepts[2]?.body).toEqual({
+      token: "tok123",
+      code: "ABC235",
+      nickname: "小满",
+      email: "Xiaoman@Example.com",
+      password: "chili-oil-88",
+    });
+    expect(screen.queryByText("保存恢复码")).toBeNull();
     expect(leaveIsGuarded()).toBe(false);
     expect(screen.getByText(`“${accepted.impression}”`)).toBeTruthy();
     expect(screen.getByText("阿哲 · 深夜食堂")).toBeTruthy();
@@ -119,6 +134,7 @@ describe("打开邀请链接（A4–A6）", () => {
     await waitFor(() => expect(heading().textContent).toBe("已加入 深夜食堂"));
     expect(screen.getByText("已收下，放在你的主页")).toBeTruthy();
     expect(server.calls.filter((call) => call.key.endsWith("/accept")).map((call) => call.key)).toEqual([
+      "POST /api/invites/accept",
       "POST /api/invites/accept",
       "POST /api/invites/accept",
       "POST /api/me/profile/inbox/e-imp/accept",
@@ -152,7 +168,7 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(server.calls.at(-1)?.body).toEqual({ token: "tok123", code: "ABC-234" });
   });
 
-  it("没写印象的新账号存好恢复码后直接进群", async () => {
+  it("后端仍给了恢复码（只靠恢复码的老式账号）时先存恢复码，确认前不能离开，没写印象就直接进群", async () => {
     fakeServer({
       "POST /api/invites/preview": PREVIEW,
       "GET /api/me": SIGNED_OUT,
@@ -168,13 +184,19 @@ describe("打开邀请链接（A4–A6）", () => {
     });
     openAt("/i/tok123");
     await screen.findByLabelText("昵称");
-    type("内测码", "ABC234");
-    type("昵称", "小满");
+    fillNewAccount();
     fireEvent.click(button("加入"));
     await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
+    expect(screen.getByText("ABCD-EFGH-2345-6789")).toBeTruthy();
+    expect(screen.getByText(/恢复码只显示这一次/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
+    // 离页确认挂在 effect 里，标题出来时 effect 可能还没执行，等它挂上。
+    await waitFor(() => expect(leaveIsGuarded()).toBe(true));
+    expect(button("继续").disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("我已保存恢复码"));
     fireEvent.click(button("继续"));
     expect(heading().textContent).toBe("已加入 深夜食堂");
+    expect(leaveIsGuarded()).toBe(false);
   });
 
   it("有印象的老账号加入后直接看印象，先跳过也进群", async () => {
@@ -244,8 +266,7 @@ describe("打开邀请链接（A4–A6）", () => {
     });
     openAt("/i/tok123");
     await screen.findByLabelText("昵称");
-    type("内测码", "ABC234");
-    type("昵称", "小满");
+    fillNewAccount();
     fireEvent.click(button("加入"));
     expect((await screen.findByRole("alert")).textContent).toBe("网络连不上，请重试");
     expect(button("加入").disabled).toBe(false);
@@ -266,8 +287,7 @@ describe("打开邀请链接（A4–A6）", () => {
     });
     openAt("/i/tok123");
     await screen.findByLabelText("昵称");
-    type("内测码", "ABC234");
-    type("昵称", "小满");
+    fillNewAccount();
     fireEvent.click(button("加入"));
     expect((await screen.findByRole("alert")).textContent).toContain("已锁定");
     expect(button("加入").disabled).toBe(true);
@@ -282,20 +302,21 @@ describe("打开邀请链接（A4–A6）", () => {
     expect(screen.queryByLabelText("内测码")).toBeNull();
   });
 
-  it("中途离开再打开同一链接，从头开始、不保留已输入的码", async () => {
+  it("中途离开再打开同一链接，从头开始、不保留已输入的码和密码", async () => {
     fakeServer({ "POST /api/invites/preview": PREVIEW, "GET /api/me": SIGNED_OUT });
     const first = openAt("/i/tok123");
     await screen.findByLabelText("昵称");
-    type("内测码", "ABC234");
+    fillNewAccount();
     first.unmount();
     openAt("/i/tok123");
     await screen.findByLabelText("昵称");
     expect(input("内测码").value).toBe("");
+    expect(input("密码").value).toBe("");
   });
 });
 
 describe("建群（A1）", () => {
-  it("凭建群码建群，新账号先存恢复码，再去邀请", async () => {
+  it("凭建群码建群，新账号填邮箱和密码，建好直接去邀请，不用先存恢复码", async () => {
     const server = fakeServer({
       "GET /api/me": SIGNED_OUT,
       "GET /api/group-creation": { body: { groupCodeRequired: true } },
@@ -303,11 +324,7 @@ describe("建群（A1）", () => {
         { status: 400, body: { error: "group_code_invalid", message: "建群码不对" } },
         {
           status: 201,
-          body: {
-            user: { id: "u1", nickname: "阿哲" },
-            group: { id: "g9", name: "深夜食堂" },
-            recoveryCode: "ABCDEFGH23456789",
-          },
+          body: { user: { id: "u1", nickname: "阿哲" }, group: { id: "g9", name: "深夜食堂" } },
         },
       ],
       "GET /api/groups/g9": GROUP,
@@ -318,8 +335,11 @@ describe("建群（A1）", () => {
     await screen.findByLabelText("建群码");
     type("群名", "深夜食堂");
     type("昵称", "阿哲");
+    type("邮箱", "azhe@example.com");
+    type("密码", "noodles-at-two");
     // 要建群码时，不填码按不了。
     expect(button("建好了，去邀请").disabled).toBe(true);
+    expect(screen.getByRole("link", { name: "已有账号，去登录" })).toBeTruthy();
     type("建群码", "WRONG");
     type("群名", " 深夜食堂 ");
     type("昵称", "阿哲");
@@ -327,46 +347,53 @@ describe("建群（A1）", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("建群码不对");
     type("建群码", "FEY7Q2KABCDE");
     fireEvent.click(button("建好了，去邀请"));
-    await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
+    // 建好了直接去 P6 邀请朋友：从通讯录挑人（或填名字）、生成一份邀请链接、我发出的。
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g9/invite"));
     expect(server.calls.filter((call) => call.key === "POST /api/groups").at(-1)?.body).toEqual({
       groupCode: "FEY7Q2KABCDE",
       name: "深夜食堂",
       nickname: "阿哲",
+      email: "azhe@example.com",
+      password: "noodles-at-two",
     });
-    fireEvent.click(screen.getByLabelText("我已保存恢复码"));
-    fireEvent.click(button("继续"));
-    // 建好了去 P6 邀请朋友：从通讯录挑人（或填名字）、生成一份邀请链接、我发出的。
-    expect(window.location.pathname).toBe("/groups/g9/invite");
     expect(await screen.findByText("没有发出的邀请")).toBeTruthy();
     expect(heading().textContent).toBe("邀请朋友");
     expect(screen.getByRole("link", { name: "生成一份邀请链接" })).toBeTruthy();
   });
 
-  it("后端关掉建群码时不显示建群码一栏，只填群名和昵称就能建", async () => {
+  it("后端关掉建群码时不显示建群码一栏，填群名、昵称、邮箱和密码就能建；密码太短原位提示", async () => {
     const server = fakeServer({
       "GET /api/me": SIGNED_OUT,
       "GET /api/group-creation": { body: { groupCodeRequired: false } },
-      "POST /api/groups": {
-        status: 201,
-        body: {
-          user: { id: "u1", nickname: "阿哲" },
-          group: { id: "g9", name: "深夜食堂" },
-          recoveryCode: "ABCDEFGH23456789",
-        },
-      },
+      "POST /api/groups": [
+        { status: 400, body: { error: "password_too_short", message: "密码至少 8 位" } },
+        { status: 429, body: { error: "rate_limited", message: "尝试太频繁，请稍后再试" } },
+        { status: 201, body: { user: { id: "u1", nickname: "阿哲" }, group: { id: "g9", name: "深夜食堂" } } },
+      ],
+      "GET /api/groups/g9": GROUP,
+      "GET /api/groups/g9/invites": { body: { invites: [] } },
     });
     openAt("/groups/new");
     await screen.findByLabelText("昵称");
     await waitFor(() => expect(server.calls.some((call) => call.key === "GET /api/group-creation")).toBe(true));
     type("群名", "深夜食堂");
     type("昵称", "阿哲");
+    type("邮箱", "azhe@example.com");
+    type("密码", "short");
     await waitFor(() => expect(button("建好了，去邀请").disabled).toBe(false));
     expect(screen.queryByLabelText("建群码")).toBeNull();
     fireEvent.click(button("建好了，去邀请"));
-    await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
-    expect(server.calls.find((call) => call.key === "POST /api/groups")?.body).toEqual({
+    expect((await screen.findByRole("alert")).textContent).toBe("密码至少 8 位");
+    type("密码", "noodles-at-two");
+    fireEvent.click(button("建好了，去邀请"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("试得太频繁，请稍后再试"));
+    fireEvent.click(button("建好了，去邀请"));
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g9/invite"));
+    expect(server.calls.filter((call) => call.key === "POST /api/groups").at(-1)?.body).toEqual({
       name: "深夜食堂",
       nickname: "阿哲",
+      email: "azhe@example.com",
+      password: "noodles-at-two",
     });
   });
 

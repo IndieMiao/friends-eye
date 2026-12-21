@@ -200,10 +200,12 @@ describe("B1 群聊列表", () => {
     expect(rows[1]?.textContent).toContain("[草稿]还按营业时间分好了");
   });
 
-  it("没登录时没有群聊；网络连不上可以重试", async () => {
+  it("没登录时原位显示登录；网络连不上可以重试", async () => {
     fakeServer({ "GET /api/groups": [SIGNED_OUT] });
     openAt("/chats");
-    expect(await screen.findByText("没有群聊")).toBeTruthy();
+    expect(await screen.findByRole("form", { name: "登录" })).toBeTruthy();
+    expect(heading().textContent).toBe("群聊");
+    expect(screen.queryByText("没有群聊")).toBeNull();
     cleanup();
     fakeServer({ "GET /api/groups": ["network", MY_GROUPS] });
     openAt("/chats");
@@ -622,10 +624,11 @@ describe("B5 照片流", () => {
     expect(feed).toEqual(["/api/photos", "/api/photos?before=p1"]);
   });
 
-  it("没登录、没照片时只写事实", async () => {
+  it("没登录时原位显示登录，没照片时只写事实", async () => {
     fakeServer({ "GET /api/photos": SIGNED_OUT });
     openAt("/photos");
-    expect(await screen.findByText("没有登录")).toBeTruthy();
+    expect(await screen.findByRole("form", { name: "登录" })).toBeTruthy();
+    expect(screen.queryByText("没有登录")).toBeNull();
     cleanup();
     fakeServer({ "GET /api/photos": { body: { photos: [], hasMore: false } } });
     openAt("/photos");

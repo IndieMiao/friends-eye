@@ -15,6 +15,7 @@ import { useRouter } from "../router/Router.js";
 import { markInvitePrompt } from "../state/contacts.js";
 import { Button, Empty, ErrorText, FailableAction, Field, Quote } from "../ui/atoms.js";
 import { NavAction } from "../ui/NavBar.js";
+import { SignInLink, useNewAccount } from "./account.js";
 import { InviteHead } from "./parts.js";
 import { ScopeLine } from "./profileParts.js";
 import { RecoveryCodeStep } from "./recovery.js";
@@ -26,9 +27,10 @@ const codeLength = (code: string) => code.replace(/[\s-]/g, "").length;
 type Step = { kind: "join" } | { kind: "recovery" } | { kind: "impression" } | { kind: "joined"; accepted: boolean };
 
 /**
- * 打开邀请链接 /i/<令牌>：A4 输内测码和昵称 → 新账号先保存恢复码 → A5 首条印象（有才显示，收下写进主页，跳过留在待收）→ A6 进群。
- * 加入成功后账号已经建好，恢复码只在这一刻拿得到，所以紧接着先显示它，确认已保存之前不能离开。
- * 整个流程只存在这个页面的内存里：中途离开再打开同一链接从头开始，已输入的码不保留。
+ * 打开邀请链接 /i/<令牌>：A4 输内测码（没登录时同时填昵称、邮箱、密码，注册新账号）→ A5 首条印象（有才显示，收下写进主页，
+ * 跳过留在待收）→ A6 进群。邮箱账号不再先保存恢复码（FEY-C-60），要的话在设置里自己生成；
+ * 后端仍按老做法给了恢复码时（只靠恢复码的账号），照旧先显示它，确认已保存之前不能离开。
+ * 整个流程只存在这个页面的内存里：中途离开再打开同一链接从头开始，已输入的码和密码不保留。
  */
 export function InvitePage() {
   const token = useParam("token") ?? "";
@@ -67,10 +69,10 @@ export function InvitePage() {
     <JoinStep
       token={token}
       preview={preview.data}
-      onJoined={(result) => {
+      onJoined={(result, newAccount) => {
         setJoined(result);
         // 新账号第一次进群：进群后提示一次“邀请几位朋友”（FEY-C-30 P1 / Q1）。
-        if (result.recoveryCode) markInvitePrompt(result.group.id);
+        if (newAccount) markInvitePrompt(result.group.id);
         if (result.recoveryCode) setStep({ kind: "recovery" });
         else setStep(result.impression ? { kind: "impression" } : { kind: "joined", accepted: false });
       }}
@@ -78,7 +80,10 @@ export function InvitePage() {
   );
 }
 
-/** A4 接受邀请：只看到邀请人和群名；输内测码、设昵称，点“加入”一次提交。 */
+/**
+ * A4 接受邀请：只看到邀请人和群名；输内测码，没登录时再填昵称、邮箱和密码，点“加入”一次提交。
+ * 已有账号的人点“已有账号，去登录”，登录后回到这一页，只输内测码。
+ */
 function JoinStep({
   token,
   preview,
@@ -86,11 +91,12 @@ function JoinStep({
 }: {
   token: string;
   preview: InvitePreviewResponse;
-  onJoined: (result: InviteAcceptResponse) => void;
+  onJoined: (result: InviteAcceptResponse, newAccount: boolean) => void;
 }) {
   const [me] = useLoad(fetchMe, "me");
   const [code, setCode] = useState("");
   const [nickname, setNickname] = useState("");
+  const account = useNewAccount();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 撤销、过期、用完、锁定后再提交也只会得到同一条提示，按钮置灰；码错和网络失败仍可重试。
@@ -98,17 +104,21 @@ function JoinStep({
   const signedIn = me.state === "ok";
   const needsNickname = me.state === "error";
   const ready =
-    me.state !== "loading" && codeLength(code) >= INVITE_CODE_LENGTH && (!needsNickname || nickname.trim() !== "");
+    me.state !== "loading" &&
+    codeLength(code) >= INVITE_CODE_LENGTH &&
+    (!needsNickname || (nickname.trim() !== "" && account.filled));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || sending || gone) return;
     setSending(true);
     setError(null);
-    const result = await acceptInvite(signedIn ? { token, code } : { token, code, nickname: nickname.trim() });
+    const result = await acceptInvite(
+      signedIn ? { token, code } : { token, code, nickname: nickname.trim(), ...account.credentials },
+    );
     setSending(false);
     if (result.ok) {
-      onJoined(result.data);
+      onJoined(result.data, !signedIn);
       return;
     }
     setError(acceptFailureText(result));
@@ -140,11 +150,13 @@ function JoinStep({
             autoComplete="nickname"
           />
         ) : null}
+        {needsNickname ? account.fields : null}
         <div className="actions">
           <Button type="submit" disabled={!ready || sending || gone}>
             {sending ? "正在加入" : "加入"}
           </Button>
           {error ? <ErrorText>{error}</ErrorText> : null}
+          {needsNickname ? <SignInLink /> : null}
         </div>
       </form>
     </Page>

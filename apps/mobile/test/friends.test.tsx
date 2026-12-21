@@ -390,7 +390,6 @@ describe("通讯录邀请 · 没有联系人选择器（Q1–Q4）", () => {
       group: { id: "g9", name: "深夜食堂" },
       inviterNickname: "阿哲",
       impression: null,
-      recoveryCode: "ABCDEFGH23456789",
     };
     fakeServer({
       "POST /api/invites/preview": { body: { inviterNickname: "阿哲", groupName: "深夜食堂" } },
@@ -401,8 +400,11 @@ describe("通讯录邀请 · 没有联系人选择器（Q1–Q4）", () => {
     await screen.findByLabelText("昵称");
     type("内测码", "ABC234");
     type("昵称", "小满");
+    type("邮箱", "xiaoman@example.com");
+    type("密码", "chili-oil-88");
     fireEvent.click(button("加入"));
-    await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
+    // 邮箱账号没有恢复码这一步，进群前就记下了。
+    await waitFor(() => expect(heading().textContent).toBe("已加入 深夜食堂"));
     expect(localStorage.getItem("fey.invitePrompt.g9")).toBe("true");
   });
 });

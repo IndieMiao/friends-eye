@@ -12,6 +12,7 @@ import { Avatar, Button, Empty, Field, FilePick, PhotoImage } from "../ui/atoms.
 import { Icon } from "../ui/Icon.js";
 import { List, RadioRow } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
+import { SignInForm } from "./account.js";
 
 const CAMERA_INPUT = "camera-input";
 
@@ -86,16 +87,19 @@ export function ComposePage() {
   let targets = null;
   if (groups.state === "error") {
     const network = groups.failure.error.error === "network";
-    targets = (
-      <>
-        <Empty>{network ? "网络连不上" : groups.failure.status === 401 ? "没有登录" : "没有群聊"}</Empty>
-        {network ? (
-          <Button variant="secondary" onClick={reload}>
-            重试
-          </Button>
-        ) : null}
-      </>
-    );
+    targets =
+      !network && groups.failure.status === 401 ? (
+        <SignInForm />
+      ) : (
+        <>
+          <Empty>{network ? "网络连不上" : "没有群聊"}</Empty>
+          {network ? (
+            <Button variant="secondary" onClick={reload}>
+              重试
+            </Button>
+          ) : null}
+        </>
+      );
   } else if (groups.state === "ok" && list.length === 0) {
     targets = <Empty>没有群聊</Empty>;
   } else if (groups.state === "ok") {
