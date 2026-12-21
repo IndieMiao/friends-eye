@@ -1,5 +1,5 @@
-import { NICKNAME_MAX_LENGTH } from "@friends-eye/shared";
-import { and, eq, gt, isNull, ne } from "drizzle-orm";
+import { type AccountInfoResponse, NICKNAME_MAX_LENGTH } from "@friends-eye/shared";
+import { and, eq, gt, isNotNull, isNull, ne } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { sessions, transferCodes, users } from "../db/schema.js";
 import { ApiFailure } from "./errors.js";
@@ -38,14 +38,101 @@ export function cleanNickname(nickname: string | undefined): string {
   return cleanLine(nickname, "昵称", NICKNAME_MAX_LENGTH);
 }
 
-/** 建账号，返回只给用户看这一次的恢复码；库里只存哈希。 */
-export function createUser(q: Q, nickname: string, now: Date): { user: UserRow; recoveryCode: string } {
-  const recoveryCode = newRecoveryCode();
+/** 新账号的邮箱和密码：邮箱已规整（cleanEmail），密码已哈希（hashPassword）。 */
+export interface NewCredentials {
+  email: string;
+  passwordHash: string;
+}
+
+const emailTaken = () => new ApiFailure(409, "email_taken", "这个邮箱已经被用了");
+
+/** 邮箱已被别的账号用了就报 409；调用方要在同一个事务里接着写，避免两人同时抢同一个邮箱。 */
+function assertEmailFree(q: Q, email: string): void {
+  const taken = q.select({ id: users.id }).from(users).where(eq(users.email, email)).get();
+  if (taken) throw emailTaken();
+}
+
+/**
+ * 建账号。带邮箱和密码时建邮箱账号，不给恢复码（返回 null，要的话在设置里自己生成）；
+ * 不带时沿用老做法，返回只给用户看这一次的恢复码。库里只存哈希。
+ */
+export function createUser(
+  q: Q,
+  nickname: string,
+  now: Date,
+  credentials: NewCredentials | null = null,
+): { user: UserRow; recoveryCode: string | null } {
   const user = { id: randomId(), nickname };
+  const code = newRecoveryCode();
+  if (credentials) assertEmailFree(q, credentials.email);
   q.insert(users)
-    .values({ ...user, recoveryCodeHash: hashCode(recoveryCode), createdAt: now })
+    .values({
+      ...user,
+      // 邮箱账号的这个码谁都没见过，等于还没有恢复码；列不许为空，所以照样存一个随机码的哈希。
+      recoveryCodeHash: hashCode(code),
+      recoveryCodeSetAt: credentials ? null : now,
+      email: credentials?.email ?? null,
+      passwordHash: credentials?.passwordHash ?? null,
+      createdAt: now,
+    })
     .run();
-  return { user, recoveryCode };
+  return { user, recoveryCode: credentials ? null : code };
+}
+
+export function getAccountInfo(q: Q, userId: string): AccountInfoResponse {
+  const row = q
+    .select({ email: users.email, recoveryCodeSetAt: users.recoveryCodeSetAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!row) throw new Error("账号不存在");
+  return { email: row.email, hasRecoveryCode: row.recoveryCodeSetAt !== null };
+}
+
+/** 按规整后的邮箱找能用密码登录的账号。 */
+export function findPasswordAccount(db: Db, email: string): { user: UserRow; passwordHash: string } | null {
+  const row = db
+    .select({ id: users.id, nickname: users.nickname, passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.email, email))
+    .get();
+  if (!row?.passwordHash) return null;
+  return { user: { id: row.id, nickname: row.nickname }, passwordHash: row.passwordHash };
+}
+
+export function getPasswordHash(db: Db, userId: string): string | null {
+  return (
+    db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId)).get()?.passwordHash ?? null
+  );
+}
+
+/** 老账号绑定邮箱和密码；已经绑定过的不能再绑（改邮箱不在 FEY-C-59 范围）。 */
+export function bindEmail(db: Db, userId: string, credentials: NewCredentials): AccountInfoResponse {
+  return db.transaction(
+    (tx) => {
+      if (getAccountInfo(tx, userId).email !== null) {
+        throw new ApiFailure(409, "email_already_set", "已经绑定过邮箱了");
+      }
+      assertEmailFree(tx, credentials.email);
+      tx.update(users)
+        .set({ email: credentials.email, passwordHash: credentials.passwordHash })
+        .where(eq(users.id, userId))
+        .run();
+      return getAccountInfo(tx, userId);
+    },
+    { behavior: "immediate" },
+  );
+}
+
+/** 换上新密码，除 keepSessionId 外的设备全部退出（密码可能泄露了）。 */
+export function setPassword(db: Db, userId: string, passwordHash: string, keepSessionId: string, now: Date): void {
+  db.transaction(
+    (tx) => {
+      tx.update(users).set({ passwordHash }).where(eq(users.id, userId)).run();
+      revokeOtherSessions(tx, userId, now, keepSessionId);
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export function createSession(q: Q, userId: string, now: Date, ttlDays: number): { token: string; sessionId: string } {
@@ -128,29 +215,39 @@ export function listSessions(db: Db, userId: string, currentSessionId: string, n
 const recoveryCodeInvalid = () => new ApiFailure(401, "recovery_code_invalid", "恢复码不对，或者已经用过");
 
 /**
- * 换设备：凭恢复码登录。恢复码用过即作废并换成新的（只返回这一次），
+ * 换设备或忘记密码：凭恢复码登录。恢复码用过即作废并换成新的（只返回这一次），
  * 这个账号原来所有设备上的会话一并退出（旧手机可能丢了）。
+ * 带 newPasswordHash 时顺便换上新密码；没绑定邮箱的账号不能设密码，整个操作作废、恢复码不消耗。
  */
 export function recoverWithCode(
   db: Db,
   recoveryCode: string,
   now: Date,
   sessionTtlDays: number,
+  newPasswordHash: string | null = null,
 ): { user: UserRow; recoveryCode: string; token: string } {
   if (normalizeCode(recoveryCode).length === 0) throw recoveryCodeInvalid();
   return db.transaction(
     (tx) => {
-      const user = tx
-        .select({ id: users.id, nickname: users.nickname })
+      const row = tx
+        .select({ id: users.id, nickname: users.nickname, email: users.email })
         .from(users)
-        .where(eq(users.recoveryCodeHash, hashCode(recoveryCode)))
+        .where(and(eq(users.recoveryCodeHash, hashCode(recoveryCode)), isNotNull(users.recoveryCodeSetAt)))
         .get();
-      if (!user) throw recoveryCodeInvalid();
+      if (!row) throw recoveryCodeInvalid();
+      if (newPasswordHash !== null && row.email === null) {
+        throw new ApiFailure(409, "email_not_set", "这个账号还没绑定邮箱，不能设密码");
+      }
+      const user = { id: row.id, nickname: row.nickname };
       const nextCode = newRecoveryCode();
       // 条件更新：两个请求同时拿同一个恢复码来，只有一个能换成功。
       const changed = tx
         .update(users)
-        .set({ recoveryCodeHash: hashCode(nextCode) })
+        .set({
+          recoveryCodeHash: hashCode(nextCode),
+          recoveryCodeSetAt: now,
+          ...(newPasswordHash !== null ? { passwordHash: newPasswordHash } : {}),
+        })
         .where(and(eq(users.id, user.id), eq(users.recoveryCodeHash, hashCode(recoveryCode))))
         .run().changes;
       if (changed !== 1) throw recoveryCodeInvalid();
@@ -162,11 +259,11 @@ export function recoverWithCode(
   );
 }
 
-/** 已登录时重新生成恢复码，旧的立即作废。 */
-export function regenerateRecoveryCode(db: Db, userId: string): string {
+/** 已登录时生成或重新生成恢复码，旧的立即作废。 */
+export function regenerateRecoveryCode(db: Db, userId: string, now: Date): string {
   const code = newRecoveryCode();
   db.update(users)
-    .set({ recoveryCodeHash: hashCode(code) })
+    .set({ recoveryCodeHash: hashCode(code), recoveryCodeSetAt: now })
     .where(eq(users.id, userId))
     .run();
   return code;

@@ -17,8 +17,9 @@ import {
 import type { FastifyInstance } from "fastify";
 import { createGroup, getGroupDetail, getWelcome, listMyGroups } from "../domain/groups.js";
 import { createInvite, listMyInvites, revokeInvite } from "../domain/invites.js";
+import { readNewCredentials } from "../domain/passwords.js";
 import { currentSession, requireSession, setSessionCookie } from "../http/session.js";
-import { codeField, type RouteContext, textField } from "./context.js";
+import { codeField, emailField, passwordField, type RouteContext, textField } from "./context.js";
 
 type GroupParams = { Params: { groupId: string } };
 
@@ -44,6 +45,8 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: RouteContext): vo
             groupCode: codeField,
             name: textField(GROUP_NAME_MAX_LENGTH),
             nickname: textField(NICKNAME_MAX_LENGTH),
+            email: emailField,
+            password: passwordField,
           },
         },
       },
@@ -52,6 +55,7 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: RouteContext): vo
       const now = ctx.now();
       ctx.limiter.hit(request.ip, now.getTime());
       const session = currentSession(db, request, now);
+      const credentials = session ? null : await readNewCredentials(request.body, settings);
       const result = createGroup(
         db,
         {
@@ -59,6 +63,7 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: RouteContext): vo
           name: request.body.name,
           nickname: request.body.nickname,
           currentUser: session?.user ?? null,
+          credentials,
         },
         now,
         settings.sessionTtlDays,

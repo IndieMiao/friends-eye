@@ -71,6 +71,13 @@
       "when": 1797778766092,
       "tag": "0009_earlier_entry_shares",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797833524317,
+      "tag": "0010_email_password",
+      "breakpoints": true
     }
   ]
 }

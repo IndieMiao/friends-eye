@@ -8,8 +8,9 @@ import {
 } from "@friends-eye/shared";
 import type { FastifyInstance } from "fastify";
 import { acceptInvite, previewInvite } from "../domain/invites.js";
+import { readNewCredentials } from "../domain/passwords.js";
 import { currentSession, setSessionCookie } from "../http/session.js";
-import { codeField, type RouteContext, textField } from "./context.js";
+import { codeField, emailField, passwordField, type RouteContext, textField } from "./context.js";
 
 const tokenField = { type: "string", minLength: 1, maxLength: 100 } as const;
 
@@ -30,7 +31,13 @@ export function registerInviteRoutes(app: FastifyInstance, ctx: RouteContext): v
         body: {
           type: "object",
           required: ["token", "code"],
-          properties: { token: tokenField, code: codeField, nickname: textField(NICKNAME_MAX_LENGTH) },
+          properties: {
+            token: tokenField,
+            code: codeField,
+            nickname: textField(NICKNAME_MAX_LENGTH),
+            email: emailField,
+            password: passwordField,
+          },
         },
       },
     },
@@ -38,6 +45,7 @@ export function registerInviteRoutes(app: FastifyInstance, ctx: RouteContext): v
       const now = ctx.now();
       ctx.limiter.hit(request.ip, now.getTime());
       const session = currentSession(db, request, now);
+      const credentials = session ? null : await readNewCredentials(request.body, settings);
       const result = acceptInvite(
         db,
         {
@@ -45,6 +53,7 @@ export function registerInviteRoutes(app: FastifyInstance, ctx: RouteContext): v
           code: request.body.code,
           nickname: request.body.nickname,
           currentUser: session?.user ?? null,
+          credentials,
         },
         settings,
         now,

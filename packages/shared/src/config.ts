@@ -21,7 +21,13 @@ export const ACCOUNT_DEFAULTS = {
   sessionTtlDays: 180,
   /** 设备转移码有效分钟数。 */
   transferCodeTtlMinutes: 10,
+  /** 密码至少几个字符（FEY-C-59）。 */
+  passwordMinLength: 8,
 } as const;
+
+/** 邮箱和密码的长度上限（按字符计）（FEY-C-59）。 */
+export const EMAIL_MAX_LENGTH = 254;
+export const PASSWORD_MAX_LENGTH = 128;
 
 /** 通讯录邀请、好友列表与拉人进群的可调默认值（FEY-C-30 设计说明“我定的默认值”）。后端可用环境变量覆盖。 */
 export const FRIEND_DEFAULTS = {

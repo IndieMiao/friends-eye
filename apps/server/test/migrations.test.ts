@@ -540,3 +540,31 @@ describe("新成员能看到入群前条目的迁移", () => {
     check.close();
   });
 });
+
+describe("邮箱和密码的迁移", () => {
+  it("在已到 C-40 的库上升级：老账号没有邮箱和密码，恢复码算已给过；邮箱全局唯一", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0009_earlier_entry_shares"));
+    old.close();
+
+    const seed = new Database(path);
+    seed.prepare("insert into users (id, nickname, recovery_code_hash, created_at) values ('u','阿哲','h',7)").run();
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+
+    const check = new Database(path);
+    expect(check.prepare("select id, email, password_hash, recovery_code_set_at from users").all()).toEqual([
+      { id: "u", email: null, password_hash: null, recovery_code_set_at: 7 },
+    ]);
+    const insert = check.prepare(
+      "insert into users (id, nickname, recovery_code_hash, email, created_at) values (?, '小满', ?, 'a@example.com', 8)",
+    );
+    insert.run("v", "h2");
+    expect(() => insert.run("w", "h3")).toThrow(/UNIQUE/);
+    check.close();
+  });
+});
