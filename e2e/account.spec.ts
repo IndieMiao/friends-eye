@@ -74,7 +74,7 @@ test("邮箱注册、清数据后登回、生成恢复码、退出，再凭恢�
   await expect(page.locator(".code-block")).not.toHaveText(code);
   await page.getByLabel("我已保存恢复码").check();
   await page.getByRole("button", { name: "继续" }).click();
-  await expect(page).toHaveURL(/\/photos$/);
+  await expect(page).toHaveURL(/\/chats$/);
 
   // 新密码能登回，旧密码不行。
   await clearBrowserData(page);

@@ -1,6 +1,15 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
-import { HOME_PATH, parentPath, pathTo, ROUTES, resolveRoute, TABS } from "../src/app/routes.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  homePath,
+  parentPath,
+  pathTo,
+  ROUTES,
+  redirectFor,
+  resolveRoute,
+  TABS,
+  visibleTabs,
+} from "../src/app/routes.js";
 import { buildPath, matchPath, normalizePath } from "../src/router/path.js";
 import { SAMPLE_PATHS } from "./samples.js";
 
@@ -73,6 +82,40 @@ describe("路由表", () => {
 
   it("pathTo 按编号拼地址", () => {
     expect(pathTo("photo", { groupId: "g1", photoId: "p1" })).toBe("/groups/g1/photos/p1");
-    expect(HOME_PATH).toBe("/photos");
+  });
+});
+
+describe("照片流开关（FEY-C-66）", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("默认关着：入口只有群聊、拍照、关于我，首页是群聊，/photos 跳到群聊", () => {
+    expect(visibleTabs().map((tab) => tab.label)).toEqual(["群聊", "拍照", "关于我"]);
+    expect(homePath()).toBe("/chats");
+    expect(redirectFor("/")).toBe("/chats");
+    expect(redirectFor("/photos")).toBe("/chats");
+    expect(redirectFor("/photos/")).toBe("/chats");
+    expect(redirectFor("/chats")).toBeNull();
+    expect(redirectFor("/groups/g1/photos/p1")).toBeNull();
+    expect(parentPath({ route: { id: "login", path: "/login", screens: [] }, params: {} })).toBe("/chats");
+  });
+
+  it("打开后“照片”入口恢复，首页回到照片", () => {
+    vi.stubEnv("VITE_FEY_PHOTO_FEED", "on");
+    expect(visibleTabs()).toEqual(TABS);
+    expect(homePath()).toBe("/photos");
+    expect(redirectFor("/")).toBe("/photos");
+    expect(redirectFor("/photos")).toBeNull();
+  });
+
+  it("其它取值都算关着", () => {
+    for (const value of ["", "1", "true", "ON"]) {
+      vi.stubEnv("VITE_FEY_PHOTO_FEED", value);
+      expect(
+        visibleTabs().some((tab) => tab.id === "photos"),
+        value,
+      ).toBe(false);
+    }
   });
 });

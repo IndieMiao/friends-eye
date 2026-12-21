@@ -159,7 +159,7 @@ describe("忘记密码：用恢复码找回", () => {
     await waitFor(() => expect(leaveIsGuarded()).toBe(true));
     fireEvent.click(screen.getByLabelText("我已保存恢复码"));
     fireEvent.click(button("继续"));
-    expect(window.location.pathname).toBe("/photos");
+    expect(window.location.pathname).toBe("/chats");
     expect(leaveIsGuarded()).toBe(false);
   });
 

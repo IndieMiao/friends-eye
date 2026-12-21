@@ -1,8 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** 四个入口首页、交互稿 v2 A–I 组和 FEY-C-30 交互稿 v1 的代表页面（e2e 不引用应用源码，这里单独列）。 */
+/** 入口首页、交互稿 v2 A–I 组和 FEY-C-30 交互稿 v1 的代表页面（e2e 不引用应用源码，这里单独列）。 */
 const PAGES = [
-  "/photos",
   "/chats",
   "/camera",
   "/me",
@@ -42,22 +41,32 @@ function tabBar(page: Page) {
   return page.getByRole("navigation", { name: "主入口" });
 }
 
-test("根地址进入照片首页，四个入口可切换且当前入口高亮", async ({ page }) => {
+test("根地址进入群聊首页，三个入口可切换且当前入口高亮（照片先隐藏，FEY-C-66）", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveURL(/\/photos$/);
+  await expect(page).toHaveURL(/\/chats$/);
   const tabs = tabBar(page);
-  await expect(tabs.getByRole("link")).toHaveText(["照片", "群聊", "拍照", "关于我"]);
+  await expect(tabs.getByRole("link")).toHaveText(["群聊", "拍照", "关于我"]);
   for (const [label, path] of [
-    ["群聊", "/chats"],
     ["拍照", "/camera"],
     ["关于我", "/me"],
-    ["照片", "/photos"],
+    ["群聊", "/chats"],
   ] as const) {
     await tabs.getByRole("link", { name: label }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(label);
     await expect(tabs.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
   }
+});
+
+test("直接打开 /photos 跳到群聊，三个入口等宽", async ({ page }) => {
+  await page.goto("/photos");
+  await expect(page).toHaveURL(/\/chats$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("群聊");
+  const widths = await tabBar(page)
+    .getByRole("link")
+    .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().width));
+  expect(widths).toHaveLength(3);
+  for (const width of widths) expect(Math.abs(width - (widths[0] ?? 0))).toBeLessThan(1);
 });
 
 test("子页能返回：应用内退回上一页，深链接退到上级页面", async ({ page }) => {

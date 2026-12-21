@@ -13,7 +13,7 @@ import {
 import type { ApiResult } from "../api/client.js";
 import { useLoad } from "../api/useLoad.js";
 import { Page } from "../app/Page.js";
-import { HOME_PATH, pathTo } from "../app/routes.js";
+import { homePath, pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { sessionChanged } from "../state/session.js";
 import { Button, ButtonLink, ErrorText, Field } from "../ui/atoms.js";
@@ -145,7 +145,7 @@ export function LoginPage() {
   const { back } = useRouter();
   return (
     <Page title="登录">
-      <SignInForm onDone={() => back(HOME_PATH)} />
+      <SignInForm onDone={() => back(homePath())} />
     </Page>
   );
 }
@@ -186,7 +186,7 @@ export function RecoverPage() {
       <RecoveryCodeStep
         code={done.recoveryCode}
         onDone={() => {
-          navigate(done.needsEmail ? pathTo("bindEmail") : HOME_PATH, { replace: true });
+          navigate(done.needsEmail ? pathTo("bindEmail") : homePath(), { replace: true });
           sessionChanged();
         }}
       />
