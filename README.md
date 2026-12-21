@@ -58,18 +58,19 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 
 账号与邀请的默认值（集中在 `packages/shared/src/config.ts`），后端可用环境变量覆盖，都是正整数：
 
-| 环境变量                          | 作用                                                                | 默认值 |
-| --------------------------------- | ------------------------------------------------------------------- | ------ |
-| `FEY_INVITE_MAX_USES`             | 邀请默认可用次数                                                    | `1`    |
-| `FEY_INVITE_TTL_DAYS`             | 邀请默认有效天数                                                    | `3`    |
-| `FEY_INVITE_MAX_USES_LIMIT`       | 邀请人最多能设的可用次数                                            | `20`   |
-| `FEY_INVITE_TTL_DAYS_LIMIT`       | 邀请人最多能设的有效天数                                            | `30`   |
-| `FEY_INVITE_CODE_MAX_ATTEMPTS`    | 同一张邀请连续输错内测码多少次后锁定                                | `5`    |
-| `FEY_SESSION_TTL_DAYS`            | 登录有效天数                                                        | `180`  |
-| `FEY_TRANSFER_CODE_TTL_MINUTES`   | 设备转移码有效分钟数                                                | `10`   |
-| `FEY_CODE_ATTEMPTS_PER_WINDOW`    | 同一 IP 在一个时间窗内最多试几次码（内测码、建群码等合计）          | `30`   |
-| `FEY_CODE_ATTEMPT_WINDOW_MINUTES` | 上面那个时间窗的分钟数                                              | `10`   |
-| `FEY_COOKIE_SECURE`               | 登录 Cookie 是否带 Secure；只在用局域网 IP 走 http 调试时设 `false` | `true` |
+| 环境变量                          | 作用                                                                 | 默认值 |
+| --------------------------------- | -------------------------------------------------------------------- | ------ |
+| `FEY_INVITE_MAX_USES`             | 邀请默认可用次数                                                     | `1`    |
+| `FEY_INVITE_TTL_DAYS`             | 邀请默认有效天数                                                     | `3`    |
+| `FEY_INVITE_MAX_USES_LIMIT`       | 邀请人最多能设的可用次数                                             | `20`   |
+| `FEY_INVITE_TTL_DAYS_LIMIT`       | 邀请人最多能设的有效天数                                             | `30`   |
+| `FEY_INVITE_CODE_MAX_ATTEMPTS`    | 同一张邀请连续输错内测码多少次后锁定                                 | `5`    |
+| `FEY_SESSION_TTL_DAYS`            | 登录有效天数                                                         | `180`  |
+| `FEY_TRANSFER_CODE_TTL_MINUTES`   | 设备转移码有效分钟数                                                 | `10`   |
+| `FEY_CODE_ATTEMPTS_PER_WINDOW`    | 同一 IP 在一个时间窗内最多试几次码（内测码、建群码等合计）           | `30`   |
+| `FEY_CODE_ATTEMPT_WINDOW_MINUTES` | 上面那个时间窗的分钟数                                               | `10`   |
+| `FEY_COOKIE_SECURE`               | 登录 Cookie 是否带 Secure；只在用局域网 IP 走 http 调试时设 `false`  | `true` |
+| `FEY_GROUP_CODE_REQUIRED`         | 建群要不要建群码；`false` 时不用码就能建群，新建群页不显示建群码一栏 | `true` |
 
 群聊和照片（集中在 `packages/shared/src/config.ts`，接口清单见 `docs/plans/C-17.md`）：
 

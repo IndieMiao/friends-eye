@@ -4,6 +4,7 @@ import {
   type CreateGroupResponse,
   type CreateInviteRequest,
   type CreateInviteResponse,
+  type GroupCreationResponse,
   type GroupDetail,
   type InviteAcceptRequest,
   type InviteAcceptResponse,
@@ -15,6 +16,8 @@ import {
 import { type ApiFailure, type ApiResult, api } from "./client.js";
 
 export const fetchMe = (): Promise<ApiResult<MeResponse>> => api(API_PATHS.me);
+
+export const fetchGroupCreation = (): Promise<ApiResult<GroupCreationResponse>> => api(API_PATHS.groupCreation);
 
 export const createGroup = (body: CreateGroupRequest): Promise<ApiResult<CreateGroupResponse>> =>
   api(API_PATHS.createGroup, { body });

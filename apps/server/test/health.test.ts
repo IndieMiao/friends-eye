@@ -136,6 +136,14 @@ describe("readConfig", () => {
     });
   });
 
+  it("建群码默认要，FEY_GROUP_CODE_REQUIRED=false 时关掉", () => {
+    expect(readConfig({}).account.groupCodeRequired).toBe(true);
+    expect(readConfig({ FEY_GROUP_CODE_REQUIRED: "" }).account.groupCodeRequired).toBe(true);
+    expect(readConfig({ FEY_GROUP_CODE_REQUIRED: "true" }).account.groupCodeRequired).toBe(true);
+    expect(readConfig({ FEY_GROUP_CODE_REQUIRED: "false" }).account.groupCodeRequired).toBe(false);
+    expect(() => readConfig({ FEY_GROUP_CODE_REQUIRED: "no" })).toThrow(/FEY_GROUP_CODE_REQUIRED/);
+  });
+
   it("拒绝非法的账号配置", () => {
     expect(() => readConfig({ FEY_INVITE_MAX_USES: "0" })).toThrow(/FEY_INVITE_MAX_USES/);
     expect(() => readConfig({ FEY_INVITE_TTL_DAYS: "31" })).toThrow(/FEY_INVITE_TTL_DAYS/);

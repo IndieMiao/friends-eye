@@ -8,7 +8,15 @@ import {
   NICKNAME_MAX_LENGTH,
 } from "@friends-eye/shared";
 import { type FormEvent, useEffect, useState } from "react";
-import { createGroup, createInvite, fetchGroup, fetchMe, listInvites, revokeInvite } from "../api/account.js";
+import {
+  createGroup,
+  createInvite,
+  fetchGroup,
+  fetchGroupCreation,
+  fetchMe,
+  listInvites,
+  revokeInvite,
+} from "../api/account.js";
 import type { ApiFailure } from "../api/client.js";
 import { type Loaded, useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
@@ -35,10 +43,14 @@ function GroupUnavailable({ title, failure, retry }: { title: string; failure: A
   return <UnavailablePage title={title} failure={failure} retry={retry} missing="没有这个群" />;
 }
 
-/** A1 建群：种子用户凭建群码建群、取群名；第一次用时同时设昵称，建好后保存恢复码再去邀请。 */
+/**
+ * A1 建群：种子用户凭建群码建群、取群名；第一次用时同时设昵称，建好后保存恢复码再去邀请。
+ * 要不要建群码以后端为准：读到之前不显示建群码一栏，读不到时照旧要码。
+ */
 export function GroupNewPage() {
   const { navigate } = useRouter();
   const [me] = useLoad(fetchMe, "me");
+  const [creation] = useLoad(fetchGroupCreation, "groupCreation");
   const [groupCode, setGroupCode] = useState("");
   const [name, setName] = useState("");
   const [nickname, setNickname] = useState("");
@@ -46,9 +58,11 @@ export function GroupNewPage() {
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ groupId: string; recoveryCode: string } | null>(null);
   const needsNickname = me.state === "error";
+  const needsCode = !(creation.state === "ok" && !creation.data.groupCodeRequired);
   const ready =
     me.state !== "loading" &&
-    groupCode.trim() !== "" &&
+    creation.state !== "loading" &&
+    (!needsCode || groupCode.trim() !== "") &&
     name.trim() !== "" &&
     (!needsNickname || nickname.trim() !== "");
 
@@ -59,9 +73,11 @@ export function GroupNewPage() {
     if (!ready || sending) return;
     setSending(true);
     setError(null);
-    const result = await createGroup(
-      needsNickname ? { groupCode, name: name.trim(), nickname: nickname.trim() } : { groupCode, name: name.trim() },
-    );
+    const result = await createGroup({
+      ...(needsCode ? { groupCode } : {}),
+      name: name.trim(),
+      ...(needsNickname ? { nickname: nickname.trim() } : {}),
+    });
     setSending(false);
     if (!result.ok) {
       setError(failureText(result));
@@ -77,15 +93,17 @@ export function GroupNewPage() {
   return (
     <Page title="新建群">
       <form className="form" onSubmit={submit} noValidate>
-        <Field
-          label="建群码"
-          name="groupCode"
-          value={groupCode}
-          onChange={setGroupCode}
-          placeholder="输入建群码"
-          autoComplete="off"
-          autoCapitalize="characters"
-        />
+        {creation.state !== "loading" && needsCode ? (
+          <Field
+            label="建群码"
+            name="groupCode"
+            value={groupCode}
+            onChange={setGroupCode}
+            placeholder="输入建群码"
+            autoComplete="off"
+            autoCapitalize="characters"
+          />
+        ) : null}
         <Field
           label="群名"
           name="groupName"

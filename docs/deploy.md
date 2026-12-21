@@ -1,6 +1,6 @@
 # friends-eye 部署说明
 
-适用版本：0.1.0。部署包里也带着这份说明（`DEPLOY.md`）。
+适用版本：0.1.1。部署包里也带着这份说明（`DEPLOY.md`）。
 
 一台机器上跑一个后端进程：它同时提供接口（`/api/...`）和手机端页面，数据存在一个 SQLite 文件和一个照片目录里。对外由 HTTPS 反向代理（Caddy 或 nginx）接进来，后端本身只监听本机。
 
@@ -28,12 +28,12 @@ pnpm release
 `pnpm release` 依次做这些事：检查各包版本号一致 → `pnpm build`（类型检查、编译后端、构建手机端）→ 取后端的生产依赖 → 组装 → 打包并算 SHA-256。产出在 `release/`：
 
 ```
-release/friends-eye-0.1.0-linux-x64.tar.gz          部署包
-release/friends-eye-0.1.0-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
-release/friends-eye-0.1.0/                          打包用的临时目录，可以删
+release/friends-eye-0.1.1-linux-x64.tar.gz          部署包
+release/friends-eye-0.1.1-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
+release/friends-eye-0.1.1/                          打包用的临时目录，可以删
 ```
 
-包解开是一个目录 `friends-eye-0.1.0/`：
+包解开是一个目录 `friends-eye-0.1.1/`：
 
 ```
 dist/src/        后端（编译好的 JS）
@@ -51,7 +51,7 @@ DEPLOY.md        本说明
 
 | 放什么               | 位置                                    | 属主                       |
 | -------------------- | --------------------------------------- | -------------------------- |
-| 程序（每版一个目录） | `/opt/friends-eye/releases/0.1.0/`      | root，只读即可             |
+| 程序（每版一个目录） | `/opt/friends-eye/releases/0.1.1/`      | root，只读即可             |
 | 当前版本             | `/opt/friends-eye/current` → 上面的目录 | root                       |
 | 数据库               | `/var/lib/friends-eye/friends-eye.db`   | friends-eye                |
 | 照片                 | `/var/lib/friends-eye/photos/`          | friends-eye                |
@@ -59,11 +59,11 @@ DEPLOY.md        本说明
 
 ```sh
 # 校验并解开
-sha256sum -c friends-eye-0.1.0-linux-x64.tar.gz.sha256
+sha256sum -c friends-eye-0.1.1-linux-x64.tar.gz.sha256
 sudo mkdir -p /opt/friends-eye/releases
-sudo tar -xzf friends-eye-0.1.0-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.1.0 /opt/friends-eye/releases/0.1.0
-sudo ln -sfn /opt/friends-eye/releases/0.1.0 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.1.1-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.1.1 /opt/friends-eye/releases/0.1.1
+sudo ln -sfn /opt/friends-eye/releases/0.1.1 /opt/friends-eye/current
 
 # 运行用户和数据目录（数据目录要能写，程序目录不用）
 sudo useradd --system --home /var/lib/friends-eye --shell /usr/sbin/nologin friends-eye
@@ -85,15 +85,16 @@ FEY_TRUST_PROXY=127.0.0.1,::1
 
 部署时要关心的：
 
-| 环境变量            | 作用                                                                                                  | 默认值                |
-| ------------------- | ----------------------------------------------------------------------------------------------------- | --------------------- |
-| `HOST`              | 监听地址。放在本机反向代理后面就保持 `127.0.0.1`，不要对外监听                                        | `127.0.0.1`           |
-| `PORT`              | 监听端口                                                                                              | `3000`                |
-| `DATABASE_PATH`     | SQLite 文件。**写绝对路径**，相对路径按启动时的工作目录算；目录不存在会自动建                         | `data/friends-eye.db` |
-| `FEY_PHOTO_DIR`     | 照片目录。**写绝对路径**                                                                              | `data/photos`         |
-| `FEY_TRUST_PROXY`   | 信任哪些反向代理转来的 `X-Forwarded-For`：代理的地址或网段，逗号分隔，比如 `127.0.0.1,::1`。见第 6 节 | 不设（不信任）        |
-| `FEY_STATIC_DIR`    | 手机端静态文件目录。一般不用设，默认用包里的 `public/`；设了但目录里没有 `index.html` 会启动失败      | 包里的 `public/`      |
-| `FEY_COOKIE_SECURE` | 登录 Cookie 带不带 Secure。走 HTTPS 时保持默认；设成 `false` 只用于局域网 http 调试                   | `true`                |
+| 环境变量                  | 作用                                                                                                                          | 默认值                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `HOST`                    | 监听地址。放在本机反向代理后面就保持 `127.0.0.1`，不要对外监听                                                                | `127.0.0.1`           |
+| `PORT`                    | 监听端口                                                                                                                      | `3000`                |
+| `DATABASE_PATH`           | SQLite 文件。**写绝对路径**，相对路径按启动时的工作目录算；目录不存在会自动建                                                 | `data/friends-eye.db` |
+| `FEY_PHOTO_DIR`           | 照片目录。**写绝对路径**                                                                                                      | `data/photos`         |
+| `FEY_TRUST_PROXY`         | 信任哪些反向代理转来的 `X-Forwarded-For`：代理的地址或网段，逗号分隔，比如 `127.0.0.1,::1`。见第 6 节                         | 不设（不信任）        |
+| `FEY_STATIC_DIR`          | 手机端静态文件目录。一般不用设，默认用包里的 `public/`；设了但目录里没有 `index.html` 会启动失败                              | 包里的 `public/`      |
+| `FEY_COOKIE_SECURE`       | 登录 Cookie 带不带 Secure。走 HTTPS 时保持默认；设成 `false` 只用于局域网 http 调试                                           | `true`                |
+| `FEY_GROUP_CODE_REQUIRED` | 建群要不要建群码。设成 `false` 时谁都能直接建群，新建群页不显示建群码一栏（测试阶段用）；进群仍要邀请链接和内测码。见第 10 节 | `true`                |
 
 邀请次数、有效天数、试码频率、照片大小上限、表情回应和超级回应等业务上的默认值都能用环境变量改，完整清单在仓库 `README.md` 的环境变量表。值写错（比如该是正整数却写了 0）时后端拒绝启动，并在日志里写明是哪个变量。
 
@@ -266,6 +267,8 @@ sudo -u friends-eye sh -c 'set -a; . /etc/friends-eye/friends-eye.env; set +a; c
 ```
 
 一定要带上环境变量文件再运行：不带的话 `DATABASE_PATH` 用默认的相对路径，会在当前目录另建一个空库，生成的码在线上用不了。
+
+**测试阶段不用建群码**：在环境变量文件里加一行 `FEY_GROUP_CODE_REQUIRED=false`，再 `sudo systemctl restart friends-eye`。之后谁都能直接建群，手机端“新建群”页不显示建群码一栏，只填群名（第一次用时加昵称）；手机端按后端的设置决定显示与否，不用重新打包。删掉这一行（或改成 `true`）再重启就恢复要码，已经生成、还没用的建群码照常能用。这个开关只管建群：进群照旧要邀请链接和内测码。
 
 其他命令（同样的前缀）：
 

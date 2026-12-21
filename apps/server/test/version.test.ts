@@ -6,7 +6,7 @@ const root = new URL("../../../", import.meta.url);
 
 describe("版本号", () => {
   it("前后端、共用包和根目录的 package.json 都和 APP_VERSION 一致", () => {
-    expect(APP_VERSION).toBe("0.1.0");
+    expect(APP_VERSION).toBe("0.1.1");
     for (const path of [
       "package.json",
       "apps/server/package.json",

@@ -298,6 +298,7 @@ describe("建群（A1）", () => {
   it("凭建群码建群，新账号先存恢复码，再去邀请", async () => {
     const server = fakeServer({
       "GET /api/me": SIGNED_OUT,
+      "GET /api/group-creation": { body: { groupCodeRequired: true } },
       "POST /api/groups": [
         { status: 400, body: { error: "group_code_invalid", message: "建群码不对" } },
         {
@@ -314,6 +315,11 @@ describe("建群（A1）", () => {
     });
     openAt("/groups/new");
     await screen.findByLabelText("昵称");
+    await screen.findByLabelText("建群码");
+    type("群名", "深夜食堂");
+    type("昵称", "阿哲");
+    // 要建群码时，不填码按不了。
+    expect(button("建好了，去邀请").disabled).toBe(true);
     type("建群码", "WRONG");
     type("群名", " 深夜食堂 ");
     type("昵称", "阿哲");
@@ -334,6 +340,65 @@ describe("建群（A1）", () => {
     expect(await screen.findByText("没有发出的邀请")).toBeTruthy();
     expect(heading().textContent).toBe("邀请朋友");
     expect(screen.getByRole("link", { name: "生成一份邀请链接" })).toBeTruthy();
+  });
+
+  it("后端关掉建群码时不显示建群码一栏，只填群名和昵称就能建", async () => {
+    const server = fakeServer({
+      "GET /api/me": SIGNED_OUT,
+      "GET /api/group-creation": { body: { groupCodeRequired: false } },
+      "POST /api/groups": {
+        status: 201,
+        body: {
+          user: { id: "u1", nickname: "阿哲" },
+          group: { id: "g9", name: "深夜食堂" },
+          recoveryCode: "ABCDEFGH23456789",
+        },
+      },
+    });
+    openAt("/groups/new");
+    await screen.findByLabelText("昵称");
+    await waitFor(() => expect(server.calls.some((call) => call.key === "GET /api/group-creation")).toBe(true));
+    type("群名", "深夜食堂");
+    type("昵称", "阿哲");
+    await waitFor(() => expect(button("建好了，去邀请").disabled).toBe(false));
+    expect(screen.queryByLabelText("建群码")).toBeNull();
+    fireEvent.click(button("建好了，去邀请"));
+    await waitFor(() => expect(heading().textContent).toBe("保存恢复码"));
+    expect(server.calls.find((call) => call.key === "POST /api/groups")?.body).toEqual({
+      name: "深夜食堂",
+      nickname: "阿哲",
+    });
+  });
+
+  it("已登录且关掉建群码时只填群名", async () => {
+    const server = fakeServer({
+      "GET /api/me": ME,
+      "GET /api/group-creation": { body: { groupCodeRequired: false } },
+      "POST /api/groups": {
+        status: 201,
+        body: { user: { id: "u1", nickname: "阿哲" }, group: { id: "g9", name: "二群" } },
+      },
+      "GET /api/groups/g9": GROUP,
+      "GET /api/groups/g9/invites": { body: { invites: [] } },
+    });
+    openAt("/groups/new");
+    type("群名", "二群");
+    await waitFor(() => expect(button("建好了，去邀请").disabled).toBe(false));
+    expect(screen.queryByLabelText("建群码")).toBeNull();
+    expect(screen.queryByLabelText("昵称")).toBeNull();
+    fireEvent.click(button("建好了，去邀请"));
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g9/invite"));
+    expect(server.calls.find((call) => call.key === "POST /api/groups")?.body).toEqual({ name: "二群" });
+  });
+
+  it("读不到建群设置时照旧要建群码", async () => {
+    fakeServer({ "GET /api/me": ME, "GET /api/group-creation": "network" });
+    openAt("/groups/new");
+    await screen.findByLabelText("建群码");
+    type("群名", "二群");
+    expect(button("建好了，去邀请").disabled).toBe(true);
+    type("建群码", "FEY7Q2KABCDE");
+    expect(button("建好了，去邀请").disabled).toBe(false);
   });
 });
 
