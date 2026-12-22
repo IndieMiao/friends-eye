@@ -494,9 +494,10 @@ html:has(.page[data-tone="preview"]) body {
 .list > li + li::before {
   content: "";
   position: absolute;
-  top: 0;
+  top: var(--list-divider-top, 0);
   right: 0;
-  left: var(--space-4);
+  bottom: var(--list-divider-bottom, auto);
+  left: var(--list-divider-inset, var(--space-4));
   z-index: 1;
   border-top: var(--hairline) solid var(--color-border);
   pointer-events: none;
@@ -794,6 +795,10 @@ label.row[data-disabled] {
   --avatar-box: var(--avatar-size-s);
 }
 
+.avatar[data-size="card"] {
+  --avatar-box: var(--avatar-size-card);
+}
+
 .avatar[data-size="l"] {
   --avatar-box: var(--avatar-size-l);
 }
@@ -909,19 +914,13 @@ button.chip {
   cursor: pointer;
 }
 
-/* 回应条上的表情胶囊沿用原来的外观高（点按区的计算依赖它），换形留给消息和回应那张卡 */
-.reactions > .chip {
-  min-height: calc(var(--tap-min) - var(--space-3));
-  font-weight: var(--font-weight-regular);
-}
-
 /* 可点的胶囊（高 28，tap-target 上下各扩出 8px）换行时行距留够，扩出的点按区不重叠。 */
 .chips:has(> button.chip) {
   row-gap: var(--space-4);
 }
 
-/* 卡片是浅灰面，卡片里的胶囊用白面才分得开 */
-.card .chip {
+/* 卡片是浅灰面，卡片里的胶囊用白面才分得开（照片墙卡片没有底色，胶囊仍是浅灰） */
+.card:where(:not([data-ui="wall-post"])) .chip {
   background: var(--color-surface-raised);
 }
 
@@ -1436,15 +1435,15 @@ button.message__body {
 .card__foot:has(.reactions) .card__comments {
   display: inline-flex;
   align-items: center;
-  min-height: calc(var(--tap-min) - var(--space-3));
+  min-height: var(--chip-height);
 }
 
-/* 回应条：胶囊之间 8；换行时行距 12，胶囊扩出的点按区（上下各 6）不重叠。不裁切，扩出的点按区才点得到 */
+/* 回应条：胶囊之间 6；换行时行距 16，胶囊扩出的点按区（上 3、下 13）不重叠。不裁切，扩出的点按区才点得到 */
 .reactions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3) var(--space-2);
+  gap: var(--space-4) var(--chip-gap);
   min-width: 0;
 }
 
@@ -1801,21 +1800,6 @@ button.message__body {
   text-overflow: ellipsis;
 }
 
-/* 长按面板顶部：一行 6 个等宽的高方块，暗号下面带含义 */
-.emoji-grid[data-variant="quick"] {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--space-1);
-}
-
-.emoji-grid[data-variant="quick"] .emoji-key {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--quick-key-height);
-  padding: 0 var(--space-1);
-}
-
 /* 本群暗号：两列，表情加含义 */
 .emoji-grid[data-variant="labeled"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1851,17 +1835,7 @@ button.message__body {
   background: var(--color-accent-soft);
 }
 
-/* 长按面板：双击提示行 */
-.quick-hint {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--font-size-footnote);
-  color: var(--color-text-secondary);
-}
-
+/* 全部表情面板“双击用的表情”一行、选双击表情时标题里的表情 */
 .quick-hint__emoji {
   font-size: var(--font-size-title);
   line-height: var(--line-height-tight);
@@ -1974,6 +1948,24 @@ button.message__body {
   gap: var(--space-4);
 }
 
+/* 聊天：消息之间 14；同一人连续几条之间 4，只在第一条显示头像和名字（规范第 5 节） */
+.timeline[data-view="timeline"] {
+  gap: var(--message-gap);
+}
+
+.message[data-follow] {
+  margin-top: calc(var(--message-gap-follow) - var(--message-gap));
+}
+
+.message[data-follow] > .avatar {
+  visibility: hidden;
+}
+
+/* 上一条下面挂着回应条、评论入口或发送状态时，仍隔 14，不贴着那一行 */
+.message:has(> .message__stack > :not(.message__author, .message__body)) + .message[data-follow] {
+  margin-top: 0;
+}
+
 .message,
 .comment {
   display: flex;
@@ -2001,11 +1993,24 @@ button.message__body {
   color: var(--color-text-secondary);
 }
 
+/* 文字气泡（规范第 6.4 节）：浅灰底、圆角 20、内边距 9/14，15/1.45 */
 .message__body {
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--bubble-padding-y) var(--bubble-padding-x);
   border-radius: var(--radius-l);
   background: var(--color-surface);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+
+/* 按住：0.15 秒起缩 0.97，底换按下色（自己的换 accent-pressed） */
+.message__body[data-pressing]:not(.message__photo) {
+  background: var(--color-surface-pressed);
+}
+
+.message[data-mine] .message__body[data-pressing]:not(.message__photo) {
+  background: var(--color-accent-pressed);
 }
 
 .message[data-mine] {
@@ -2026,8 +2031,8 @@ button.message__body {
  * 聊天模式的照片气泡（FEY-C-58）：气泡最宽占内容区（页面去掉左右内边距）的 --chat-photo-max-share，
  * 且不超过 --chat-photo-max-width；回应条和评论入口在气泡下方，评论入口靠右，气泡已有上限，这一条不再按 80% 收窄，
  * 窄屏上表情和评论入口也能排在一行。
- * 气泡内边距 4，照片圆角 10 和气泡圆角 14 同心；配文的字离气泡边和文字气泡一样（上下 8、左右 12），
- * 配文不撑宽气泡，跟着照片的宽度折行。
+ * 照片不加内边距、圆角 20（规范第 6.4 节）；配文是紧贴照片（隔 4）的一个文字气泡，按字数收窄，
+ * 最宽和照片一样宽、跟着照片的宽度折行，不撑宽气泡。
  */
 .message__photo {
   display: flex;
@@ -2043,9 +2048,55 @@ button.message__body {
     ),
     var(--chat-photo-max-width)
   );
-  padding: var(--space-1);
+  gap: var(--space-1);
+  padding: 0;
+  background: none;
   color: inherit;
   text-decoration: none;
+}
+
+.message[data-mine] .message__photo {
+  align-items: flex-end;
+  background: none;
+  color: inherit;
+}
+
+.message__photo .photo {
+  border-radius: var(--radius-l);
+}
+
+/* 正在发的照片：底部 4 高的进度条（白 60% 轨、主色进度） */
+.message__frame {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.message__progress {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  left: var(--space-3);
+  width: auto;
+  height: var(--progress-height);
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--color-progress-track);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.message__progress::-webkit-progress-bar {
+  background: var(--color-progress-track);
+}
+
+.message__progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+
+.message__progress::-moz-progress-bar {
+  background: var(--color-accent);
 }
 
 .message[data-ui="photo-bubble"] .message__stack {
@@ -2055,8 +2106,26 @@ button.message__body {
 .message__caption {
   width: 0;
   min-width: 100%;
-  padding: var(--space-1) var(--space-2);
+}
+
+.message[data-mine] .message__caption {
+  text-align: end;
+}
+
+.message__caption-text {
+  display: inline-block;
+  max-width: 100%;
+  padding: var(--bubble-padding-y) var(--bubble-padding-x);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: start;
   overflow-wrap: anywhere;
+}
+
+.message[data-mine] .message__caption-text {
+  background: var(--color-bubble-mine);
+  color: var(--color-on-accent);
 }
 
 .message__stack > .card__foot {
@@ -2093,11 +2162,12 @@ button.message__body {
   outline: var(--border-width) solid var(--color-accent);
 }
 
-/* 发送中的内容淡一些，以服务器确认为准 */
-.message[data-state="sending"] .message__body,
+/* 发送中的内容淡一些（0.6），以服务器确认为准；照片气泡只淡照片和配文，进度条不跟着淡 */
 .comment[data-state="sending"] .message__body,
-.card[data-state="sending"] .photo {
-  opacity: var(--opacity-disabled);
+.card[data-state="sending"] .photo,
+.message[data-state="sending"] .message__body:not(.message__photo),
+.message[data-state="sending"] .message__photo :is(.photo, .message__caption-text) {
+  opacity: var(--opacity-sending);
 }
 
 /* 按钮之间留 20：“重试”“删除”外观只有 26 宽，点按区扩到 44 后不重叠 */
@@ -2315,9 +2385,14 @@ button.message__body {
   overflow: visible;
 }
 
+/* 新照片提示：浮在顶部的白胶囊，shadow-2，主色字（规范第 6.5 节） */
 .wall__fresh .chip {
+  min-height: calc(var(--chip-height) + var(--space-2));
+  padding: 0 var(--space-4);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-2);
   color: var(--color-accent-text);
-  box-shadow: 0 0 0 var(--border-width) var(--color-accent);
+  font-size: var(--font-size-body);
 }
 
 /* 照片墙卡片：没有回应时回应条那一行不占位 */
@@ -2618,19 +2693,20 @@ button.message__body {
 }
 
 /*
- * 回应条上的表情和 🙂＋：外观高 32，点按区往上扩 4（到和气泡之间那道缝的中线）、往下扩 8、左右各扩 4（到相邻缝的中线）。
- * 同一行相邻的、折成两行时上下两行的点按区都正好相接（8 + 4 = 行距 12），不重叠；气泡和回应条之间留 8。
+ * 回应条上的表情和 🙂＋：外观高 28，点按区往上扩 3（到和气泡之间那道缝的中线）、往下扩 13（补足 44，
+ * 不超过和下一条消息之间的 14）、左右各扩 3（到相邻缝的中线）。同一行相邻的正好相接；折成两行时行距 16，
+ * 上一行往下扩的 13 和下一行往上扩的 3 正好相接，不重叠。气泡和回应条之间留 6。
  */
 .message__stack > .reactions {
-  margin-top: var(--space-1);
+  margin-top: calc(var(--chip-gap) - var(--space-1));
 }
 
 .message__stack > .reactions > .chip.tap-target::after,
 .card__foot > .reactions > .chip.tap-target::after {
-  top: calc(var(--space-1) * -1);
-  right: calc(var(--space-1) * -1);
-  bottom: calc(var(--space-2) * -1);
-  left: calc(var(--space-1) * -1);
+  top: calc(var(--chip-gap) / -2);
+  right: calc(var(--chip-gap) / -2);
+  bottom: calc((var(--tap-min) - var(--chip-height) - var(--chip-gap) / 2) * -1);
+  left: calc(var(--chip-gap) / -2);
   width: auto;
   height: auto;
   transform: none;
@@ -2657,57 +2733,6 @@ button.message__body {
     opacity: 0;
     transform: translate(-50%, -50%) scale(1.8);
   }
-}
-
-/*
- * 长按面板开着：被长按的那一行整行加淡蓝底（上下各出 8，左右到屏幕边），其余内容、顶部标题和输入条调淡。
- * 文字消息这一行本身没有底色，底铺在行后面；照片卡有自己的底色，淡蓝底用卡片外的阴影铺、再裁成整行。
- * 导航栏和输入条只调淡里面的内容，半透明的底和模糊不变，下面滚过的内容不透上来（FEY-C-42）。
- */
-.message[data-focused],
-.comment[data-focused] {
-  position: relative;
-  isolation: isolate;
-}
-
-.message[data-focused]::before,
-.comment[data-focused]::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: calc(var(--space-2) * -1) calc(max(var(--space-4), var(--safe-right)) * -1) calc(var(--space-2) * -1)
-    calc(max(var(--space-4), var(--safe-left)) * -1);
-  background: var(--color-accent-soft);
-}
-
-.card[data-focused] {
-  box-shadow: 0 0 0 100vmax var(--color-accent-soft);
-  clip-path: inset(
-    calc(var(--space-2) * -1) calc(max(var(--space-4), var(--safe-right)) * -1) calc(var(--space-2) * -1)
-      calc(max(var(--space-4), var(--safe-left)) * -1)
-  );
-}
-
-/* 照片墙缩略里被长按的评论：淡蓝底铺满评论缩略的整行宽 */
-.wall-comments__text[data-focused] {
-  margin: 0 calc(var(--space-3) * -1);
-  padding: 0 var(--space-3);
-  background: var(--color-accent-soft);
-}
-
-/* 调淡的是被长按那条以外的内容：沿着它的每一层往上，同一层的其它内容都调淡 */
-body:has(.sheet[data-ui="message-panel"]) :is(.navbar, .page-footer) > *,
-body:has(.sheet[data-ui="message-panel"]) .page > :not([data-focused], :has([data-focused])),
-body:has(.sheet[data-ui="message-panel"])
-  .page
-  :not([data-focused]):has([data-focused])
-  > :not([data-focused], :has([data-focused])) {
-  opacity: var(--opacity-dimmed);
-}
-
-/* 面板开着时列表底部临时垫出面板那么高的空白，最底下那条也能推到面板上方 */
-body:has(.sheet[data-ui="message-panel"]) .shell .shell__main {
-  padding-bottom: var(--sheet-full-height);
 }
 
 /* 新人提示“长按消息可以回应”：在那条消息的名字上方，小箭头朝下 */
@@ -2945,6 +2970,322 @@ body:has(.sheet[data-ui="message-panel"]) .shell .shell__main {
 }
 
 /* 减少动态效果：面板不滑入，气泡不缩，表情原地淡出不放大（FEY-C-29 v1.2 第 5.3 节第 8 条） */
+/* ---------- 消息、回应和长按卡片（FEY-C-74）：覆盖前面的通用样式，放在后面 ---------- */
+
+/*
+ * 回应胶囊（规范第 6.6 节）：高 28，浅灰底，表情 14 + 数字 12/600 二级色；我点过的浅主色底主色字；
+ * 有人发了超级回应的白底 1.5px 主色描边、主色字，前面带 ✦；本群暗号浅主色底主色字；末尾 🙂＋ 宽 36、三级色。
+ * 按下缩 0.94、换按下底。
+ */
+.reactions > button.chip {
+  gap: var(--space-1);
+  min-height: var(--chip-height);
+  padding: 0 var(--chip-padding-x);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.reactions > .chip .chip__emoji {
+  font-size: var(--font-size-subhead);
+}
+
+.reactions > .chip:active {
+  background: var(--color-surface-pressed);
+  transform: scale(var(--press-scale-chip));
+}
+
+.reactions > .chip[data-tone="codeword"] {
+  background: var(--color-codeword-soft);
+  color: var(--color-codeword-text);
+}
+
+.reactions > .chip[data-tone="super"] {
+  background: var(--color-super-soft);
+  box-shadow: inset 0 0 0 var(--super-border-width) var(--color-super-border);
+  color: var(--color-super-text);
+}
+
+.reactions > .chip[data-tone="add"] {
+  justify-content: center;
+  width: var(--chip-add-width);
+  padding: 0;
+}
+
+/* 有人发了超级回应：表情前面一个 ✦（只是装饰，读屏不念） */
+.reactions > .chip[data-tone="super"]::before {
+  content: "✦" / "";
+}
+
+/*
+ * 长按卡片第一行（规范第 6.9 节）：8 格 44×44 的圆格，行上下 6、左右 3，格子平均分开；
+ * 我点过的浅主色底，本群暗号浅主色底，最后一格“＋”是 36 的浅灰圆。按住蓄力时那一格放大到 30 号。
+ */
+.emoji-grid[data-variant="quick"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0;
+  padding: calc(var(--space-1) * 1.5) calc(var(--space-1) * 0.75);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key[type="button"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--quick-key-height);
+  height: var(--quick-key-height);
+  min-height: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  font-size: var(--font-size-emoji-quick);
+  line-height: 1;
+  transition: font-size var(--duration-fast) var(--ease-spring);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key:active {
+  background: var(--color-surface-pressed);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key[data-accent] {
+  background: var(--color-codeword-soft);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key[data-selected="true"] {
+  background: var(--color-accent-soft);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key.fx-full,
+.emoji-grid[data-variant="quick"] .emoji-key[data-press]:active {
+  font-size: var(--font-size-emoji-quick-on);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key[data-more] {
+  --icon-box: var(--icon-size-s);
+  width: var(--quick-more-size);
+  height: var(--quick-more-size);
+  margin: calc((var(--quick-key-height) - var(--quick-more-size)) / 2);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+.emoji-grid[data-variant="quick"] .emoji-key[data-more]:active {
+  background: var(--color-surface-pressed);
+}
+
+/*
+ * 照片墙卡片（规范第 6.5 节）：不加底色和描边，卡片之间 28。卡头 28 头像、名字 14/600、时间 12 三级色、右边 ⋯；
+ * 照片通栏圆角 20，高度按原图比例（最高 --photo-max-height）；配文 15/1.45 在照片下面；
+ * 底行左回应条、右评论图标和条数（没有评论时只留图标）；下面是评论缩略。
+ */
+.timeline[data-view="wall"] {
+  gap: var(--wall-gap);
+}
+
+.card[data-ui="wall-post"] {
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.card[data-ui="wall-post"] .card__meta {
+  margin-bottom: calc(var(--space-2) + var(--space-1) / 2);
+  font-size: var(--font-size-subhead);
+}
+
+.card[data-ui="wall-post"] .card__author {
+  font-weight: var(--font-weight-bold);
+}
+
+.card[data-ui="wall-post"] .card__time {
+  margin-left: 0;
+  font-size: var(--font-size-caption);
+}
+
+.card[data-ui="wall-post"] .photo,
+.card[data-ui="wall-post"] .photo-box {
+  border-radius: var(--radius-l);
+}
+
+.card[data-ui="wall-post"] .card__caption {
+  margin: calc(var(--space-2) + var(--space-1) / 2) var(--hairline) 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.card[data-ui="wall-post"] .card__foot {
+  margin-top: var(--space-3);
+}
+
+.card[data-ui="wall-post"] .card__comments {
+  --icon-box: var(--icon-size-s);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--chip-height);
+  font-size: var(--font-size-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.card[data-ui="wall-post"] .wall-comments {
+  margin-top: var(--space-4);
+  background: var(--color-surface);
+}
+
+/*
+ * 长按卡片（规范第 6.9 节）：其余内容盖白纱（--color-veil + --blur-veil），被长按的那一条浮在白纱上面，
+ * 气泡、照片带 shadow-lift；卡片贴着消息放（位置由 PressCard 按页面坐标算好），叠放顺序：白纱 < 浮起的消息 < 卡片。
+ * 白纱同时盖住导航栏和输入栏。
+ */
+.press-veil {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-veil);
+  padding: 0;
+  border: 0;
+  background: var(--color-veil);
+  -webkit-backdrop-filter: blur(var(--blur-veil));
+  backdrop-filter: blur(var(--blur-veil));
+  animation: fade-in var(--duration-fade) var(--ease-standard);
+}
+
+body:has(.press-veil) [data-focused] {
+  position: relative;
+  z-index: var(--z-lift);
+}
+
+body:has(.press-veil) .message[data-focused] :is(.message__body:not(.message__photo), .photo, .message__caption-text),
+body:has(.press-veil) .comment[data-focused] .message__body,
+body:has(.press-veil) .card[data-focused] .card__link .photo {
+  box-shadow: var(--shadow-lift);
+}
+
+/* 照片墙缩略里被长按的评论：白底浮起 */
+body:has(.press-veil) .wall-comments__text[data-focused] {
+  margin: 0 calc(var(--space-2) * -1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-s);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-lift);
+}
+
+/* 卡片开着时列表底部临时垫出一屏的空白，最底下那条也能推上去给卡片腾地方 */
+body:has(.press-veil) .shell .shell__main {
+  padding-bottom: var(--sheet-full-height);
+}
+
+/* 卡片：358 宽（页面左右内边距以内，最宽 600 减内边距），从消息处 0.96 → 1 放出并淡入 */
+.press-card {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: var(--z-sheet);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(
+    calc(100% - max(var(--space-4), var(--safe-left)) - max(var(--space-4), var(--safe-right))),
+    calc(var(--content-max-width) - var(--space-4) * 2)
+  );
+  margin: 0 auto;
+  transform-origin: 50% 0;
+  animation: press-card-in var(--duration-card) var(--ease-enter);
+}
+
+.press-card:focus {
+  outline: none;
+}
+
+@keyframes press-card-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--pop-from-scale));
+  }
+}
+
+.press-card__menu,
+.press-card__danger {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-3);
+}
+
+/* 卡片里的列表没有底色，分隔线通栏；只圆外侧的角（按下底色不出卡片的圆角） */
+.press-card .list {
+  --list-divider-inset: 0px;
+  background: none;
+}
+
+.press-card__menu > .list {
+  border-radius: 0 0 var(--radius-l) var(--radius-l);
+}
+
+.press-card__menu > .list:only-child {
+  border-radius: var(--radius-l);
+}
+
+/* 表情行和操作之间也有一道分隔线 */
+.press-card__menu > .emoji-grid + .list {
+  border-top: var(--hairline) solid var(--color-border);
+}
+
+/* 操作行 48 高，字在左、20 的图标在右；危险操作红字红图标 */
+.press-card .row {
+  min-height: var(--sheet-row-height);
+  padding-block: 0;
+}
+
+.press-card__danger .row {
+  border-radius: var(--radius-l);
+}
+
+.press-card .row__trailing {
+  --icon-box: var(--icon-size-s);
+  display: inline-flex;
+  color: var(--color-text-secondary);
+}
+
+.press-card .row[data-tone="danger"] .row__trailing {
+  color: var(--color-danger);
+}
+
+/* 翻到消息上方：顺序倒过来，危险操作在最上，表情行贴着消息 */
+.press-card[data-place="above"] {
+  flex-direction: column-reverse;
+  transform-origin: 50% 100%;
+}
+
+.press-card[data-place="above"] .press-card__menu,
+.press-card[data-place="above"] .list {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.press-card[data-place="above"] .list {
+  --list-divider-top: auto;
+  --list-divider-bottom: 0;
+}
+
+.press-card[data-place="above"] .press-card__menu > .list {
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+}
+
+.press-card[data-place="above"] .press-card__menu > .list:only-child {
+  border-radius: var(--radius-l);
+}
+
+.press-card[data-place="above"] .press-card__menu > .emoji-grid + .list {
+  border-top: 0;
+  border-bottom: var(--hairline) solid var(--color-border);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sheet__panel {
     animation: fade-in var(--duration-fast) linear;
@@ -2966,7 +3307,8 @@ body:has(.sheet[data-ui="message-panel"]) .shell .shell__main {
 
   .button:active:not(:disabled, [data-busy]),
   .composer__send:active:not(:disabled),
-  :is(button, a).chip:active {
+  :is(button, a).chip:active,
+  .reactions > .chip:active {
     transform: none;
   }
 

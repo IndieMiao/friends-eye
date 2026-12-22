@@ -1288,6 +1288,65 @@ function landChip(chip: HTMLElement | null | undefined): void {
 const at = (x: number, y: number, scale = 1, rotate = 0, sx = 1, sy = 1) =>
   `translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale * sx}, ${scale * sy})`;
 
+/** 双击：大表情从落点弹出、落进回应条的时长（规范第 7 节）。 */
+export const DROP_FX_MS = 560;
+/** 大表情落到回应条时缩到和胶囊里的表情一样大（14 / 52）。 */
+const DROP_END_SCALE = 0.27;
+
+/** 新回应的胶囊放大一下：1 → 1.08 → 1，外圈 5px 浅主色，600ms 小回弹（规范第 6.6 节“刚加上”）。 */
+function popChip(chip: HTMLElement): Promise<void> {
+  const base = getComputedStyle(chip).boxShadow;
+  const ring = (size: number) =>
+    `${base && base !== "none" ? `${base}, ` : ""}0 0 0 ${size}px ${token("color-accent-soft")}`;
+  const animation = chip.animate(
+    [
+      { transform: "scale(1)", boxShadow: ring(0) },
+      { transform: "scale(1.08)", boxShadow: ring(5), offset: 0.35 },
+      { transform: "scale(1)", boxShadow: ring(0) },
+    ],
+    { duration: TAP_FX_MS, easing: token("ease-spring") || "ease-out" },
+  );
+  return animation.finished.then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+/**
+ * 双击快速回应（规范第 7 节）：落点弹出大表情，飞进回应条里那个胶囊，胶囊放大一下；振动 10–40–10。
+ * 减少动态效果时不弹大表情，胶囊淡入 120。返回动画播完的时刻。
+ */
+export function dropFx(from: { x: number; y: number }, emoji: string, chip: HTMLElement): Promise<void> {
+  if (!fxSupported()) return Promise.resolve();
+  haptic([10, 40, 10]);
+  if (reducedMotion()) {
+    chip.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+    return sleep(120);
+  }
+  const { root, remove } = scene();
+  const big = document.createElement("div");
+  big.className = "fx-big";
+  big.textContent = emoji;
+  root.append(big);
+  const to = box(glyphOf(chip) ?? chip);
+  const fly = big.animate(
+    [
+      { transform: at(from.x, from.y, 0.2), opacity: 0 },
+      { transform: at(from.x, from.y - 16, 1.15), opacity: 1, offset: 0.25 },
+      { transform: at(from.x, from.y - 12, 1), opacity: 1, offset: 0.4 },
+      { transform: at(to.cx, to.cy, DROP_END_SCALE * 1.2), opacity: 1, offset: 0.92 },
+      { transform: at(to.cx, to.cy, DROP_END_SCALE), opacity: 0 },
+    ],
+    { duration: DROP_FX_MS, easing: "ease-in-out", fill: "forwards" },
+  );
+  return fly.finished
+    .catch(() => undefined)
+    .then(() => {
+      remove();
+      return popChip(chip);
+    });
+}
+
 /**
  * A「炸场」（约 1.6 秒）：0–0.16 秒大表情沿回应条横移到留白处再升到落点；0.16–0.58 秒挤压、抖动、胀大蓄势；
  * 约 0.58 秒两道冲击波，24 个表情和 64 片彩纸从气泡四边炸开，气泡抖一下、外圈发光 1 秒；1.1–1.6 秒大表情回到按钮。

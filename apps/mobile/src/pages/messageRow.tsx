@@ -138,10 +138,12 @@ export function useMessageRow(options: MessageOptions) {
   const gestures = usePressGestures({
     onLongPress: () => open("actions"),
     onDoubleTap: sent
-      ? () => {
+      ? (point) => {
           const emoji = quickReactionOf(group);
           const codeword = group.codewords.find((candidate) => candidate.emoji === emoji);
-          (scope.fx.current?.quick ?? scope.quick)(emoji, codeword ? meaningOf(codeword) : null);
+          const meaning = codeword ? meaningOf(codeword) : null;
+          if (scope.fx.current) scope.fx.current.quick(emoji, meaning, point);
+          else scope.quick(emoji, meaning);
           noteEmojiUsed(emoji);
         }
       : undefined,
@@ -242,7 +244,7 @@ export function useMessageRow(options: MessageOptions) {
 
   const focused = sheet !== null;
   return {
-    /** 挂到整行上：面板开着时这一行高亮，其余调淡。 */
+    /** 挂到整行上：长按卡片开着时这一行浮在白纱上面。 */
     row: { ref: row, "data-focused": focused || undefined },
     /** 挂到消息区（气泡、照片卡）上：长按、双击、单击判定。 */
     area: { ...gestures.props, "data-pressing": gestures.pressing || undefined },

@@ -307,7 +307,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(within(skewers).getByRole("button", { name: "写评论…" })).toBeTruthy();
   });
 
-  it("卡头：名字下面是时间，右边 ⋯ 打开和长按同一个操作面板（FEY-C-10 A1）", async () => {
+  it("卡头：头像、名字、时间一行，右边 ⋯ 打开和长按同一个操作面板（FEY-C-10 A1，规范第 6.5 节）", async () => {
     serve({
       "GET /api/groups/g1/reactions/photo/p1": {
         body: { target: { type: "photo", id: "p1" }, closed: false, removedEmojis: [], canManage: false, groups: [] },
@@ -315,8 +315,12 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     });
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
-    const byline = noodles.querySelector(".card__meta .card__byline") as HTMLElement;
-    expect(Array.from(byline.children).map((node) => node.textContent)).toEqual(["小满", postTime(NOODLES.createdAt)]);
+    const meta = noodles.querySelector(".card__meta") as HTMLElement;
+    expect(Array.from(meta.querySelectorAll(".card__author, .card__time")).map((node) => node.textContent)).toEqual([
+      "小满",
+      postTime(NOODLES.createdAt),
+    ]);
+    expect(meta.querySelector(".avatar")?.getAttribute("data-size")).toBe("card");
     const more = within(noodles).getByRole("button", { name: "更多操作" });
     expect(more.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(more);
