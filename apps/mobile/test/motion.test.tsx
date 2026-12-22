@@ -16,12 +16,23 @@ function openAt(path: string) {
   return render(<App />);
 }
 
-/** 派发一次触摸（touchend 时 touches 为空）；at 是事件时间（毫秒），用来算松手速度。 */
-function touch(type: "touchstart" | "touchmove" | "touchend", target: EventTarget, x: number, y: number, at: number) {
+/**
+ * 派发一次触摸；at 是事件时间（毫秒），用来算松手速度。others 是另外还按在屏幕上的手指数
+ * （touchend 时 touches 只剩它们）。
+ */
+function touch(
+  type: "touchstart" | "touchmove" | "touchend",
+  target: EventTarget,
+  x: number,
+  y: number,
+  at: number,
+  others = 0,
+) {
   const event = new Event(type, { bubbles: true, cancelable: true });
   const point = [{ clientX: x, clientY: y }];
+  const rest = Array.from({ length: others }, () => ({ clientX: 300, clientY: 600 }));
   Object.defineProperties(event, {
-    touches: { value: type === "touchend" ? [] : point },
+    touches: { value: type === "touchend" ? rest : [...point, ...rest] },
     changedTouches: { value: point },
     timeStamp: { value: at },
   });
@@ -42,18 +53,21 @@ function drag(target: EventTarget, from: [number, number], to: [number, number],
   touch("touchend", target, to[0], to[1], steps * stepMs + 10);
 }
 
-/** 开着一个面板，关上时卸掉它（和页面里的用法一样）。 */
-function SheetHost({ onClose }: { onClose: () => void }) {
+/** 开着一个面板，关上时卸掉它（和页面里的用法一样）；refuse 时页面不让关（正在提交）。 */
+function SheetHost({ onClose, refuse = false }: { onClose: () => void; refuse?: boolean }) {
   const [open, setOpen] = useState(true);
   return open ? (
     <Sheet
       title="邀请几位朋友"
       onClose={() => {
         onClose();
-        setOpen(false);
+        if (!refuse) setOpen(false);
       }}
     >
       <p>面板内容</p>
+      <button type="button" data-press="super">
+        😂
+      </button>
     </Sheet>
   ) : null;
 }
@@ -129,11 +143,11 @@ describe("页面前进、后退的转场（规范第 8 节）", () => {
 });
 
 describe("底部面板跟手下滑关闭（规范第 7 节）", () => {
-  function renderSheet() {
+  function renderSheet(refuse = false) {
     const onClose = vi.fn();
     render(
       <RouterProvider>
-        <SheetHost onClose={onClose} />
+        <SheetHost onClose={onClose} refuse={refuse} />
       </RouterProvider>,
     );
     const panel = screen.getByRole("dialog", { name: "邀请几位朋友" });
@@ -203,6 +217,33 @@ describe("底部面板跟手下滑关闭（规范第 7 节）", () => {
       await finished;
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("按在能蓄力的表情上往下滑是在发超级回应，面板不跟；第二根手指按下时面板回位", () => {
+    const { panel, root, onClose } = renderSheet();
+    const key = screen.getByRole("button", { name: "😂" });
+    drag(key, [100, 400], [100, 600]);
+    expect(root.dataset.dragging).toBeUndefined();
+    expect(onClose).not.toHaveBeenCalled();
+    touch("touchstart", panel, 100, 400, 0);
+    touch("touchmove", panel, 100, 440, 100);
+    expect(root.style.getPropertyValue("--sheet-drag")).toBe("40px");
+    touch("touchstart", panel, 200, 400, 150, 1);
+    expect(root.style.getPropertyValue("--sheet-drag")).toBe("");
+    expect(root.dataset.dragging).toBeUndefined();
+  });
+
+  it("页面这时不让关（正在提交）：面板滑出后放回原位，之后还能再关", () => {
+    vi.useFakeTimers();
+    const { root, onClose } = renderSheet(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(root.dataset.leaving).toBeUndefined();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it("确认面板的“取消”也先滑出再关", () => {
@@ -306,6 +347,25 @@ describe("下拉刷新（规范第 7 节）", () => {
     await waitFor(() => expect(page.dataset.pull).toBeUndefined());
     expect(reads()).toBe(2);
     expect(vibrate).toHaveBeenCalledTimes(1);
+  });
+
+  it("拉着的时候第二根手指按下又抬起，手势照常结束，不会卡在拉下来的位置", async () => {
+    const server = fakeServer({ "GET /api/groups": MY_GROUPS, "GET /api/pulls": { body: { pulls: [] } } });
+    openAt("/chats");
+    await screen.findByRole("list", { name: "群聊" });
+    const page = document.querySelector<HTMLElement>(".page");
+    if (!page) throw new Error("没有页面");
+    touch("touchstart", document.body, 200, 200, 0);
+    touch("touchmove", document.body, 200, 360, 100);
+    expect(page.dataset.pull).toBe("armed");
+    touch("touchstart", document.body, 300, 600, 150, 1);
+    touch("touchend", document.body, 300, 600, 200, 1);
+    expect(page.dataset.pull).toBe("armed");
+    touch("touchend", document.body, 200, 360, 250);
+    await waitFor(() => expect(page.dataset.pull).toBeUndefined());
+    expect(server.calls.filter((call) => call.key === "GET /api/groups")).toHaveLength(2);
+    drag(document.body, [200, 200], [200, 360]);
+    await waitFor(() => expect(server.calls.filter((call) => call.key === "GET /api/groups")).toHaveLength(3));
   });
 
   it("页面已经往下滚了、在子页上都不下拉刷新", async () => {

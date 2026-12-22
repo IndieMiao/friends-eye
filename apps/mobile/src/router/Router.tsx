@@ -117,10 +117,12 @@ export function RouterProvider({ children, transition, beforePush }: RouterProvi
     }
     // 上一次转场还没放完又换页：上一次直接到位。
     running.current?.skipTransition();
+    // 新页要等下一帧才挂上：这期间来的系统返回按新地址判断，挂的时候也按那时的地址栏。
+    here.current = { url: `${next.pathname}${next.search}`, idx: historyIndex() };
     const root = document.documentElement;
     root.dataset.pageTransition = direction;
     const current = document.startViewTransition(() => {
-      flushSync(() => setLocation(next));
+      flushSync(() => setLocation(readLocation()));
       after?.();
     });
     running.current = current;

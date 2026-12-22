@@ -117,6 +117,7 @@ export function useSwipeBack(back: { mayLeave: () => boolean; leave: () => void 
     let swipe: Swipe | null = null;
     let left = false;
     let fallback = 0;
+    let live = true;
 
     const set = (offset: number, width: number) => {
       root.style.setProperty("--swipe-x", `${offset}px`);
@@ -179,7 +180,9 @@ export function useSwipeBack(back: { mayLeave: () => boolean; leave: () => void 
       set(current.offset, current.width);
     };
 
-    const onEnd = () => {
+    const onEnd = (event: TouchEvent) => {
+      // 还有手指按着（第二根手指抬起）：手势没完。
+      if (event.touches.length > 0) return;
       const current = swipe;
       if (!current?.following) {
         swipe = null;
@@ -192,7 +195,7 @@ export function useSwipeBack(back: { mayLeave: () => boolean; leave: () => void 
         phase("cancel");
         set(0, current.width);
         if (reduced) reset();
-        else void settle(main).then(() => swipe === current && reset());
+        else void settle(main).then(() => live && swipe === current && reset());
         return;
       }
       // 当前页右移出，走完再真正退回；换页时页面卸掉，垫着的上一页一起收掉（见下面的清理）。
@@ -200,6 +203,8 @@ export function useSwipeBack(back: { mayLeave: () => boolean; leave: () => void 
       phase("leave");
       set(current.width, current.width);
       void (reduced ? Promise.resolve() : settle(main)).then(() => {
+        // 移出的这一会儿里页面已经因为别的原因换掉了：不再退一次。
+        if (!live) return;
         skipPageTransition();
         latest.current?.leave();
         // 万一没有换页（浏览器拦下了返回），一会儿后把页面放回来。
@@ -223,6 +228,7 @@ export function useSwipeBack(back: { mayLeave: () => boolean; leave: () => void 
     window.addEventListener("touchend", onEnd);
     window.addEventListener("touchcancel", onCancel);
     return () => {
+      live = false;
       window.removeEventListener("touchstart", onStart);
       window.removeEventListener("touchmove", onMove);
       window.removeEventListener("touchend", onEnd);
@@ -279,8 +285,10 @@ export function usePullRefresh(page: RefObject<HTMLElement | null>, onRefresh: (
 
     const onStart = (event: TouchEvent) => {
       const touch = event.touches[0];
+      // 拉着的时候又按下一根手指、或者还在刷新和收回：不重新起手。
+      if (phase || start?.following) return;
       start = null;
-      if (phase || !touch || event.touches.length !== 1 || window.scrollY > 0) return;
+      if (!touch || event.touches.length !== 1 || window.scrollY > 0) return;
       if (ownsGesture(event.target) || sheetOpen()) return;
       start = { x: touch.clientX, y: touch.clientY, following: false };
     };
@@ -296,8 +304,8 @@ export function usePullRefresh(page: RefObject<HTMLElement | null>, onRefresh: (
           if (dy > Math.abs(dx) && window.scrollY <= 0 && event.cancelable) event.preventDefault();
           return;
         }
-        // 往上、横着多、页面已经滚下去了：不是下拉刷新。
-        if (dy <= Math.abs(dx) || window.scrollY > 0) {
+        // 往上、横着多、页面已经滚下去了、这时已经弹出了面板（长按成立）：不是下拉刷新。
+        if (dy <= Math.abs(dx) || window.scrollY > 0 || sheetOpen()) {
           start = null;
           return;
         }
@@ -312,7 +320,9 @@ export function usePullRefresh(page: RefObject<HTMLElement | null>, onRefresh: (
       enter(armed ? "armed" : "pull");
     };
 
-    const onEnd = () => {
+    const onEnd = (event: TouchEvent) => {
+      // 还有手指按着（第二根手指抬起）：手势没完。
+      if (event.touches.length > 0) return;
       const was = start;
       start = null;
       if (!was?.following) return;
