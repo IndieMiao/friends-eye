@@ -48,6 +48,7 @@ import {
   type ChipLayout,
   chargeFx,
   chipLayout,
+  dropFx,
   failFx,
   fxSupported,
   hostOf,
@@ -55,6 +56,7 @@ import {
   OTHERS_STRENGTH,
   outOfQuotaFx,
   playBurst,
+  reducedMotion,
   taglineFx,
   tapFx,
   vanishFx,
@@ -160,7 +162,13 @@ function ReactionChip({
   // 新人前几次看到这个暗号时，表情后面直接带含义。
   const hint = useCodewordHint(count.codeword?.codewordId ?? null);
   return (
-    <Chip selected={count.mine} onClick={() => onPick(count.emoji, count.codeword)} press={press} ref={chipRef}>
+    <Chip
+      selected={count.mine}
+      tone={count.supers.length > 0 ? "super" : count.codeword ? "codeword" : undefined}
+      onClick={() => onPick(count.emoji, count.codeword)}
+      press={press}
+      ref={chipRef}
+    >
       {/* 包成一个排版单元：胶囊是 flex，分开的子元素之间会换成 gap，宽度就和原来不一样了。 */}
       <span>
         <span className="chip__emoji">{count.emoji}</span> <span className="chip__count">{count.count}</span>
@@ -196,8 +204,14 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
   const { groupId, target, reactions, failure, retry, sendSuper, noteAnimation, pop } = scope;
   const fold = useFold(reactions.counts);
   const chips = useRef(new Map<string, HTMLButtonElement>());
-  const pendingFx = useRef<{ emoji: string; kind: "new" | "follow" | "withdraw" } | null>(null);
+  const pendingFx = useRef<{
+    emoji: string;
+    kind: "new" | "follow" | "withdraw" | "land";
+    from?: { x: number; y: number };
+  } | null>(null);
   const charge = useRef<Charge | null>(null);
+  /** 双击落下大表情的那一次（scope.pop 的序号）：不再在按钮上弹同款表情。 */
+  const skipPop = useRef<number | null>(null);
   /** 撤回到 0 人、按钮拿掉之前回应条里其它按钮的位置：画出新的回应条以后让它们从这里滑过去。 */
   const room = useRef<ChipLayout | null>(null);
   const [replay, setReplay] = useState<ReplayRequest | null>(null);
@@ -223,7 +237,11 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
     pendingFx.current = null;
     const chip = chips.current.get(pending.emoji);
     if (!chip) return;
-    const done = pending.kind === "withdraw" ? withdrawFx(chip) : tapFx(chip, pending.emoji, pending.kind === "new");
+    const done = pending.from
+      ? dropFx(pending.from, pending.emoji, chip)
+      : pending.kind === "withdraw"
+        ? withdrawFx(chip)
+        : tapFx(chip, pending.emoji, pending.kind === "new");
     noteAnimation(pending.emoji, done);
   });
 
@@ -333,10 +351,17 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
     scope.pick(emoji, meaningFor(emoji, codeword));
   };
 
-  /** 双击快速回应：没点过时和点上一样弹跳；已经点过只在那个表情上弹一下（scope.pop）。 */
-  const quick = (emoji: string, codeword: CodewordMeaning | null) => {
+  /**
+   * 双击快速回应：落点弹出大表情、落进回应条，按钮放大一下（规范第 7 节）；没有落点时（读屏、旧调用）
+   * 没点过的和点上一样弹跳，已经点过只在那个表情上弹一下（scope.pop）。
+   */
+  const quick = (emoji: string, codeword: CodewordMeaning | null, from?: { x: number; y: number }) => {
     const current = reactions.counts.find((count) => count.emoji === emoji);
-    if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
+    if (from && fxSupported() && !reducedMotion()) {
+      pendingFx.current = { emoji, kind: "land", from };
+      // 大表情落进按钮时按钮自己放大一下，不再在按钮上另弹一个。
+      skipPop.current = (pop?.n ?? 0) + 1;
+    } else if (!current?.mine) pendingFx.current = { emoji, kind: current ? "follow" : "new" };
     scope.quick(emoji, meaningFor(emoji, codeword));
   };
 
@@ -438,7 +463,7 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
         <ReactionChip
           key={count.emoji}
           count={count}
-          pop={pop}
+          pop={pop && pop.n !== skipPop.current ? pop : null}
           onPick={pick}
           press={superPress(count.emoji, count.codeword)}
           chipRef={(element) => {
@@ -453,7 +478,7 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
         </Chip>
       ) : null}
       {empty ? null : (
-        <Chip label="添加回应" onClick={onAdd}>
+        <Chip label="添加回应" tone="add" onClick={onAdd}>
           🙂＋
         </Chip>
       )}

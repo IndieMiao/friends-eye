@@ -301,11 +301,13 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
           </div>
         ) : null}
         {items.length === 0 && pending.length === 0 ? <Empty>没有消息</Empty> : null}
-        {items.map((item) => {
+        {items.map((item, index) => {
           const hint =
             item.id === hintFor?.itemId ? <LongPressHint key={`hint-${item.id}`} leaving={hintFor.leaving} /> : null;
+          // 同一个人连着发的：只在第一条显示头像和名字，后面的紧跟着（新人提示插在中间时不算连着）。
+          const follow = !hint && authorOf(items[index - 1]) !== null && authorOf(items[index - 1]) === authorOf(item);
           if (item.kind === "text")
-            return [hint, <TextBubble key={item.id} item={item} mine={item.author.id === meId} />];
+            return [hint, <TextBubble key={item.id} item={item} mine={item.author.id === meId} follow={follow} />];
           if (item.kind === "photo") {
             const mineReplies = replies.filter((entry) => entry.photoId === item.photo.id);
             const added = mineReplies.filter((entry) => entry.status === "sent").length;
@@ -317,6 +319,7 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
                 photo={added ? { ...item.photo, commentCount: item.photo.commentCount + added } : item.photo}
                 mine={item.photo.author.id === meId}
                 layout="bubble"
+                follow={follow}
               >
                 {mineReplies
                   .filter((entry) => entry.status !== "sent")
@@ -334,23 +337,33 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
           }
           return <WithdrawnLine key={item.id} id={item.id} text={withdrawnText(item)} />;
         })}
-        {pending.map((entry) =>
-          entry.kind === "photo" ? (
+        {pending.map((entry, index) => {
+          // 正在发的都是我的：紧跟在我自己的上一条（或上一条正在发的）后面。
+          const follow = index > 0 || (meId !== null && authorOf(items.at(-1)) === meId);
+          return entry.kind === "photo" ? (
             <PendingPhotoPost
               key={entry.clientId}
               entry={entry}
               nickname={nickname}
               onImageLoad={scrollToEnd}
               layout="bubble"
+              follow={follow}
             />
           ) : entry.kind === "message" ? (
-            <PendingTextBubble key={entry.clientId} entry={entry} />
-          ) : null,
-        )}
+            <PendingTextBubble key={entry.clientId} entry={entry} follow={follow} />
+          ) : null;
+        })}
         <InvitePrompt groupId={groupId} />
       </div>
     </MessageActionsProvider>
   );
+}
+
+/** 时间线里一条的作者（撤回的占位不算，后面的一条重新显示头像和名字）。 */
+function authorOf(item: TimelineItem | undefined): string | null {
+  if (item?.kind === "text") return item.author.id;
+  if (item?.kind === "photo") return item.photo.author.id;
+  return null;
 }
 
 /** 新人提示的小气泡，小箭头朝下指着下面那条消息。 */

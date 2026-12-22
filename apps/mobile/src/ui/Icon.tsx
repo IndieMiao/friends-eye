@@ -25,7 +25,8 @@ export type IconName =
   | "offline"
   | "alert"
   | "check"
-  | "eye";
+  | "eye"
+  | "comment";
 
 const PATHS: Record<IconName, ReactNode> = {
   photos: (
@@ -126,6 +127,7 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  comment: <path d="M4.5 5.5h15v10.5H10l-4.5 3.5V16h-1z" />,
 };
 
 /** 线条图标，颜色跟随文字颜色。只做装饰，含义由外层按钮或文字说明。 */

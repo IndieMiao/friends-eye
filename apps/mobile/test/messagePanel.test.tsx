@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { EMOJI_CATEGORIES, searchEmojis } from "../src/pages/emojiCatalog.js";
 import { LONG_PRESS_HINT_MS } from "../src/pages/groupChat.js";
-import { QUICK_EMOJI_DEFAULTS, quickEmojis } from "../src/pages/reactionSheet.js";
+import { QUICK_EMOJI_DEFAULTS, QUICK_ROW_KEYS, quickEmojis } from "../src/pages/reactionSheet.js";
 import { resetGroupReactions } from "../src/state/groupReactions.js";
 import { resetOutbox } from "../src/state/outbox.js";
 import { noteEmojiUsed } from "../src/state/recentEmojis.js";
@@ -195,10 +195,14 @@ afterEach(async () => {
 });
 
 describe("快捷表情、表情目录（纯函数）", () => {
-  it("快捷表情：本群暗号在前，再用最近用过的补，再用默认的补，不重复，一共 5 个", () => {
-    expect(quickEmojis(["🥢", "🌙"], ["👍", "🍜"])).toEqual(["🥢", "🌙", "👍", "🍜", "❤️"]);
-    expect(quickEmojis([], [])).toEqual([...QUICK_EMOJI_DEFAULTS]);
-    expect(quickEmojis(["1", "2", "3", "4", "5", "6"], [])).toEqual(["1", "2", "3", "4", "5"]);
+  it("长按卡片第一行：最近用过的在前，再用默认的补，不重复；本群第一个暗号单独一格（常用 6 个），没有暗号时常用 7 个", () => {
+    expect(QUICK_ROW_KEYS).toBe(8);
+    expect(quickEmojis(["🥢", "🌙"], ["👍", "🍜", "🥢"])).toEqual({
+      common: ["👍", "🍜", "❤️", "😂", "🔥", "😮"],
+      codeword: "🥢",
+    });
+    expect(quickEmojis([], [])).toEqual({ common: [...QUICK_EMOJI_DEFAULTS], codeword: null });
+    expect(QUICK_EMOJI_DEFAULTS).toHaveLength(7);
   });
 
   it("系统表情 8 类，每个都是后端收的单个 RGI Emoji、不重复；按中文名、关键词和暗号含义搜", () => {
@@ -226,8 +230,8 @@ describe("快捷表情、表情目录（纯函数）", () => {
   });
 });
 
-describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 第 2 节）", () => {
-  it("长按别人的文字：整行高亮，顶部 5 个表情（暗号优先）加“全部表情”、双击提示，操作项是回复、复制文字、举报", async () => {
+describe("长按消息：浮起，贴着消息弹出操作卡片（FEY-C-29 v1.2 第 2 节，规范第 6.9 节）", () => {
+  it("长按别人的文字：这一条浮在白纱上，卡片第一行 6 个常用表情、本群暗号、＋全部表情，下面回复、复制文字，举报单独一块", async () => {
     noteEmojiUsed("🍜");
     serve([text("m1", AQI, "我十点半才下班")]);
     openAt("/groups/g1");
@@ -236,13 +240,16 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     await longPress(bubble("我十点半才下班"));
     expect(panel().getAttribute("aria-label")).toBe("操作");
     expect(row("我十点半才下班").hasAttribute("data-focused")).toBe(true);
-    const keys = within(panel())
-      .getAllByRole("button")
-      .slice(0, 6)
-      .map((key) => key.textContent);
-    expect(keys).toEqual(["🥢算我一个", "🌙今晚通宵", "🍜", "👍", "❤️", "🙂＋全部表情"]);
-    expect(within(panel()).getByText(/双击消息可以快速回应/).textContent).toContain("🥢");
+    const keys = Array.from(panel().querySelectorAll(".emoji-key")).map(
+      (key) => key.getAttribute("aria-label") ?? key.textContent,
+    );
+    expect(keys).toEqual(["🍜", "❤️", "😂", "🔥", "👍", "😮", "🥢 算我一个", "全部表情"]);
+    expect(panel().querySelector(".emoji-key[data-accent]")?.textContent).toBe("🥢");
+    // 双击用的表情不在卡片里写，改到全部表情面板
+    expect(within(panel()).queryByText(/双击/)).toBeNull();
     expect(actionTitles()).toEqual(["回复", "复制文字", "举报"]);
+    expect(panel().querySelector(".press-card__danger")?.textContent).toBe("举报");
+    expect(document.querySelector(".press-veil")).not.toBeNull();
     expect(within(panel()).queryByText("转发")).toBeNull();
   });
 
@@ -257,7 +264,9 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     await screen.findByText("那我先去占位置");
     await longPress(bubble("那我先去占位置"));
     expect(actionTitles()).toEqual(["回复", "写进朋友主页", "复制文字", "管理回应", "撤回"]);
-    expect(within(panel()).getAllByRole("list")).toHaveLength(3);
+    // 撤回和举报一样单独一块
+    expect(within(panel()).getAllByRole("list")).toHaveLength(2);
+    expect(panel().querySelector(".press-card__danger")?.textContent).toBe("撤回");
     fireEvent.click(within(panel()).getByRole("button", { name: "管理回应" }));
     expect(window.location.pathname).toBe("/groups/g1/reactions/message/m1");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -503,7 +512,7 @@ describe("双击消息：快速回应（第 4 节）", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/photos/p1"));
   });
 
-  it("面板里“更改”选了就保存、立即生效，回到操作面板；没改成时提示行原位“⚠ 没改成 原表情 重试”", async () => {
+  it("全部表情面板里“双击用的表情”选了就保存、立即生效，回到全部表情面板；没改成时那一行原位“⚠ 没改成 原表情 重试”", async () => {
     const server = serve([text("m1", AQI, "我十点半才下班")], {
       [`PUT ${GESTURES}/quick-reaction`]: [
         { body: gestures({ quickReaction: "🔥" }) },
@@ -514,20 +523,23 @@ describe("双击消息：快速回应（第 4 节）", () => {
     openAt("/groups/g1");
     await screen.findByText("我十点半才下班");
     await longPress(bubble("我十点半才下班"));
-    fireEvent.click(within(panel()).getByRole("button", { name: "更改" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "全部表情" }));
+    const quickRow = () => within(panel()).getByRole("button", { name: /双击用的表情/ });
+    expect(quickRow().textContent).toContain("🥢");
+    fireEvent.click(quickRow());
     expect(panel().getAttribute("aria-label")).toBe("双击用的表情");
     expect(within(panel()).getByText(/双击用的表情/).textContent).toContain("🥢");
     fireEvent.click(within(panel()).getAllByRole("button", { name: "🔥" })[0] as HTMLElement);
-    expect(panel().getAttribute("aria-label")).toBe("操作");
-    expect(within(panel()).getByText(/双击消息可以快速回应/).textContent).toContain("🔥");
+    expect(panel().getAttribute("aria-label")).toBe("全部表情");
+    expect(quickRow().textContent).toContain("🔥");
     await waitFor(() => expect(server.calls.at(-1)).toMatchObject({ body: { emoji: "🔥" } }));
 
-    fireEvent.click(within(panel()).getByRole("button", { name: "更改" }));
+    fireEvent.click(quickRow());
     fireEvent.change(within(panel()).getByRole("searchbox", { name: "搜索表情" }), { target: { value: "吃面" } });
     fireEvent.click(within(panel()).getByRole("button", { name: "🍜" }));
     expect((await within(panel()).findByRole("alert")).textContent).toBe("⚠ 没改成 🔥");
     fireEvent.click(within(panel()).getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(within(panel()).getByText(/双击消息可以快速回应/).textContent).toContain("🍜"));
+    await waitFor(() => expect(quickRow().textContent).toContain("🍜"));
     expect(server.calls.filter((call) => call.key === `PUT ${GESTURES}/quick-reaction`)).toHaveLength(3);
   });
 });

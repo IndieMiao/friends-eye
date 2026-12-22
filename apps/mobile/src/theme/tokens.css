@@ -71,6 +71,8 @@
   --color-scrim: rgba(17, 17, 20, 0.32);
   /* 长按消息时盖住其余内容的白纱（加 --blur-veil） */
   --color-veil: rgba(255, 255, 255, 0.72);
+  /* 照片上传进度条的轨（白 60%，进度用主色） */
+  --color-progress-track: rgba(255, 255, 255, 0.6);
   /* 超级回应：细圈、✦ 角标底、次数点（原金色改主色） */
   --color-super: #3a7d5f;
   /* 只给表情粒子用 */
@@ -116,6 +118,8 @@
   --font-size-caption: 12px;
   /* 说明行、小标题右侧“全部 ›”、标签、空状态 */
   --font-size-footnote: 13px;
+  /* 照片墙卡头的名字；回应胶囊里的表情 */
+  --font-size-subhead: 14px;
   /* 正文、气泡、列表标题、按钮 */
   --font-size-body: 15px;
   /* 输入框（iOS 小于 16 会放大页面） */
@@ -130,6 +134,7 @@
   --font-size-emoji: 28px;
   /* 长按卡片第一行的表情（选中放大到 30） */
   --font-size-emoji-quick: 24px;
+  --font-size-emoji-quick-on: 30px;
   /* 标题、单行 */
   --line-height-tight: 1.25;
   /* 正文、气泡 */
@@ -214,14 +219,17 @@
   --avatar-size-xs: 20px;
   /* 主页头像 */
   --avatar-size-l: 64px;
+  /* 照片墙卡头头像 */
+  --avatar-size-card: 28px;
   /* 角标高和最小宽 */
   --badge-size: 20px;
   /* 回应胶囊、标签高（点按区由 tap-target 补到 44） */
   --chip-height: 28px;
   /* 和回应胶囊同高 */
   --fx-pill-height: 28px;
-  /* 长按卡片表情格 44×44 */
+  /* 长按卡片表情格 44×44；最后一格“＋”是 36 的浅灰圆 */
   --quick-key-height: 44px;
+  --quick-more-size: 36px;
   /* 长按卡片、菜单面板的操作行 */
   --sheet-row-height: 48px;
   /* 分隔线、栏描边 */
@@ -236,13 +244,30 @@
   --blur-veil: 10px;
   /* 禁用 */
   --opacity-disabled: 0.4;
+  /* 发送中的气泡 */
+  --opacity-sending: 0.6;
   /* 按住消息、卡片、按钮缩一下 */
   --press-scale: 0.97;
-  /*
-   * 过渡：长按消息时其余内容调淡。规范改为盖 --color-veil 白纱（第 6.9 节），
-   * 由“消息、回应和长按卡片”那张实现卡换掉后删除本变量。
-   */
-  --opacity-dimmed: 0.35;
+  /* 按住回应胶囊缩一下 */
+  --press-scale-chip: 0.94;
+  /* 长按卡片从消息处放出：0.96 → 1 */
+  --pop-from-scale: 0.96;
+  /* 消息之间 14；同一人连续几条之间 4 */
+  --message-gap: 14px;
+  --message-gap-follow: 4px;
+  /* 气泡内边距：上下 9、左右 14 */
+  --bubble-padding-y: 9px;
+  --bubble-padding-x: 14px;
+  /* 回应胶囊之间 6；胶囊左右内边距 10；末尾 🙂＋ 宽 36 */
+  --chip-gap: 6px;
+  --chip-padding-x: 10px;
+  --chip-add-width: 36px;
+  /* 超级回应胶囊的主色描边 */
+  --super-border-width: 1.5px;
+  /* 照片上传进度条高 */
+  --progress-height: 4px;
+  /* 照片墙卡片之间 */
+  --wall-gap: 28px;
   --content-max-width: 600px;
   --photo-aspect: 4 / 3;
   --viewfinder-aspect: 3 / 4;
