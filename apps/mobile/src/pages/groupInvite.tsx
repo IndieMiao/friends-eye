@@ -149,7 +149,8 @@ const PROMPTS = [
 ] as const;
 
 function useGroupDetail(groupId: string): [Loaded<GroupDetail>, () => void] {
-  return useLoad(() => fetchGroup(groupId), groupId);
+  const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
+  return [group, reload];
 }
 
 /** A2 生成一份邀请链接：可以先写一句印象，生成一次性链接和内测码。 */

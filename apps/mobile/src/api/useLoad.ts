@@ -1,26 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiFailure, ApiResult } from "./client.js";
+import { isTransient, keep, pageEntry, readKept, reportRefreshFailure } from "./pageCache.js";
 
 export type Loaded<T> = { state: "loading" } | { state: "ok"; data: T } | { state: "error"; failure: ApiFailure };
 
+/** 存在 pageCache 里的样子：同一页上不同的 key 各存各的。 */
+const slotName = (key: string) => `load/${key}`;
+
 /**
- * 页面打开时读一次接口，以服务器为准；reload 重新读，返回的 Promise 在这次读完时结束（下拉刷新等它收回转圈）。
+ * 页面打开时读一次接口，以服务器为准；reload 重新读（先回到读取中），返回的 Promise 在这次读完时结束。
+ * 回到读过的历史记录（返回、右滑返回）时先显示上次读到的，同时在后台重读，读到后换成新的。
+ * refresh（下拉刷新）也在后台重读、留着已显示的内容。后台重读一时失败（连不上、服务器出错）时留着旧内容，
+ * 弹出带“重试”的出错提示条；没登录、没有这个了等照常换成出错的样子。
  * 组件卸载或参数变了以后回来的旧结果直接丢掉。
  */
-export function useLoad<T>(load: () => Promise<ApiResult<T>>, key: string): [Loaded<T>, () => Promise<void>] {
-  const [result, setResult] = useState<Loaded<T>>({ state: "loading" });
-  const [round, setRound] = useState(0);
-  /** 等着下一次读完的 reload。 */
+export function useLoad<T>(
+  load: () => Promise<ApiResult<T>>,
+  key: string,
+): [Loaded<T>, () => Promise<void>, () => Promise<void>] {
+  const [entry] = useState(pageEntry);
+  const [result, setResult] = useState<Loaded<T>>(() => restored(entry, key));
+  /** 第几次读，以及这次要不要留着已显示的内容（下拉刷新、提示条上的重试）。 */
+  const [round, setRound] = useState({ count: 0, background: false });
+  const shown = useRef({ key, result });
+  shown.current = { key: shown.current.key, result };
+  /** 等着下一次读完的 reload / refresh。 */
   const waiting = useRef<(() => void)[]>([]);
+
+  const reread = useCallback(
+    (background: boolean) =>
+      new Promise<void>((resolve) => {
+        waiting.current.push(resolve);
+        setRound((value) => ({ count: value.count + 1, background }));
+      }),
+    [],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只按 key 和 round 重新读，load 每次渲染都是新函数。
   useEffect(() => {
     let live = true;
     const settled = waiting.current.splice(0);
-    setResult({ state: "loading" });
+    // 已经显示着这个 key 的内容（回到读过的页面、下拉刷新）：后台重读。换了 key 时先看这条记录上有没有存过新 key 的。
+    let current = shown.current.key === key ? shown.current.result : restored<T>(entry, key);
+    if (round.count > 0 && !round.background) current = { state: "loading" };
+    const background = current.state === "ok";
+    shown.current = { key, result: current };
+    setResult(current);
     load().then((response) => {
       if (!live) return;
-      setResult(response.ok ? { state: "ok", data: response.data } : { state: "error", failure: response });
+      if (response.ok) {
+        keep(entry, slotName(key), response.data);
+        setResult({ state: "ok", data: response.data });
+      } else if (background && isTransient(response)) {
+        reportRefreshFailure(response, () => void reread(true));
+      } else {
+        setResult({ state: "error", failure: response });
+      }
       for (const resolve of settled.splice(0)) resolve();
     });
     return () => {
@@ -30,15 +65,14 @@ export function useLoad<T>(load: () => Promise<ApiResult<T>>, key: string): [Loa
     };
   }, [key, round]);
 
-  const reload = useCallback(
-    () =>
-      new Promise<void>((resolve) => {
-        waiting.current.push(resolve);
-        setRound((value) => value + 1);
-      }),
-    [],
-  );
-  return [result, reload];
+  const reload = useCallback(() => reread(false), [reread]);
+  const refresh = useCallback(() => reread(true), [reread]);
+  return [result, reload, refresh];
+}
+
+function restored<T>(entry: string | null, key: string): Loaded<T> {
+  const data = readKept<T>(entry, slotName(key));
+  return data === undefined ? { state: "loading" } : { state: "ok", data };
 }
 
 /** 回到前台时重读一次（好友列表、别人拉我进群的卡片：以服务器为准）。 */

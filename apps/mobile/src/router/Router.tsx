@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { ensureEntry, entryKey, freshEntry, historyIndex, newEntryKey } from "./entry.js";
 
 export interface RouterLocation {
   pathname: string;
@@ -68,13 +69,6 @@ function canTransition(): boolean {
   return typeof document.startViewTransition === "function" && document.visibilityState === "visible";
 }
 
-/** 每条历史记录带上序号，序号大于 0 说明能在应用内退回。 */
-function historyIndex(): number {
-  const state: unknown = window.history.state;
-  if (state && typeof state === "object" && "idx" in state && typeof state.idx === "number") return state.idx;
-  return 0;
-}
-
 /** 底部面板开着时垫的那条历史记录的编号；不是面板垫的为 null。 */
 function overlayKey(): string | null {
   const state: unknown = window.history.state;
@@ -88,12 +82,16 @@ function readLocation(): RouterLocation {
 }
 
 export function RouterProvider({ children, transition, beforePush }: RouterProviderProps) {
-  const [location, setLocation] = useState(readLocation);
+  // 页面挂上之前先给当前这条历史记录补上编号：页面读到的数据按它存（api/pageCache.ts）。
+  const [location, setLocation] = useState(() => {
+    ensureEntry();
+    return readLocation();
+  });
   const guards = useRef(new Set<() => string | null>());
   /** 自己调 history.back() 时已经问过了，接下来的 popstate 不再问。 */
   const confirmedPop = useRef(false);
-  /** 系统返回被取消时要回到的地址和序号。 */
-  const here = useRef({ url: "", idx: 0 });
+  /** 系统返回被取消时要回到的地址、序号和编号。 */
+  const here = useRef({ url: "", idx: 0, key: "" });
   /** 屏幕上现在是哪一页（转场开始前的旧页）。 */
   const shown = useRef(location);
   shown.current = location;
@@ -118,7 +116,7 @@ export function RouterProvider({ children, transition, beforePush }: RouterProvi
     // 上一次转场还没放完又换页：上一次直接到位。
     running.current?.skipTransition();
     // 新页要等下一帧才挂上：这期间来的系统返回按新地址判断，挂的时候也按那时的地址栏。
-    here.current = { url: `${next.pathname}${next.search}`, idx: historyIndex() };
+    here.current = { url: `${next.pathname}${next.search}`, idx: historyIndex(), key: entryKey() ?? "" };
     const root = document.documentElement;
     root.dataset.pageTransition = direction;
     const current = document.startViewTransition(() => {
@@ -146,11 +144,10 @@ export function RouterProvider({ children, transition, beforePush }: RouterProvi
   }, []);
 
   useEffect(() => {
-    here.current = { url: `${location.pathname}${location.search}`, idx: historyIndex() };
+    here.current = { url: `${location.pathname}${location.search}`, idx: historyIndex(), key: entryKey() ?? "" };
   }, [location]);
 
   useEffect(() => {
-    if (historyIndex() === 0) window.history.replaceState({ idx: 0 }, "");
     const onPop = (event: PopStateEvent) => {
       const confirmed = confirmedPop.current;
       confirmedPop.current = false;
@@ -163,7 +160,11 @@ export function RouterProvider({ children, transition, beforePush }: RouterProvi
       }
       if (!confirmed && !mayLeave()) {
         // 系统返回已经发生，取消时把本页重新放回历史记录。
-        window.history.pushState({ idx: here.current.idx }, "", here.current.url);
+        window.history.pushState(
+          { idx: here.current.idx, key: here.current.key || newEntryKey() },
+          "",
+          here.current.url,
+        );
         return;
       }
       // 浏览器自己的返回手势已经做过动画（iOS Safari 侧滑），不再转场一次。
@@ -181,8 +182,8 @@ export function RouterProvider({ children, transition, beforePush }: RouterProvi
       // 从底部面板里跳页：替换面板垫的那条，返回时直接回到面板下面的页面。
       const overlay = overlayKey();
       if (!options.replace) beforePush?.(overlay ? idx - 1 : idx);
-      if (options.replace || overlay) window.history.replaceState({ idx }, "", to);
-      else window.history.pushState({ idx: idx + 1 }, "", to);
+      if (options.replace || overlay) window.history.replaceState(freshEntry(idx), "", to);
+      else window.history.pushState(freshEntry(idx + 1), "", to);
       show(options.direction ?? (options.replace ? null : "forward"), () => window.scrollTo(0, 0));
     },
     [mayLeave, show, beforePush],
@@ -263,7 +264,8 @@ export function useBackClose(onClose: () => void): void {
       key = releasing.key;
     } else {
       key = Math.random().toString(36).slice(2);
-      window.history.pushState({ idx: historyIndex() + 1, overlay: key }, "");
+      // 垫的这条还算本页：编号和本页一样。
+      window.history.pushState({ idx: historyIndex() + 1, key: entryKey() ?? newEntryKey(), overlay: key }, "");
     }
     releasing = null;
     const onPop = () => {

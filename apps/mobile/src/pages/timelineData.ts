@@ -2,6 +2,7 @@ import type { TimelineItem } from "@friends-eye/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTimeline } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
+import { isTransient, keep, pageEntry, readKept, reportRefreshFailure } from "../api/pageCache.js";
 
 /** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
 export const CHAT_POLL_MS = 15_000;
@@ -28,31 +29,69 @@ export type TimelineState =
   | { state: "error"; failure: ApiFailure }
   | { state: "ok"; items: TimelineItem[]; hasMore: boolean; loadingOlder: boolean; olderError: boolean };
 
+/** 存在 pageCache 里的样子：读到的条目和还有没有更早的。 */
+interface KeptTimeline {
+  items: TimelineItem[];
+  hasMore: boolean;
+}
+
+function okState(items: TimelineItem[], hasMore: boolean): TimelineState {
+  return { state: "ok", items, hasMore, loadingOlder: false, olderError: false };
+}
+
 /**
  * 群时间线：先读最新一页，往上翻更早的，开着时和回到前台时用 after 补拉新的。以服务器为准。
  * limit 是读最新一页和往前翻时每页多少条，不传按服务器默认（照片墙只看照片，一页读多一些）。
+ * 回到读过的历史记录（从讨论页、成员页返回）时先显示上次的条目，后台重读最新一页。
  */
 export function useTimeline(groupId: string, limit?: number) {
-  const [timeline, setTimeline] = useState<TimelineState>({ state: "loading" });
+  const [entry] = useState(pageEntry);
+  const slot = `timeline/${groupId}/${limit ?? ""}`;
+  const [initial] = useState(() => readKept<KeptTimeline>(entry, slot));
+  const [timeline, setTimeline] = useState<TimelineState>(() =>
+    initial ? okState(initial.items, initial.hasMore) : { state: "loading" },
+  );
   const [round, setRound] = useState(0);
   const latest = useRef<TimelineState>(timeline);
   latest.current = timeline;
+  /** 挂上时显示的是存过的哪一份：还没手动重读、还是这个群时在后台重读（开发模式下 effect 跑两次也一样）。 */
+  const restoredFor = initial ? slot : null;
+
+  useEffect(() => {
+    if (timeline.state === "ok") keep(entry, slot, { items: timeline.items, hasMore: timeline.hasMore });
+  }, [entry, slot, timeline]);
+
+  /** 下拉刷新：重读最新一页并入已有的（往上翻过的不丢）；一时失败时留着并提示，还没读到过时整个重读。 */
+  const refresh = useCallback(async () => {
+    const result = await fetchTimeline(groupId, limit ? { limit } : {});
+    if (!result.ok) {
+      const now = latest.current;
+      if (now.state === "ok" && isTransient(result)) reportRefreshFailure(result, () => void refresh());
+      else setTimeline({ state: "error", failure: result });
+      return;
+    }
+    setTimeline((now) =>
+      now.state === "ok"
+        ? { ...now, items: mergeItems(now.items, result.data.items) }
+        : okState(mergeItems([], result.data.items), result.data.hasMore),
+    );
+  }, [groupId, limit]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: round 用来手动重读。
   useEffect(() => {
     let live = true;
-    setTimeline({ state: "loading" });
+    // 回到读过的页面：先显示上次的，后台重读最新一页，读到后和平常打开一样换成它（离开期间撤回、移除的都以服务器为准）。
+    const background = round === 0 && restoredFor === slot && latest.current.state === "ok";
+    if (!background) setTimeline({ state: "loading" });
     fetchTimeline(groupId, limit ? { limit } : {}).then((result) => {
       if (!live) return;
+      if (!result.ok && background && isTransient(result)) {
+        reportRefreshFailure(result, () => void refresh());
+        return;
+      }
       setTimeline(
         result.ok
-          ? {
-              state: "ok",
-              items: mergeItems([], result.data.items),
-              hasMore: result.data.hasMore,
-              loadingOlder: false,
-              olderError: false,
-            }
+          ? okState(mergeItems([], result.data.items), result.data.hasMore)
           : { state: "error", failure: result },
       );
     });
@@ -116,21 +155,5 @@ export function useTimeline(groupId: string, limit?: number) {
 
   const reload = useCallback(() => setRound((value) => value + 1), []);
 
-  /** 下拉刷新：重读最新一页并入已有的（往上翻过的不丢）；还没读到过时整个重读。 */
-  const refresh = useCallback(async () => {
-    const result = await fetchTimeline(groupId, limit ? { limit } : {});
-    if (!result.ok) return;
-    setTimeline((now) =>
-      now.state === "ok"
-        ? { ...now, items: mergeItems(now.items, result.data.items) }
-        : {
-            state: "ok",
-            items: mergeItems([], result.data.items),
-            hasMore: result.data.hasMore,
-            loadingOlder: false,
-            olderError: false,
-          },
-    );
-  }, [groupId, limit]);
   return { timeline, loadOlder, reload, refresh };
 }

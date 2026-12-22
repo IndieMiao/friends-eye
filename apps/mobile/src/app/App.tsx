@@ -7,6 +7,7 @@ import { useSessionEpoch } from "../state/session.js";
 import { rememberPage } from "../ui/swipe.js";
 import { TabBar } from "../ui/TabBar.js";
 import { CurrentRouteContext } from "./current.js";
+import { RefreshNotice } from "./RefreshNotice.js";
 import { redirectFor, resolveRoute, visibleTabs, wantsPageTransition } from "./routes.js";
 
 export function App() {
@@ -55,6 +56,8 @@ function Shell() {
           <TabBar tabs={visibleTabs()} current={tab} badges={{ me: { count: inboxCount, label: "条待收" } }} />
         ) : null}
       </div>
+      {/* 放在 .shell 外面：右滑返回垫的上一页样子里不带它。 */}
+      <RefreshNotice key={`${epoch}:${location.pathname}${location.search}`} />
     </CurrentRouteContext>
   );
 }
