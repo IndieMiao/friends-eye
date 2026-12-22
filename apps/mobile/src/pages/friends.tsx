@@ -21,7 +21,7 @@ import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
-import { Avatar, Button, Card, Empty, RetryState } from "../ui/atoms.js";
+import { Avatar, Button, Card, Empty, RetryState, Skeleton } from "../ui/atoms.js";
 import { CheckRow, List, Row } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
 import { UnavailablePage } from "./parts.js";
@@ -39,14 +39,19 @@ export function FriendsPage() {
   const friends = useLatest(loaded);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
-  if (friends.state === "loading") return <Page title="好友">{null}</Page>;
+  if (friends.state === "loading")
+    return (
+      <Page title="好友">
+        <Skeleton />
+      </Page>
+    );
   if (friends.state === "error")
     return <UnavailablePage title="好友" failure={friends.failure} retry={reload} missing="没有好友" />;
   const { groups } = friends.data;
   if (!groups.length) {
     return (
       <Page title="好友">
-        <Empty>没有好友</Empty>
+        <Empty icon="me">没有好友</Empty>
       </Page>
     );
   }

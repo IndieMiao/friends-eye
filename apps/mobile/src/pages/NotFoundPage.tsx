@@ -6,10 +6,16 @@ export function NotFoundPage() {
   const home = homeTab();
   return (
     <Page title="没有这个页面">
-      <Empty>没有这个页面</Empty>
-      <ButtonLink to={home.path} variant="secondary">
-        回到{home.label}
-      </ButtonLink>
+      <Empty
+        icon="alert"
+        action={
+          <ButtonLink to={home.path} variant="secondary">
+            回到{home.label}
+          </ButtonLink>
+        }
+      >
+        没有这个页面
+      </Empty>
     </Page>
   );
 }

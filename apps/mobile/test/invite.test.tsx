@@ -120,7 +120,7 @@ describe("打开邀请链接（A4–A6）", () => {
     // 举报的是这张邀请上的首条印象，不把群编号当成举报对象（FEY-C-9 代码审核 V-15 遗留，FEY-C-24#2）。
     expect(screen.getByRole("link", { name: "举报" }).getAttribute("href")).toBe("/groups/g9/report?kind=impression");
     // 可见范围写明是这个群的人。
-    expect(await screen.findByText("👁 收下后 深夜食堂 的 6 人可见")).toBeTruthy();
+    expect((await screen.findByText("收下后 深夜食堂 的 6 人可见")).querySelector("svg.icon")).toBeTruthy();
 
     // 收下点了就提交；失败原位提示，留在这一步可重试。
     fireEvent.click(button("收下"));

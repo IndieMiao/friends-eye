@@ -157,7 +157,12 @@ describe("子页返回", () => {
   it("未知地址显示没有这个页面，可回到群聊", () => {
     openAt("/nowhere");
     expect(heading().textContent).toBe("没有这个页面");
-    fireEvent.click(screen.getByRole("link", { name: "回到群聊" }));
+    // 整页出错同空状态样式：浅灰圆里的图标、一句事实、次按钮都在空状态里（规范 6.12）。
+    const link = screen.getByRole("link", { name: "回到群聊" });
+    const empty = link.closest(".empty");
+    expect(empty?.querySelector(".empty__icon svg")).toBeTruthy();
+    expect(link.getAttribute("data-variant")).toBe("secondary");
+    fireEvent.click(link);
     expect(window.location.pathname).toBe("/chats");
   });
 });

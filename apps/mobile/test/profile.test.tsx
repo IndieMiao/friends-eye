@@ -299,7 +299,9 @@ describe("G1–G4 本人预览后收下、隐藏或移除", () => {
     await waitFor(() => expect(heading().textContent).toBe("预览"));
     expect(await screen.findByText(`阿哲 · 来自 深夜食堂 的照片评论 · ${shortDate(T0)}`)).toBeTruthy();
     expect(screen.getByText("🍜 人形美食地图")).toBeTruthy();
-    expect(await screen.findByText("👁 深夜食堂 的 6 人可见 · 404 宿舍看不到")).toBeTruthy();
+    // 可见范围：👁 线条图标加一行字（规范 6.11），不再用表情字符。
+    const scope = await screen.findByText("深夜食堂 的 6 人可见 · 404 宿舍看不到");
+    expect(scope.querySelector("svg.icon")).toBeTruthy();
 
     fireEvent.click(button("收下"));
     const alert = await screen.findByRole("alert");

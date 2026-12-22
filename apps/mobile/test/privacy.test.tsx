@@ -304,7 +304,8 @@ describe("I1 设置和各群的“送到我主页”开关", () => {
     openAt("/me/settings/blocked");
     await screen.findByText("阿哲");
     fireEvent.click(button("取消屏蔽"));
-    await screen.findByText("没有屏蔽的人");
+    const empty = await screen.findByText("没有屏蔽的人");
+    expect(empty.closest(".empty")?.querySelector(".empty__icon svg")).toBeTruthy();
     expect(server.calls.at(-1)?.key).toBe("DELETE /api/privacy/blocks/u2");
   });
 
