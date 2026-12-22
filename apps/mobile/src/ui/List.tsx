@@ -141,11 +141,16 @@ interface CheckRowProps {
   onChange: (checked: boolean) => void;
 }
 
-/** 带勾选框的一行，整行都可以点；disabled 时置灰不能勾。 */
+/** 带勾选框的一行，整行都可以点，勾选框在行尾；disabled 时置灰不能勾。 */
 export function CheckRow({ title, leading, trailing, checked, disabled = false, onChange }: CheckRowProps) {
   return (
     <li>
       <label className="row" data-ui="row" data-disabled={disabled || undefined}>
+        {leading ? <span className="row__leading">{leading}</span> : null}
+        <span className="row__text">
+          <span className="row__title">{title}</span>
+        </span>
+        {trailing ? <span className="row__trailing">{trailing}</span> : null}
         <input
           type="checkbox"
           className="row__check"
@@ -153,11 +158,6 @@ export function CheckRow({ title, leading, trailing, checked, disabled = false, 
           disabled={disabled}
           onChange={(event) => onChange(event.currentTarget.checked)}
         />
-        {leading ? <span className="row__leading">{leading}</span> : null}
-        <span className="row__text">
-          <span className="row__title">{title}</span>
-        </span>
-        {trailing ? <span className="row__trailing">{trailing}</span> : null}
       </label>
     </li>
   );

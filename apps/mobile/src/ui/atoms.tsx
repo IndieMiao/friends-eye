@@ -1,11 +1,32 @@
-import { type ButtonHTMLAttributes, type ReactNode, type Ref, useEffect, useId, useState } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, type Ref, useCallback, useEffect, useId, useState } from "react";
 import { Link } from "../router/Router.js";
-import { Icon } from "./Icon.js";
+import { Icon, type IconName } from "./Icon.js";
 import type { PressProps } from "./press.js";
 
-export function Avatar({ name, size = "m" }: { name: string; size?: "s" | "m" | "l" }) {
+/** 成员头像有几种底色（tokens.css 的 --color-avatar-1～5）。 */
+const AVATAR_TONES = 5;
+
+/** 按编号取成员头像的底色：编号各字符的码点相加，对 5 取余，得 1～5（规范第 3.1、6.3 节）。 */
+export function avatarTone(key: string): number {
+  let sum = 0;
+  for (const char of key) sum += char.codePointAt(0) ?? 0;
+  return (sum % AVATAR_TONES) + 1;
+}
+
+interface AvatarProps {
+  name: string;
+  /** xs 20（署名行）、s 32（消息、名单）、m 44（群聊列表）、l 64（主页）。 */
+  size?: "xs" | "s" | "m" | "l";
+  /** 成员或群的编号，按它取底色；不传时按名字取。 */
+  id?: string | undefined;
+  /** 自己：底色跟随主色（avatar-me）。 */
+  me?: boolean;
+}
+
+/** 头像：没有照片时白色首字；自己用主色底，成员和群按编号对 5 取余用五个成员色。 */
+export function Avatar({ name, size = "m", id, me = false }: AvatarProps) {
   return (
-    <span className="avatar" data-size={size} aria-hidden="true">
+    <span className="avatar" data-size={size} data-tone={me ? "me" : avatarTone(id ?? name)} aria-hidden="true">
       {name.slice(0, 1)}
     </span>
   );
@@ -43,7 +64,9 @@ export function Chip({ children, to, onClick, selected, label, press, ref, onRem
     return (
       <button type="button" className="chip tap-target" aria-label={removeLabel} onClick={onRemove}>
         {children}
-        <span aria-hidden="true">✕</span>
+        <span className="chip__remove" aria-hidden="true">
+          ✕
+        </span>
       </button>
     );
   }
@@ -73,12 +96,40 @@ export function Chip({ children, to, onClick, selected, label, press, ref, onRem
   return <span className="chip">{children}</span>;
 }
 
-/** danger：确认危险操作（撤回、退群、屏蔽）的那个按钮。 */
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" };
+/**
+ * primary 主按钮（一屏一个）；secondary 次按钮；text 文字按钮（无底主色字）；
+ * danger-secondary 列表里的危险操作（浅灰底红字）；danger 只用于确认危险操作（撤回、退群、屏蔽）的那个按钮。
+ */
+export type ButtonVariant = "primary" | "secondary" | "text" | "danger-secondary" | "danger";
 
-export function Button({ variant = "primary", className, type = "button", ...rest }: ButtonProps) {
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: ButtonVariant;
+  /** 处理中：字前面 16 的转圈，不可再点（字由页面换成“正在…”）。 */
+  busy?: boolean;
+};
+
+export function Button({
+  variant = "primary",
+  busy = false,
+  className,
+  type = "button",
+  disabled,
+  children,
+  ...rest
+}: ButtonProps) {
   return (
-    <button type={type} className={["button", className].filter(Boolean).join(" ")} data-variant={variant} {...rest} />
+    <button
+      type={type}
+      className={["button", className].filter(Boolean).join(" ")}
+      data-variant={variant}
+      data-busy={busy || undefined}
+      aria-busy={busy || undefined}
+      disabled={disabled || busy}
+      {...rest}
+    >
+      {busy ? <span className="spinner" aria-hidden="true" /> : null}
+      {children}
+    </button>
   );
 }
 
@@ -89,7 +140,7 @@ export function ButtonLink({
 }: {
   to: string;
   children: ReactNode;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "text";
 }) {
   return (
     <Link to={to} className="button" data-variant={variant}>
@@ -108,9 +159,51 @@ export function Badge({ count }: { count: number }) {
   return <span className="badge">{count > 99 ? "99+" : count}</span>;
 }
 
-/** 空状态：只写最短的事实。 */
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+/**
+ * 空状态和整页出错：72 的浅灰圆里放线条图标（可不放），下面一句最短的事实；
+ * action 是紧跟在下面的一个按钮（群聊列表“建群”、整页出错“重试”）。
+ */
+export function Empty({ children, icon, action }: { children: ReactNode; icon?: IconName; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      {icon ? (
+        <span className="empty__icon">
+          <Icon name={icon} />
+        </span>
+      ) : null}
+      <p>{children}</p>
+      {action}
+    </div>
+  );
+}
+
+/** 加载超过 300ms 才出的骨架：list 列表行，chat 气泡和照片，cards 卡片。形状和真实内容一致，读屏念“正在加载”。 */
+export function Skeleton({ variant = "list", rows = 3 }: { variant?: "list" | "chat" | "cards"; rows?: number }) {
+  const keys = Array.from({ length: rows }, (_, index) => index);
+  return (
+    <div className="skeleton" role="status" aria-label="正在加载" data-variant={variant}>
+      {variant === "list" ? (
+        <div className="list">
+          {keys.map((key) => (
+            <div key={key} className="row skeleton__row">
+              <span className="skeleton__block skeleton__avatar" />
+              <span className="skeleton__lines">
+                <span className="skeleton__block skeleton__line" />
+                <span className="skeleton__block skeleton__line" />
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {variant === "chat"
+        ? keys.map((key) => (
+            <span key={key} className="skeleton__block skeleton__bubble" data-mine={key % 2 === 1 || undefined} />
+          ))
+        : null}
+      {variant === "chat" ? <span className="skeleton__block skeleton__photo" /> : null}
+      {variant === "cards" ? keys.map((key) => <span key={key} className="skeleton__block skeleton__photo" />) : null}
+    </div>
+  );
 }
 
 /**
@@ -148,22 +241,39 @@ export function CodeBlock({ children }: { children: string }) {
   return <p className="code-block">{children}</p>;
 }
 
-/** 页面里的一张卡片：标题、说明和一组按钮（进群后的邀请提示、别人拉我进群）。muted 时标题变灰（已失效）。 */
+/**
+ * 页面里的一张卡片：标题、说明和一组按钮（进群后的邀请提示、别人拉我进群）。muted 时标题变灰（已失效）。
+ * leading 是标题左边的头像（拉我进群的那个人）。
+ */
 export function Card({
   title,
   detail,
+  leading,
   muted = false,
   children,
 }: {
   title: ReactNode;
   detail?: ReactNode;
+  leading?: ReactNode;
   muted?: boolean;
   children?: ReactNode;
 }) {
-  return (
-    <section className="card" data-ui="card" data-muted={muted || undefined}>
+  const text = (
+    <>
       <p className="card__title">{title}</p>
       {detail ? <p className="card__detail">{detail}</p> : null}
+    </>
+  );
+  return (
+    <section className="card" data-ui="card" data-muted={muted || undefined}>
+      {leading ? (
+        <div className="card__head">
+          {leading}
+          <div className="card__head-text">{text}</div>
+        </div>
+      ) : (
+        text
+      )}
       {children}
     </section>
   );
@@ -215,6 +325,9 @@ interface FieldProps {
   type?: "text" | "email" | "password" | undefined;
   /** 输入框右边的按钮（如“添加”）。 */
   action?: ReactNode;
+  /** 出错原因：输入框描红边，下面一句红字。 */
+  error?: string | null | undefined;
+  disabled?: boolean;
 }
 
 /** 表单字段：标签 + 输入框，可带右侧按钮。 */
@@ -232,8 +345,11 @@ export function Field({
   inputMode,
   type,
   action,
+  error,
+  disabled,
 }: FieldProps) {
   const id = useId();
+  const errorId = `${id}-error`;
   const common = {
     id,
     className: "field__input",
@@ -242,6 +358,9 @@ export function Field({
     maxLength,
     value: value ?? "",
     readOnly: !onChange,
+    disabled,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": error ? errorId : undefined,
     autoComplete,
     // 邮箱、密码不自动大写、不查拼写。
     autoCapitalize: type === "email" || type === "password" ? "off" : autoCapitalize,
@@ -265,6 +384,12 @@ export function Field({
       ) : (
         <input {...common} type={type} inputMode={inputMode} />
       )}
+      {error ? (
+        <span className="error-text field__error" id={errorId} role="alert">
+          <Icon name="alert" />
+          {error}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -357,8 +482,12 @@ interface SegmentedProps<T extends string> {
 
 /** 两三段等宽的切换（群聊“聊天 / 照片墙”）：当前段实底高亮，点另一段立即切换，不用确认。 */
 export function Segmented<T extends string>({ label, options, value, onChange }: SegmentedProps<T>) {
+  const index = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
   return (
-    <fieldset className="segmented" aria-label={label}>
+    <fieldset className="segmented" aria-label={label} data-count={options.length} data-index={index}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -393,13 +522,20 @@ interface FilePickProps {
   /** 直接打开相机（手机上）；不传是从相册选。 */
   camera?: boolean;
   variant?: "primary" | "secondary";
+  /**
+   * shutter：拍照页的快门圆钮；round：52 的圆钮，放 icon。两种都只露图形，children 只给读屏念。
+   * 不传是普通按钮。
+   */
+  shape?: "shutter" | "round" | undefined;
+  icon?: IconName | undefined;
 }
 
-/** 选照片的按钮：外观是按钮，点开系统的相机或相册。 */
-export function FilePick({ children, id, onPick, camera = false, variant = "primary" }: FilePickProps) {
+/** 选照片的按钮：外观是按钮（或快门、圆钮），点开系统的相机或相册。 */
+export function FilePick({ children, id, onPick, camera = false, variant = "primary", shape, icon }: FilePickProps) {
   return (
-    <label className="button" data-variant={variant}>
-      {children}
+    <label className="button" data-variant={variant} data-shape={shape}>
+      {shape ? <span className="visually-hidden">{children}</span> : children}
+      {icon ? <Icon name={icon} /> : null}
       <input
         id={id}
         type="file"
@@ -455,27 +591,81 @@ export function Caption({ children }: { children: ReactNode }) {
   );
 }
 
-/** 底部轻提示（“已复制”“没保存成功”等）：浮在底部入口栏或输入条上方居中，不挡点击，过一会儿由页面收起。 */
-export function Toast({ children }: { children: ReactNode }) {
+interface ToastProps {
+  children: ReactNode;
+  /** error：浅红底红描边（出错）。 */
+  tone?: "default" | "error" | undefined;
+  /** 出错时的“重试”；带了它提示条就不自动消失，可以点。 */
+  onRetry?: (() => void) | undefined;
+  /** 带“重试”时右边的 ✕。 */
+  onClose?: (() => void) | undefined;
+}
+
+/**
+ * 提示条（“已复制”“没保存成功”等）：从顶部浮出，过一会儿由页面收起，不挡点击。
+ * 带“重试”的出错条不自动消失，点 ✕ 或重试成功才收起（规范第 6.12 节，WCAG 2.2.1）。
+ */
+export function Toast({ children, tone = "default", onRetry, onClose }: ToastProps) {
   return (
-    <p className="toast" role="status">
-      {children}
-    </p>
+    <div className="toast" role={tone === "error" ? "alert" : "status"} data-tone={tone}>
+      <span className="toast__icon">
+        <Icon name={tone === "error" ? "alert" : "check"} />
+      </span>
+      <span className="toast__text">{children}</span>
+      {onRetry ? <TextAction onClick={onRetry}>重试</TextAction> : null}
+      {onClose ? (
+        <button type="button" className="icon-button toast__close" aria-label="关闭" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
-/** 底部轻提示停留多久（毫秒）。 */
-export const TOAST_STAY_MS = 2000;
+/** 提示条停留多久（毫秒）；带“重试”的出错条不按它收起。 */
+export const TOAST_STAY_MS = 3000;
 
-/** 页面里用的底部轻提示：show(文字) 显示，过 TOAST_STAY_MS 自己收起。返回要放进页面的元素和 show。 */
-export function useToast(): [ReactNode, (text: string) => void] {
-  const [text, setText] = useState<string | null>(null);
+interface ToastRequest {
+  text: string;
+  tone?: "default" | "error" | undefined;
+  onRetry?: (() => void) | undefined;
+}
+
+/**
+ * 页面里用的提示条：show(文字) 显示，过 TOAST_STAY_MS 自己收起；show({ text, tone: "error", onRetry }) 是带重试的出错条，
+ * 不自动消失，点 ✕ 收起，点“重试”先收起再重试（重试又失败时页面再 show 一次）。返回要放进页面的元素和 show。
+ */
+export function useToast(): [ReactNode, (request: string | ToastRequest) => void] {
+  const [request, setRequest] = useState<ToastRequest | null>(null);
+  const sticky = Boolean(request?.onRetry);
   useEffect(() => {
-    if (!text) return;
-    const timer = window.setTimeout(() => setText(null), TOAST_STAY_MS);
+    if (!request || sticky) return;
+    const timer = window.setTimeout(() => setRequest(null), TOAST_STAY_MS);
     return () => window.clearTimeout(timer);
-  }, [text]);
-  return [text ? <Toast key="toast">{text}</Toast> : null, setText];
+  }, [request, sticky]);
+  const show = useCallback(
+    (next: string | ToastRequest) => setRequest(typeof next === "string" ? { text: next } : next),
+    [],
+  );
+  const retry = request?.onRetry;
+  const node = request ? (
+    <Toast
+      key="toast"
+      tone={request.tone}
+      onRetry={
+        retry
+          ? () => {
+              setRequest(null);
+              retry();
+            }
+          : undefined
+      }
+      onClose={retry ? () => setRequest(null) : undefined}
+    >
+      {request.text}
+    </Toast>
+  ) : null;
+  return [node, show];
 }
 
 interface SendStateProps {

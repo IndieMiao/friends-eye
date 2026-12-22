@@ -17,11 +17,11 @@ import { reportPath } from "./reportTarget.js";
  * 主页只显示朋友送来、本人收下的条目；这里没有本人自填简介或标签的入口。
  */
 
-/** 主页头部：头像和名字。 */
-export function ProfileHead({ name }: { name: string }) {
+/** 主页头部：头像和名字；自己的主页头像用主色底。 */
+export function ProfileHead({ name, id, me = false }: { name: string; id?: string | undefined; me?: boolean }) {
   return (
     <div className="profile-head">
-      <Avatar name={name} size="l" />
+      <Avatar name={name} id={id} me={me} size="l" />
       <p className="profile-head__name">{name}</p>
     </div>
   );
@@ -81,7 +81,7 @@ export function EntryCard({ entry, to, withSource = false, withTime = false, foo
       ) : null}
       <EntryBody entry={entry} />
       <div className="card__meta">
-        <Avatar name={entry.author.nickname} size="s" />
+        <Avatar name={entry.author.nickname} id={entry.author.id} size="xs" />
         <span className="card__author">{entryByline(entry, withSource)}</span>
         {withTime ? <span className="card__time">{postTime(entry.createdAt)}</span> : null}
         {more && !to ? <NavAction icon="more" label={more.label} to={more.to} /> : null}
@@ -124,7 +124,7 @@ export function ProfileSections({ entries, pronoun, linkTo, moreFor }: ProfileSe
   return (
     <>
       {tagged.length ? (
-        <Section title={`朋友给${pronoun}的标签`}>
+        <Section size="large" title={`朋友给${pronoun}的标签`}>
           <div className="chips">
             {tagged.map((entry) =>
               linkTo ? (
@@ -139,7 +139,7 @@ export function ProfileSections({ entries, pronoun, linkTo, moreFor }: ProfileSe
         </Section>
       ) : null}
       {photos.length ? (
-        <Section title={`朋友镜头里的${pronoun}`}>
+        <Section size="large" title={`朋友镜头里的${pronoun}`}>
           <div className="grid">
             {photos.map((entry) => (
               <LensItem key={entry.id} entry={entry} to={linkTo?.(entry)} />
@@ -152,7 +152,7 @@ export function ProfileSections({ entries, pronoun, linkTo, moreFor }: ProfileSe
         { title: "一起经历的事", items: stories },
       ].map((block) =>
         block.items.length ? (
-          <Section key={block.title} title={block.title}>
+          <Section key={block.title} size="large" title={block.title}>
             {block.items.map((entry) => (
               <EntryCard key={entry.id} entry={entry} to={linkTo?.(entry)} more={moreFor?.(entry)} />
             ))}

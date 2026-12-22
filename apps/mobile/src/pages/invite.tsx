@@ -152,7 +152,7 @@ function JoinStep({
         ) : null}
         {needsNickname ? account.fields : null}
         <div className="actions">
-          <Button type="submit" disabled={!ready || sending || gone}>
+          <Button type="submit" disabled={!ready || gone} busy={sending}>
             {sending ? "正在加入" : "加入"}
           </Button>
           {error ? <ErrorText>{error}</ErrorText> : null}

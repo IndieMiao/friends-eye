@@ -62,7 +62,7 @@ export function FriendsPage() {
               {shown.map((person) => (
                 <Row
                   key={person.id}
-                  leading={<Avatar name={person.nickname} />}
+                  leading={<Avatar name={person.nickname} id={person.id} size="s" />}
                   title={person.nickname}
                   to={pathTo("memberProfile", { groupId: group.id, memberId: person.id })}
                 />
@@ -164,7 +164,7 @@ export function PullPage() {
             {section.candidates.map(({ user, invited }) => (
               <CheckRow
                 key={user.id}
-                leading={<Avatar name={user.nickname} />}
+                leading={<Avatar name={user.nickname} id={user.id} size="s" />}
                 title={user.nickname}
                 trailing={invited ? "已邀请" : undefined}
                 checked={!invited && checked.has(user.id)}
@@ -247,7 +247,11 @@ function PullCard({ pull, onClose }: { pull: IncomingPull; onClose: () => void }
     );
   }
   return (
-    <Card title={title} detail={`${pull.memberCount} 人`}>
+    <Card
+      title={title}
+      detail={`${pull.memberCount} 人`}
+      leading={<Avatar name={pull.inviter.nickname} id={pull.inviter.id} size="s" />}
+    >
       <div className="actions actions--row">
         <Button variant="secondary" disabled={sending !== null} onClick={() => void decline()}>
           {sending === "decline" ? "正在拒绝" : "拒绝"}

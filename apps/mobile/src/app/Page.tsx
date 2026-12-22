@@ -20,11 +20,13 @@ interface PageProps {
   tone?: "preview" | undefined;
   /** 导航栏标题下面常驻的一行（群聊的“聊天 / 照片墙”切换）。 */
   toolbar?: ReactNode;
+  /** 标题用 32 号大字写在页面最上面（登录），导航栏只留返回，滚过去才出现小标题。 */
+  headline?: boolean;
   children: ReactNode;
 }
 
 /**
- * 页面骨架：顶部导航栏 + 内容。入口首页没有返回按钮，其它页面都有：
+ * 页面骨架：顶部导航栏 + 内容。入口首页是 32 号大标题、没有返回按钮，其它页面都有：
  * 应用内有上一页时退回上一页，直接打开的深链接退到路由表里登记的上级页面。
  */
 export function Page({
@@ -36,6 +38,7 @@ export function Page({
   titlePicker,
   tone,
   toolbar,
+  headline = false,
   children,
 }: PageProps) {
   const resolved = useCurrentRoute();
@@ -55,9 +58,11 @@ export function Page({
         titlePicker={titlePicker}
         tone={tone}
         toolbar={toolbar}
+        variant={isTabHome ? "large" : headline ? "headline" : "default"}
         onBack={isTabHome || hideBack ? undefined : () => back(resolved ? parentPath(resolved) : homePath())}
       />
       <div className="page" data-tone={tone}>
+        {headline && !isTabHome ? <h1 className="page__headline">{title}</h1> : null}
         {children}
       </div>
       {footer ? <div className="page-footer">{footer}</div> : null}

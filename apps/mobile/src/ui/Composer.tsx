@@ -49,8 +49,8 @@ export function Composer({ placeholder, value, onChange, onSend, maxLength, lead
           enterKeyHint="send"
           onChange={(event) => onChange(event.currentTarget.value)}
         />
-        <button type="submit" className="composer__send" disabled={!text}>
-          发送
+        <button type="submit" className="composer__send" aria-label="发送" disabled={!text}>
+          <Icon name="send" />
         </button>
       </div>
     </form>
