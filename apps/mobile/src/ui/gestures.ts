@@ -118,8 +118,8 @@ export function swallowNextClick(): void {
 export interface PressHandlers {
   /** 长按成立；键盘上的菜单键、Shift+F10 和鼠标右键也走这里。 */
   onLongPress?: (() => void) | undefined;
-  /** 双击（每下都是短按、间隔和距离都够近）。 */
-  onDoubleTap?: (() => void) | undefined;
+  /** 双击（每下都是短按、间隔和距离都够近）；point 是第二下按下的位置（视口坐标）。 */
+  onDoubleTap?: ((point: { x: number; y: number }) => void) | undefined;
   /** 单击；有 onDoubleTap 时要等 doubleTapGapMs 确认没有第二下。 */
   onTap?: (() => void) | undefined;
   /** 没有经过手指或鼠标的激活：键盘回车、空格，读屏的“激活”。 */
@@ -247,7 +247,7 @@ export function usePressGestures(handlers: PressHandlers) {
         ) {
           lastTap.current = null;
           window.clearTimeout(timers.current.tap);
-          onDoubleTap();
+          onDoubleTap({ x: current.x, y: current.y });
           return;
         }
         lastTap.current = { x: current.x, y: current.y, at: now };

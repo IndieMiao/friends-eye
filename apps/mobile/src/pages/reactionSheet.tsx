@@ -6,21 +6,25 @@ import { noteHint, quickReactionOf, setQuickReaction, useGroupReactions } from "
 import { meaningOf, type ReactionScope } from "../state/reactions.js";
 import { noteEmojiUsed, RECENT_EMOJI_COUNT, recentEmojis, usedEmojis } from "../state/recentEmojis.js";
 import { useSuperQuota } from "../state/superReactions.js";
-import { Empty, RetryState, SearchField, TextAction } from "../ui/atoms.js";
+import { Empty, RetryState, SearchField } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
 import { swallowNextClick } from "../ui/gestures.js";
 import { Icon, type IconName } from "../ui/Icon.js";
 import { List, Row } from "../ui/List.js";
+import { PressCard, PressVeil } from "../ui/PressCard.js";
 import type { PressProps } from "../ui/press.js";
 import { Section } from "../ui/Section.js";
 import { Sheet } from "../ui/Sheet.js";
 import { EMOJI_CATEGORIES, searchEmojis } from "./emojiCatalog.js";
 
-/** 长按面板顶部放几个快捷表情（另加一格“全部表情”）。 */
-export const QUICK_EMOJI_COUNT = 5;
+/**
+ * 长按卡片第一行一共几格（规范第 6.9 节）：常用表情、本群暗号、＋全部表情。
+ * 本群有暗号时常用表情 6 个、暗号 1 格；没有暗号时常用表情 7 个。
+ */
+export const QUICK_ROW_KEYS = 8;
 
-/** 快捷表情不够时用这些补（FEY-C-29 v1.2 第 2.2 节）。 */
-export const QUICK_EMOJI_DEFAULTS = ["👍", "❤️", "😂", "🔥", "😭"] as const;
+/** 常用表情不够时用这些补（FEY-C-29 v1.2 第 2.2 节；按 FEY-C-70 第 6.9 节补到 7 个）。 */
+export const QUICK_EMOJI_DEFAULTS = ["❤️", "😂", "🔥", "👍", "😮", "😭", "🎉"] as const;
 
 /** 被长按的那条推到面板上方时，底边离面板留多少；太高放不下时顶边离导航栏下沿至少留多少（像素）。 */
 const REVEAL_ABOVE_PANEL = 12;
@@ -35,12 +39,18 @@ export interface MessageAction {
   run: () => void;
 }
 
-/** 快捷表情：本群暗号按群里的顺序排最前，再用我最近用过的补，再用默认的补，不重复。 */
-export function quickEmojis(codewords: readonly string[], used: readonly string[]): string[] {
-  return [...new Set([...codewords.slice(0, QUICK_EMOJI_COUNT), ...used, ...QUICK_EMOJI_DEFAULTS])].slice(
-    0,
-    QUICK_EMOJI_COUNT,
-  );
+/**
+ * 长按卡片第一行：我最近用过的表情在前，再用默认的补，不重复；本群第一个暗号单独一格放在常用表情后面
+ * （浅主色底），常用表情里不再重复它。最后一格是“全部表情”，不在这里。
+ */
+export function quickEmojis(
+  codewords: readonly string[],
+  used: readonly string[],
+): { common: string[]; codeword: string | null } {
+  const codeword = codewords[0] ?? null;
+  const count = QUICK_ROW_KEYS - 1 - (codeword ? 1 : 0);
+  const common = [...new Set([...used, ...QUICK_EMOJI_DEFAULTS])].filter((emoji) => emoji !== codeword);
+  return { common: common.slice(0, count), codeword };
 }
 
 type View = "actions" | "emoji" | "pick";
@@ -53,17 +63,18 @@ interface ReactionSheetProps {
   actions?: readonly (readonly MessageAction[])[];
   /** 发送中、没发出去的消息还不能回应：只有操作项，没有表情行。 */
   canReact?: boolean;
-  /** 这条能双击快速回应：表情行下面写“双击消息可以快速回应”和“更改”。评论不响应双击，没有这一行。 */
+  /** 这条能双击快速回应：全部表情面板里有“双击用的表情”一行，点了更改。评论不响应双击，没有这一行。 */
   doubleTap?: boolean;
-  /** 被长按的那条：面板打开时把它推到面板上方，看得见。 */
+  /** 被长按的那条：操作卡片贴着它放，后面盖白纱；从卡片换成全部表情面板时把它推到面板上方。 */
   anchor?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
 }
 
 /**
- * 长按消息的操作面板（FEY-C-29 v1.2 第 2 节）和全部表情面板（第 3 节）是同一个底部面板里的几种样子：
- * 操作面板里点“全部表情”直接换成全部表情面板，点“更改”进选双击表情，选完回到操作面板。
- * 点面板外面、下滑、按返回都全部关上，什么都不提交。
+ * 长按消息的操作卡片（FEY-C-29 v1.2 第 2 节，样子按规范第 6.9 节：贴着消息的卡片，不是底部面板）
+ * 和全部表情面板（第 3 节）：卡片里点“＋”直接换成全部表情面板，那一条仍浮在白纱上面；
+ * 全部表情面板里点“双击用的表情”进选双击表情，选完回到全部表情面板。
+ * 点外面、下滑、按返回都全部关上，什么都不提交。
  */
 export function ReactionSheet({
   scope,
@@ -119,11 +130,12 @@ export function ReactionSheet({
     return () => document.removeEventListener("visibilitychange", onHidden);
   }, [onClose]);
 
-  const size = view === "actions" ? "auto" : searching || expanded ? "full" : "tall";
+  const size = searching || expanded ? "full" : "tall";
 
-  // 被长按的那条会被面板挡住时把时间线往上推，让它的底边停在面板上方。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 面板变高（换成全部表情、搜索时展开）后再推一次。
+  // 从长按卡片换成全部表情面板后，被长按的那条会被面板挡住时把时间线往上推，让它的底边停在面板上方。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 面板变高（搜索时展开）后再推一次。
   useEffect(() => {
+    if (view === "actions") return;
     const element = anchor?.current;
     const panel = root.current?.closest(".sheet__panel");
     if (!element || !(panel instanceof HTMLElement)) return;
@@ -137,7 +149,7 @@ export function ReactionSheet({
       else if (rect.top < top) window.scrollBy(0, rect.top - top);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [anchor, size]);
+  }, [anchor, size, view]);
 
   const react = (emoji: string) => {
     touched.current = true;
@@ -151,7 +163,7 @@ export function ReactionSheet({
     void setQuickReaction(groupId, emoji);
     setQuery("");
     setSearching(false);
-    setView("actions");
+    setView("emoji");
   };
 
   const search = (value: string) => {
@@ -175,70 +187,67 @@ export function ReactionSheet({
       : undefined;
 
   const quick = quickReactionOf(group);
-  const label = view === "actions" ? "操作" : view === "pick" ? "双击用的表情" : "全部表情";
 
+  if (view === "actions") {
+    const flat = actions.flat();
+    const rows = (list: readonly MessageAction[]) =>
+      list.length ? (
+        <List>
+          {list.map((action) => (
+            <Row
+              key={action.key}
+              title={action.label}
+              trailing={<Icon name={action.icon} />}
+              tone={action.tone ?? "default"}
+              onClick={action.run}
+            />
+          ))}
+        </List>
+      ) : null;
+    const row = quickEmojis(
+      group.codewords.map((codeword) => codeword.emoji),
+      usedEmojis(),
+    );
+    return (
+      <>
+        <PressVeil onClose={onClose} />
+        <PressCard
+          label="操作"
+          anchor={anchor ?? root}
+          onClose={onClose}
+          danger={rows(flat.filter((action) => action.tone === "danger"))}
+        >
+          {canReact ? (
+            <EmojiGrid
+              variant="quick"
+              emojis={row.codeword ? [...row.common, row.codeword] : row.common}
+              captions={new Map([...meanings].map(([emoji, meaning]) => [emoji, meaning.meaning]))}
+              accented={row.codeword ? new Set([row.codeword]) : undefined}
+              selected={mine}
+              onPick={react}
+              pressFor={pressFor}
+              more={{ caption: "全部表情", onClick: () => setView("emoji") }}
+            />
+          ) : null}
+          {rows(flat.filter((action) => action.tone !== "danger"))}
+        </PressCard>
+      </>
+    );
+  }
+
+  const label = view === "pick" ? "双击用的表情" : "全部表情";
   return (
-    <Sheet
-      label={label}
-      ui={anchor ? "message-panel" : "emoji-panel"}
-      scrim={anchor ? "clear" : "dim"}
-      size={size}
-      onClose={onClose}
-      onExpand={view === "actions" ? undefined : () => setExpanded(true)}
-    >
-      <div className="reaction-sheet" ref={root} data-view={view}>
-        {view === "actions" ? (
-          <>
-            {canReact ? (
-              <>
-                <EmojiGrid
-                  variant="quick"
-                  emojis={quickEmojis(
-                    group.codewords.map((codeword) => codeword.emoji),
-                    usedEmojis(),
-                  )}
-                  captions={new Map([...meanings].map(([emoji, meaning]) => [emoji, meaning.meaning]))}
-                  selected={mine}
-                  onPick={react}
-                  pressFor={pressFor}
-                  more={{ emoji: "🙂＋", caption: "全部表情", onClick: () => setView("emoji") }}
-                />
-                {doubleTap ? (
-                  <p className="quick-hint">
-                    {group.quickFailure ? (
-                      <RetryState
-                        text={`没改成 ${group.quickFailure.previous}`}
-                        onRetry={() => {
-                          if (group.quickFailure) void setQuickReaction(groupId, group.quickFailure.emoji);
-                        }}
-                      />
-                    ) : (
-                      <>
-                        双击消息可以快速回应 <span className="quick-hint__emoji">{quick}</span>
-                        <TextAction onClick={() => setView("pick")}>更改</TextAction>
-                      </>
-                    )}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            {actions
-              .filter((list) => list.length)
-              .map((list) => (
-                <List key={list.map((action) => action.key).join(" ")}>
-                  {list.map((action) => (
-                    <Row
-                      key={action.key}
-                      leading={<Icon name={action.icon} />}
-                      title={action.label}
-                      tone={action.tone ?? "default"}
-                      onClick={action.run}
-                    />
-                  ))}
-                </List>
-              ))}
-          </>
-        ) : (
+    <>
+      {anchor ? <PressVeil onClose={onClose} covered /> : null}
+      <Sheet
+        label={label}
+        ui="emoji-panel"
+        scrim={anchor ? "clear" : "dim"}
+        size={size}
+        onClose={onClose}
+        onExpand={() => setExpanded(true)}
+      >
+        <div className="reaction-sheet" ref={root} data-view={view}>
           <EmojiBrowser
             mode={view}
             current={quick}
@@ -260,6 +269,22 @@ export function ReactionSheet({
                   }
                 : null
             }
+            quickRow={
+              view === "emoji" && doubleTap && canReact
+                ? {
+                    current: quick,
+                    failure: group.quickFailure
+                      ? {
+                          previous: group.quickFailure.previous,
+                          retry: () => {
+                            if (group.quickFailure) void setQuickReaction(groupId, group.quickFailure.emoji);
+                          },
+                        }
+                      : null,
+                    onChange: () => setView("pick"),
+                  }
+                : null
+            }
             searching={searching}
             pressFor={view === "emoji" ? pressFor : undefined}
             query={query}
@@ -267,9 +292,9 @@ export function ReactionSheet({
             onSearchFocus={() => setSearching(true)}
             onPick={view === "pick" ? choose : react}
           />
-        )}
-      </div>
-    </Sheet>
+        </div>
+      </Sheet>
+    </>
   );
 }
 
@@ -317,6 +342,12 @@ interface EmojiBrowserProps {
   extra: ReadonlyMap<string, readonly string[]>;
   /** “回应 · N 人 查看回应 ›”一行；这条还没有回应时不显示。 */
   roster: { to: string; people: number | null } | null;
+  /** “双击用的表情”一行：点了更改；没改成时原位“⚠ 没改成 原表情 重试”。评论、选择模式里没有。 */
+  quickRow: {
+    current: string;
+    failure: { previous: string; retry: () => void } | null;
+    onChange: () => void;
+  } | null;
   /** 点了搜索框：名单行和超级回应次数行收起，把位置让给结果和键盘。 */
   searching: boolean;
   /** 表情长按发超级回应（选双击表情时没有）。 */
@@ -335,6 +366,7 @@ function EmojiBrowser({
   codewords,
   extra,
   roster,
+  quickRow,
   searching,
   pressFor,
   query,
@@ -384,6 +416,20 @@ function EmojiBrowser({
             />
           ) : null}
           <SuperQuotaRow />
+          {quickRow ? (
+            quickRow.failure ? (
+              <Row
+                title="双击用的表情"
+                detail={<RetryState text={`没改成 ${quickRow.failure.previous}`} onRetry={quickRow.failure.retry} />}
+              />
+            ) : (
+              <Row
+                title="双击用的表情"
+                trailing={<span className="quick-hint__emoji">{quickRow.current}</span>}
+                onClick={quickRow.onChange}
+              />
+            )
+          ) : null}
         </List>
       )}
       <SearchField value={query} placeholder="搜索表情" onChange={onQuery} onFocus={onSearchFocus} />

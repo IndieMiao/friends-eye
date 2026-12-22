@@ -13,14 +13,15 @@ import { DRAG, DragVelocity } from "./gestures.js";
 const LEAVE_FALLBACK_MS = 1000;
 
 /** 不接页面手势的地方。 */
-const OWN_GESTURES = ".sheet, [data-press], .chip-strip, input, textarea, select";
+const OWN_GESTURES = ".sheet, .press-card, [data-press], .chip-strip, input, textarea, select";
 
 function ownsGesture(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(OWN_GESTURES) !== null;
 }
 
+/** 底部面板或长按卡片开着。 */
 function sheetOpen(): boolean {
-  return document.querySelector(".sheet") !== null;
+  return document.querySelector(".sheet, .press-veil") !== null;
 }
 
 /** 等元素上的过渡或动画走完；没有（减少动态效果、测试环境）就马上。最多等 fallbackMs。 */

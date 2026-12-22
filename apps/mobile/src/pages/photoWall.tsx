@@ -20,10 +20,11 @@ import { type CommentEntry, discardSend, type OutboxEntry, retrySend, useOutbox 
 import { Avatar, Button, Chip, Empty, PhotoFailed, PhotoImage, SendState, Skeleton } from "../ui/atoms.js";
 import { Composer } from "../ui/Composer.js";
 import { GESTURE, ignoreTaps } from "../ui/gestures.js";
+import { Icon } from "../ui/Icon.js";
 import { NavAction } from "../ui/NavBar.js";
 import { scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
 import { PendingPhotoPost } from "./chatParts.js";
-import { excerpt, postTime } from "./chatText.js";
+import { commentLabel, excerpt, postTime } from "./chatText.js";
 import { useCommentRow } from "./commentRow.js";
 import { MessageActionsProvider, useMessageActions, useMessageRow } from "./messageRow.js";
 import { mergeItems, useTimeline } from "./timelineData.js";
@@ -311,18 +312,11 @@ function WallPost({
   return (
     <article className="card" data-ui="wall-post" data-item-id={itemId} data-photo-id={photo.id} {...message.row}>
       <div className="card__meta">
-        <Avatar name={photo.author.nickname} id={photo.author.id} size="s" />
-        <div className="card__byline">
-          <span className="card__author">{name}</span>
-          <span className="card__time">{postTime(photo.createdAt)}</span>
-        </div>
+        <Avatar name={photo.author.nickname} id={photo.author.id} size="card" />
+        <span className="card__author">{name}</span>
+        <span className="card__time">{postTime(photo.createdAt)}</span>
         <NavAction icon="more" label="更多操作" onClick={message.openActions} />
       </div>
-      {photo.caption ? (
-        <Link to={to} className="card__link" aria-haspopup="dialog" {...message.area}>
-          <p className="card__caption">{photo.caption}</p>
-        </Link>
-      ) : null}
       {failed ? (
         <PhotoFailed
           label={label}
@@ -343,7 +337,18 @@ function WallPost({
           />
         </Link>
       )}
-      {message.strip ? <div className="card__foot">{message.strip}</div> : null}
+      {photo.caption ? (
+        <Link to={to} className="card__link" aria-haspopup="dialog" {...message.area}>
+          <p className="card__caption">{photo.caption}</p>
+        </Link>
+      ) : null}
+      <div className="card__foot">
+        {message.strip}
+        <Link to={to} className="card__comments tap-target" aria-label={commentLabel(photo.commentCount)}>
+          <Icon name="comment" />
+          {photo.commentCount > 0 ? <span>{photo.commentCount}</span> : null}
+        </Link>
+      </div>
       <div className="wall-comments" ref={watch}>
         <WallComments
           to={to}

@@ -1075,6 +1075,11 @@ function dots(element: HTMLElement, limit: number, remaining: number): void {
   element.replaceChildren(pillLabel(element), row);
 }
 
+/** 表情所在的长按卡片或底部面板（盖在页面前层上面）；回应条上的表情为 null。 */
+function panelOf(element: HTMLElement): Element | null {
+  return element.closest(".press-card, .sheet");
+}
+
 /** 次数气泡开头的字：紧凑时只有 ✦。 */
 function pillLabel(element: HTMLElement): string {
   return element.dataset.compact ? "✦" : "✦ 超级回应";
@@ -1121,7 +1126,7 @@ export function outOfQuotaFx(element: HTMLElement, parts: BurstHost | null, pane
       pillElement.textContent = "今天的超级回应用完了";
     },
     true,
-    element.closest(".sheet"),
+    panelOf(element),
   );
   shown.fade(OUT_PILL_MS);
 }
@@ -1140,7 +1145,9 @@ export function chargeFx(
   if (!fxSupported()) return { full: () => haptic(18), stop: () => undefined };
   const reduced = reducedMotion();
   const [color] = colorsOf(emoji);
-  const { root, remove } = scene();
+  // 长按卡片、全部表情面板里的表情：细圈和次数气泡放进卡片或面板里，不被白纱、面板盖住。
+  const within = panelOf(element);
+  const { root, remove } = scene(within);
   const rect = box(element);
   const ns = "http://www.w3.org/2000/svg";
   const ring = document.createElementNS(ns, "svg");
@@ -1168,9 +1175,9 @@ export function chargeFx(
         duration: 260,
       });
   } else if (quota) {
-    counter = pill(parts, element, (pillElement) => dots(pillElement, quota.limit, quota.remaining), false);
+    counter = pill(parts, element, (pillElement) => dots(pillElement, quota.limit, quota.remaining), false, within);
   } else {
-    counter = pill(parts, element, (pillElement) => pillElement.replaceChildren(pillLabel(pillElement)), false);
+    counter = pill(parts, element, (pillElement) => pillElement.replaceChildren(pillLabel(pillElement)), false, within);
   }
 
   const startedAt = performance.now();
@@ -1287,6 +1294,65 @@ function landChip(chip: HTMLElement | null | undefined): void {
 
 const at = (x: number, y: number, scale = 1, rotate = 0, sx = 1, sy = 1) =>
   `translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale * sx}, ${scale * sy})`;
+
+/** 双击：大表情从落点弹出、落进回应条的时长（规范第 7 节）。 */
+export const DROP_FX_MS = 560;
+/** 大表情落到回应条时缩到和胶囊里的表情一样大（14 / 52）。 */
+const DROP_END_SCALE = 0.27;
+
+/** 新回应的胶囊放大一下：1 → 1.08 → 1，外圈 5px 浅主色，600ms 小回弹（规范第 6.6 节“刚加上”）。 */
+function popChip(chip: HTMLElement): Promise<void> {
+  const base = getComputedStyle(chip).boxShadow;
+  const ring = (size: number) =>
+    `${base && base !== "none" ? `${base}, ` : ""}0 0 0 ${size}px ${token("color-accent-soft")}`;
+  const animation = chip.animate(
+    [
+      { transform: "scale(1)", boxShadow: ring(0) },
+      { transform: "scale(1.08)", boxShadow: ring(5), offset: 0.35 },
+      { transform: "scale(1)", boxShadow: ring(0) },
+    ],
+    { duration: TAP_FX_MS, easing: token("ease-spring") || "ease-out" },
+  );
+  return animation.finished.then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+/**
+ * 双击快速回应（规范第 7 节）：落点弹出大表情，飞进回应条里那个胶囊，胶囊放大一下；振动 10–40–10。
+ * 减少动态效果时不弹大表情，胶囊淡入 120。返回动画播完的时刻。
+ */
+export function dropFx(from: { x: number; y: number }, emoji: string, chip: HTMLElement): Promise<void> {
+  if (!fxSupported()) return Promise.resolve();
+  haptic([10, 40, 10]);
+  if (reducedMotion()) {
+    chip.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+    return sleep(120);
+  }
+  const { root, remove } = scene();
+  const big = document.createElement("div");
+  big.className = "fx-big";
+  big.textContent = emoji;
+  root.append(big);
+  const to = box(glyphOf(chip) ?? chip);
+  const fly = big.animate(
+    [
+      { transform: at(from.x, from.y, 0.2), opacity: 0 },
+      { transform: at(from.x, from.y - 16, 1.15), opacity: 1, offset: 0.25 },
+      { transform: at(from.x, from.y - 12, 1), opacity: 1, offset: 0.4 },
+      { transform: at(to.cx, to.cy, DROP_END_SCALE * 1.2), opacity: 1, offset: 0.92 },
+      { transform: at(to.cx, to.cy, DROP_END_SCALE), opacity: 0 },
+    ],
+    { duration: DROP_FX_MS, easing: "ease-in-out", fill: "forwards" },
+  );
+  return fly.finished
+    .catch(() => undefined)
+    .then(() => {
+      remove();
+      return popChip(chip);
+    });
+}
 
 /**
  * A「炸场」（约 1.6 秒）：0–0.16 秒大表情沿回应条横移到留白处再升到落点；0.16–0.58 秒挤压、抖动、胀大蓄势；

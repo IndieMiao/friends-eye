@@ -266,23 +266,32 @@ test("点暗号表情：含义字幕从回应条右侧弹出，过一会儿收�
   await chipOf(page, "我十点半才下班", "🥢").click();
   const tagline = page.locator(".fx-tagline");
   await expect(tagline).toHaveText("🥢 算我一个");
-  await page.waitForTimeout(450);
-  const [tag, chips, tapped, strip] = await Promise.all([
-    tagline.boundingBox(),
+  // 定格在弹出后停稳的时刻（0.5 秒：缩放 1、不旋转）再量。CI 上的 WebKit 慢，固定等一会儿再量会量到动画的别的时刻，
+  // 甚至字幕已经收起。量完接着播。
+  const tag = await tagline.evaluate((element) => {
+    for (const animation of element.getAnimations()) {
+      animation.pause();
+      animation.currentTime = 500;
+    }
+    return element.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number };
+  });
+  const [chips, tapped, strip] = await Promise.all([
     bar.evaluate((element) =>
       [...element.querySelectorAll(".chip")].map((chip) => chip.getBoundingClientRect().toJSON()),
     ),
     chipOf(page, "我十点半才下班", "🥢").boundingBox(),
     bar.boundingBox(),
   ]);
-  if (!tag || !tapped || !strip) throw new Error("没有字幕");
+  if (!tapped || !strip) throw new Error("没有回应条");
   const last = chips.at(-1) as DOMRect;
   const width = page.viewportSize()?.width ?? 0;
+  // 留位置按字幕的排版宽度算（弹出动画的缩放不算在内；外框在动画没停稳时会小一点，WebKit 上更明显）。
+  const laid = await tagline.evaluate((element) => (element as HTMLElement).offsetWidth);
   expect(tag.x + tag.width).toBeLessThanOrEqual(width);
-  if (last.right + 4 + tag.width * 1.15 <= width - 6) {
+  if (last.right + 4 + laid * 1.15 <= width - 6) {
     // 紧跟在这一行最后一个按钮右边 8px；挤一点时贴着屏幕右边（离边 6px，按弹出时 1.15 倍的宽度留位置），
     // 和最后一个按钮至少隔 4px；竖直方向和这一行居中对齐。
-    expect(tag.x).toBeCloseTo(Math.min(last.right + 8, width - 6 - tag.width * 1.15), 0);
+    expect(tag.x).toBeCloseTo(Math.min(last.right + 8, width - 6 - laid * 1.15), 0);
     expect(tag.x).toBeGreaterThanOrEqual(last.right + 4);
     expect(tag.x).toBeGreaterThanOrEqual(tapped.x + tapped.width);
     expect(Math.abs(tag.y + tag.height / 2 - (last.top + last.height / 2))).toBeLessThan(2);
@@ -291,6 +300,9 @@ test("点暗号表情：含义字幕从回应条右侧弹出，过一会儿收�
     expect(tag.x).toBeCloseTo(strip.x, 0);
     expect(tag.y).toBeGreaterThanOrEqual(strip.y + strip.height);
   }
+  await tagline.evaluate((element) => {
+    for (const animation of element.getAnimations()) animation.play();
+  });
   await expect(page.getByRole("status").filter({ hasText: "算我一个" })).toHaveText("🥢 算我一个 · 约饭时点它报名");
   await expect(tagline).toHaveCount(0, { timeout: 3000 });
   expect(state.posts).toEqual(["message/m2"]);

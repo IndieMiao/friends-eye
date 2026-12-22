@@ -15,8 +15,8 @@ export function avatarTone(key: string): number {
 
 interface AvatarProps {
   name: string;
-  /** xs 20（署名行）、s 32（消息、名单）、m 44（群聊列表）、l 64（主页）。 */
-  size?: "xs" | "s" | "m" | "l";
+  /** xs 20（署名行）、card 28（照片墙卡头）、s 32（消息、名单）、m 44（群聊列表）、l 64（主页）。 */
+  size?: "xs" | "card" | "s" | "m" | "l";
   /** 成员或群的编号，按它取底色；不传时按名字取。 */
   id?: string | undefined;
   /** 自己：底色跟随主色（avatar-me）。 */
@@ -56,10 +56,12 @@ interface ChipProps {
   /** 传了就是可去掉的一项（填名字邀请的名单），胶囊带“✕”，点了去掉；removeLabel 给读屏用。 */
   onRemove?: () => void;
   removeLabel?: string;
+  /** 回应胶囊的样子（规范第 6.6 节）：super 有人发了超级回应（白底主色描边）；codeword 本群暗号（浅主色底）；add 末尾的 🙂＋。 */
+  tone?: "super" | "codeword" | "add" | undefined;
 }
 
 /** 胶囊；传 to、onClick 或 onRemove 时可点，点按区扩到 44×44。 */
-export function Chip({ children, to, onClick, selected, label, press, ref, onRemove, removeLabel }: ChipProps) {
+export function Chip({ children, to, onClick, selected, label, press, ref, onRemove, removeLabel, tone }: ChipProps) {
   if (onRemove) {
     return (
       <button type="button" className="chip tap-target" aria-label={removeLabel} onClick={onRemove}>
@@ -83,6 +85,7 @@ export function Chip({ children, to, onClick, selected, label, press, ref, onRem
         type="button"
         className="chip tap-target"
         data-selected={selected}
+        data-tone={tone}
         aria-pressed={selected}
         aria-label={label}
         ref={ref}

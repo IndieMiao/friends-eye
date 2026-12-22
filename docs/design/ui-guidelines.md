@@ -2,7 +2,7 @@
 
 本文件是「朋友眼里的我」手机端的界面规范，后续所有界面卡按这里的“界面验收清单”自查和验收。由 FEY-C-6（界面框架卡）建立，FEY-C-70 按所有者在 FEY-C-69 选定的“方向一 · 鼠尾草”（Q-71）改为浅色。
 
-> 实施状态：所有者在 FEY-C-70 验收时采纳本规范（Q-72），按 FEY-C-68 拆成四张实现卡。第 1 张（FEY-C-72）已换上第 2～5、8 节的全部设计变量、浏览器外壳和状态栏，主色的字改用 `accent-text`；第 2 张（FEY-C-73）已把第 6 节的导航栏、入口栏、输入栏、切换条、按钮、输入框、头像、标签和角标、列表行、底部面板、空状态、骨架和提示条换成新形状，群聊列表、拍照和发照片、关于我、设置、登录注册按效果图调整了布局。第 4 张（FEY-C-76）已接上第 7、8 节的页面转场、底部面板跟手下滑、子页右滑返回、群聊列表 / 照片墙 / 关于我的下拉刷新和减少动态效果的统一做法。消息气泡、回应条、长按卡片、照片墙卡片由 FEY-C-74 对齐，对齐之前以现有实现为准。
+> 实施状态：所有者在 FEY-C-70 验收时采纳本规范（Q-72），按 FEY-C-68 拆成四张实现卡。第 1 张（FEY-C-72）已换上第 2～5、8 节的全部设计变量、浏览器外壳和状态栏，主色的字改用 `accent-text`；第 2 张（FEY-C-73）已把第 6 节的导航栏、入口栏、输入栏、切换条、按钮、输入框、头像、标签和角标、列表行、底部面板、空状态、骨架和提示条换成新形状，群聊列表、拍照和发照片、关于我、设置、登录注册按效果图调整了布局。第 3 张（FEY-C-74）已把第 6.4～6.6、6.9 节的消息气泡（连续消息合并）、照片气泡、回应条和超级回应、暗号、照片墙卡片、长按卡片（白纱、贴着消息、上下翻转）、双击落下大表情换成新样子，删掉了过渡变量 `--opacity-dimmed`。第 4 张（FEY-C-76）已接上第 7、8 节的页面转场、底部面板跟手下滑、子页右滑返回、群聊列表 / 照片墙 / 关于我的下拉刷新和减少动态效果的统一做法。
 
 ## 1. 适用范围和原则
 
@@ -67,6 +67,7 @@
 | `--color-overlay`         | `rgba(255, 255, 255, 0.86)` | 玻璃栏：导航栏、底部入口栏、输入栏（加 --blur-bar）                         |
 | `--color-scrim`           | `rgba(17, 17, 20, 0.32)`    | 底部面板弹出时压暗后面                                                      |
 | `--color-veil`            | `rgba(255, 255, 255, 0.72)` | 长按消息时盖住其余内容的白纱（加 --blur-veil）                              |
+| `--color-progress-track`  | `rgba(255, 255, 255, 0.6)`  | 照片上传进度条的轨（进度用 `accent`）                                       |
 | `--color-super`           | `#3a7d5f`                   | 超级回应：细圈、✦ 角标底、次数点（原金色改主色）                            |
 | `--color-super-pink`      | `#ff6b9a`                   | 只给表情粒子用                                                              |
 | `--color-super-soft`      | `#ffffff`                   | 超级回应胶囊底                                                              |
@@ -135,26 +136,28 @@
 
 ## 4. 字体和字号
 
-| 变量                       | 值           | 用途                                               |
-| -------------------------- | ------------ | -------------------------------------------------- |
-| `--font-family`            | `系统字体栈` | -apple-system, PingFang SC … Noto Color Emoji      |
-| `--font-size-tab`          | `10px`       | 底部入口文字                                       |
-| `--font-size-caption`      | `12px`       | 作者名、导航副标题、时间、回应数字、照片墙卡头时间 |
-| `--font-size-footnote`     | `13px`       | 说明行、小标题右侧“全部 ›”、标签、空状态           |
-| `--font-size-body`         | `15px`       | 正文、气泡、列表标题、按钮                         |
-| `--font-size-input`        | `16px`       | 输入框（iOS 小于 16 会放大页面）                   |
-| `--font-size-title`        | `17px`       | 导航标题、区块小标题、面板标题                     |
-| `--font-size-large`        | `24px`       | 主页名字                                           |
-| `--font-size-display`      | `32px`       | 入口首页大标题（群聊、拍照、关于我）、登录页标题   |
-| `--font-size-emoji`        | `28px`       | 全部表情面板里的表情                               |
-| `--font-size-emoji-quick`  | `24px`       | 长按卡片第一行的表情（选中放大到 30）              |
-| `--line-height-tight`      | `1.25`       | 标题、单行                                         |
-| `--line-height-body`       | `1.45`       | 正文、气泡                                         |
-| `--font-weight-regular`    | `400`        | 正文                                               |
-| `--font-weight-medium`     | `500`        | 作者名、切换条未选段                               |
-| `--font-weight-bold`       | `600`        | 导航标题、按钮、小标题、回应数字                   |
-| `--font-weight-heavy`      | `700`        | 大标题、主页名字、角标数字                         |
-| `--letter-spacing-display` | `-0.02em`    | 32 和 24 号字收一点字距                            |
+| 变量                         | 值           | 用途                                               |
+| ---------------------------- | ------------ | -------------------------------------------------- |
+| `--font-family`              | `系统字体栈` | -apple-system, PingFang SC … Noto Color Emoji      |
+| `--font-size-tab`            | `10px`       | 底部入口文字                                       |
+| `--font-size-caption`        | `12px`       | 作者名、导航副标题、时间、回应数字、照片墙卡头时间 |
+| `--font-size-footnote`       | `13px`       | 说明行、小标题右侧“全部 ›”、标签、空状态           |
+| `--font-size-subhead`        | `14px`       | 照片墙卡头的名字、回应胶囊里的表情                 |
+| `--font-size-body`           | `15px`       | 正文、气泡、列表标题、按钮                         |
+| `--font-size-input`          | `16px`       | 输入框（iOS 小于 16 会放大页面）                   |
+| `--font-size-title`          | `17px`       | 导航标题、区块小标题、面板标题                     |
+| `--font-size-large`          | `24px`       | 主页名字                                           |
+| `--font-size-display`        | `32px`       | 入口首页大标题（群聊、拍照、关于我）、登录页标题   |
+| `--font-size-emoji`          | `28px`       | 全部表情面板里的表情                               |
+| `--font-size-emoji-quick`    | `24px`       | 长按卡片第一行的表情                               |
+| `--font-size-emoji-quick-on` | `30px`       | 长按卡片里按住（蓄力）的那一格放大到 30            |
+| `--line-height-tight`        | `1.25`       | 标题、单行                                         |
+| `--line-height-body`         | `1.45`       | 正文、气泡                                         |
+| `--font-weight-regular`      | `400`        | 正文                                               |
+| `--font-weight-medium`       | `500`        | 作者名、切换条未选段                               |
+| `--font-weight-bold`         | `600`        | 导航标题、按钮、小标题、回应数字                   |
+| `--font-weight-heavy`        | `700`        | 大标题、主页名字、角标数字                         |
+| `--letter-spacing-display`   | `-0.02em`    | 32 和 24 号字收一点字距                            |
 
 - 字体栈不变：`-apple-system, PingFang SC, Helvetica Neue, Noto Sans SC, Noto Sans CJK SC, sans-serif`，再接系统彩色 Emoji 字体。
 - 层次靠字重拉开：大标题 32/700，名字 24/700，导航和区块标题 17/600，正文 15/400，说明 13，作者名和时间 12。
@@ -164,17 +167,18 @@
 
 间距只用 4 的倍数：`--space-1` 4、`--space-2` 8、`--space-3` 12、`--space-4` 16、`--space-5` 20、`--space-6` 24、`--space-8` 32。
 
-| 位置           | 取值                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------ |
-| 页面左右内边距 | `--space-4`（16），且不小于左右安全区；入口首页大标题左边 20                                                 |
-| 页面里区块之间 | 小标题上方 22～28，小标题到内容 `--space-2`                                                                  |
-| 列表组         | 浅灰卡片，圆角 `--radius-l`；行内边距上下 `--space-2`、左右 `--space-4`，行内元素间 `--space-3`；最小行高 52 |
-| 卡片内边距     | 上下 14、左右 16；卡片之间 10                                                                                |
-| 消息之间       | 14；同一人连续几条之间 4，只在第一条显示头像和名字                                                           |
-| 气泡内边距     | 上下 9、左右 14                                                                                              |
-| 回应胶囊之间   | 6；胶囊行换行时行距不小于 `--space-3`                                                                        |
-| 按钮之间       | 10～12                                                                                                       |
-| 空状态上下     | `--space-8`                                                                                                  |
+| 位置           | 取值                                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 页面左右内边距 | `--space-4`（16），且不小于左右安全区；入口首页大标题左边 20                                                                                       |
+| 页面里区块之间 | 小标题上方 22～28，小标题到内容 `--space-2`                                                                                                        |
+| 列表组         | 浅灰卡片，圆角 `--radius-l`；行内边距上下 `--space-2`、左右 `--space-4`，行内元素间 `--space-3`；最小行高 52                                       |
+| 卡片内边距     | 上下 14、左右 16；卡片之间 10                                                                                                                      |
+| 消息之间       | 14（`--message-gap`）；同一人连续几条之间 4（`--message-gap-follow`），只在第一条显示头像和名字；上一条下面挂着回应条、评论入口或发送状态时仍隔 14 |
+| 气泡内边距     | 上下 9、左右 14（`--bubble-padding-y` / `--bubble-padding-x`）                                                                                     |
+| 回应胶囊之间   | 6（`--chip-gap`）；胶囊行换行时行距 16（不小于 `--space-3`，胶囊扩出的点按区不重叠）                                                               |
+| 照片墙卡片之间 | 28（`--wall-gap`）                                                                                                                                 |
+| 按钮之间       | 10～12                                                                                                                                             |
+| 空状态上下     | `--space-8`                                                                                                                                        |
 
 ### 5.1 圆角
 
@@ -205,72 +209,80 @@
 
 ### 5.3 尺寸
 
-| 变量                            | 值                                                | 用途                                                                                  |
-| ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `--navbar-height`               | `52px`                                            | 导航栏内容高（另加顶部安全区）                                                        |
-| `--navbar-large-height`         | `56px`                                            | 入口首页大标题行高                                                                    |
-| `--navbar-toolbar-height`       | `48px`                                            | 切换条 36 + 上 2 + 下 10                                                              |
-| `--segmented-height`            | `36px`                                            | “聊天 / 照片墙”切换条高（内边距 3）                                                   |
-| `--tabbar-height`               | `60px`                                            | 悬浮入口栏胶囊高                                                                      |
-| `--bar-inset`                   | `24px`                                            | 入口栏左右离屏边                                                                      |
-| `--composer-height`             | `52px`                                            | 悬浮输入栏胶囊高，左右离屏边 12                                                       |
-| `--float-gap`                   | `12px`                                            | 悬浮栏离底的最小距离；有底部横条时取 max(12, 安全区 − 6)                              |
-| `--tap-min`                     | `44px`                                            | 最小可点区                                                                            |
-| `--icon-size`                   | `24px`                                            | 导航、入口栏图标                                                                      |
-| `--icon-size-s`                 | `20px`                                            | 列表行、长按卡片、按钮里的图标                                                        |
-| `--icon-size-l`                 | `48px`                                            | 空状态图标                                                                            |
-| `--avatar-size`                 | `44px`                                            | 群聊列表头像                                                                          |
-| `--avatar-size-s`               | `32px`                                            | 消息头像                                                                              |
-| `--avatar-size-xs`              | `20px`                                            | 署名行、导航栏成员叠放（24）                                                          |
-| `--avatar-size-l`               | `64px`                                            | 主页头像                                                                              |
-| `--badge-size`                  | `20px`                                            | 角标高和最小宽                                                                        |
-| `--chip-height`                 | `28px`                                            | 回应胶囊、标签高（点按区由 tap-target 补到 44）                                       |
-| `--fx-pill-height`              | `28px`                                            | 和回应胶囊同高                                                                        |
-| `--quick-key-height`            | `44px`                                            | 长按卡片表情格 44×44                                                                  |
-| `--sheet-row-height`            | `48px`                                            | 长按卡片、菜单面板的操作行                                                            |
-| `--hairline`                    | `0.5px`                                           | 分隔线、栏描边                                                                        |
-| `--border-width`                | `1px`                                             | 输入框边框                                                                            |
-| `--focus-ring-width`            | `2px`                                             | 键盘焦点环（主色，离元素 2px）                                                        |
-| `--blur-bar`                    | `18px`                                            | 玻璃栏模糊                                                                            |
-| `--blur-veil`                   | `10px`                                            | 长按白纱模糊                                                                          |
-| `--opacity-disabled`            | `0.4`                                             | 禁用                                                                                  |
-| `--press-scale`                 | `0.97`                                            | 按住消息、卡片、按钮缩一下                                                            |
-| `--opacity-dimmed`              | `0.35`                                            | 过渡：长按消息时其余内容调淡；长按改成 `veil` 白纱（第 6.9 节）的那张实现卡删除本变量 |
-| `--content-max-width`           | `600px`                                           | 内容最宽，宽于 600 时居中                                                             |
-| `--photo-aspect`                | `4 / 3`                                           | 照片占位比例                                                                          |
-| `--viewfinder-aspect`           | `3 / 4`                                           | 拍照取景框比例                                                                        |
-| `--photo-max-height`            | `480px`                                           | 照片墙、讨论页照片最高                                                                |
-| `--chat-photo-max-share`        | `0.65`                                            | 聊天照片气泡最宽占内容区的比例（FEY-C-58）                                            |
-| `--chat-photo-max-width`        | `260px`                                           | 聊天照片气泡最宽                                                                      |
-| `--chat-photo-max-height`       | `320px`                                           | 聊天照片最高（theme.ts 的 CHAT_PHOTO_MAX_HEIGHT 同步）                                |
-| `--chat-photo-min-width`        | `128px`                                           | 聊天照片最窄，超长竖图缩到这里后上下居中裁切                                          |
-| `--sheet-max-height`            | `80dvh`                                           | 底部面板最高                                                                          |
-| `--sheet-tall-height`           | `84dvh`                                           | 全部表情面板初始高                                                                    |
-| `--sheet-full-height`           | `calc(100dvh - var(--safe-top) - var(--space-4))` | 全部表情面板搜索或上拖时的高                                                          |
-| `--fx-big-size`                 | `64px`                                            | 表情动效大表情的格子（FEY-C-26）                                                      |
-| `--fx-big-font-size`            | `52px`                                            | 表情动效大表情字号                                                                    |
-| `--fx-ring-width`               | `3px`                                             | 超级回应蓄力细圈粗细                                                                  |
-| `--fx-dot-size`                 | `6px`                                             | 超级回应次数点                                                                        |
-| `--quota-slot-width`            | `72px`                                            | 表情面板次数行右侧留的空位宽（FEY-C-16）                                              |
-| `--quota-slot-height`           | `28px`                                            | 次数空位高                                                                            |
-| `--field-height`                | `50px`                                            | 表单输入框高                                                                          |
-| `--round-button-size`           | `40px`                                            | 输入栏里的相机圆钮、发送键；搜索框高                                                  |
-| `--tab-item-width / height`     | `80px / 52px`                                     | 入口栏里每个入口；快门外径取 80 − 4                                                   |
-| `--segmented-padding`           | `3px`                                             | 切换条内边距                                                                          |
-| `--control-size / stroke / dot` | `22px / 1.5px / 7px`                              | 单选圈、勾选框；关是 1.5 深描边，单选开是 7 主色环                                    |
-| `--switch-width / height`       | `51px / 31px`                                     | 开关                                                                                  |
-| `--quote-bar-width`             | `3px`                                             | 定向回复引用条左边的主色竖线                                                          |
-| `--grabber-width / height`      | `36px / 5px`                                      | 底部面板把手                                                                          |
-| `--empty-size / icon-size`      | `72px / 32px`                                     | 空状态的浅灰圆和里面的线条图标                                                        |
-| `--spinner-size`                | `16px`                                            | 按钮处理中的转圈；输入框出错行的 ⓘ                                                    |
-| `--pull-spinner-size`           | `22px`                                            | 下拉刷新的主色转圈（减少动态效果时换成同样大的静止刷新图标）                          |
-| `--pull-threshold`              | `64px`                                            | 下拉刷新拉过这么多出转圈（`gestures.ts` 的 `DRAG.pullThresholdPx` 同步）              |
-| `--toast-min-height`            | `48px`                                            | 提示条最小高                                                                          |
-| `--float-bottom`                | `max(--float-gap, --safe-bottom − 6px)`           | 悬浮栏（入口栏、输入栏、右下角主操作）离底（第 9 节）                                 |
-| `--safe-top`                    | `env(safe-area-inset-top, 0px)`                   | 顶部安全区，只在这里读 env()（第 9 节）                                               |
-| `--safe-bottom`                 | `env(safe-area-inset-bottom, 0px)`                | 底部安全区                                                                            |
-| `--safe-left`                   | `env(safe-area-inset-left, 0px)`                  | 左安全区                                                                              |
-| `--safe-right`                  | `env(safe-area-inset-right, 0px)`                 | 右安全区                                                                              |
+| 变量                            | 值                                                | 用途                                                                     |
+| ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------ |
+| `--navbar-height`               | `52px`                                            | 导航栏内容高（另加顶部安全区）                                           |
+| `--navbar-large-height`         | `56px`                                            | 入口首页大标题行高                                                       |
+| `--navbar-toolbar-height`       | `48px`                                            | 切换条 36 + 上 2 + 下 10                                                 |
+| `--segmented-height`            | `36px`                                            | “聊天 / 照片墙”切换条高（内边距 3）                                      |
+| `--tabbar-height`               | `60px`                                            | 悬浮入口栏胶囊高                                                         |
+| `--bar-inset`                   | `24px`                                            | 入口栏左右离屏边                                                         |
+| `--composer-height`             | `52px`                                            | 悬浮输入栏胶囊高，左右离屏边 12                                          |
+| `--float-gap`                   | `12px`                                            | 悬浮栏离底的最小距离；有底部横条时取 max(12, 安全区 − 6)                 |
+| `--tap-min`                     | `44px`                                            | 最小可点区                                                               |
+| `--icon-size`                   | `24px`                                            | 导航、入口栏图标                                                         |
+| `--icon-size-s`                 | `20px`                                            | 列表行、长按卡片、按钮里的图标                                           |
+| `--icon-size-l`                 | `48px`                                            | 空状态图标                                                               |
+| `--avatar-size`                 | `44px`                                            | 群聊列表头像                                                             |
+| `--avatar-size-s`               | `32px`                                            | 消息头像                                                                 |
+| `--avatar-size-xs`              | `20px`                                            | 署名行、导航栏成员叠放（24）                                             |
+| `--avatar-size-l`               | `64px`                                            | 主页头像                                                                 |
+| `--avatar-size-card`            | `28px`                                            | 照片墙卡头头像（`Avatar size="card"`）                                   |
+| `--badge-size`                  | `20px`                                            | 角标高和最小宽                                                           |
+| `--chip-height`                 | `28px`                                            | 回应胶囊、标签高（点按区由 tap-target 补到 44）                          |
+| `--fx-pill-height`              | `28px`                                            | 和回应胶囊同高                                                           |
+| `--quick-key-height`            | `44px`                                            | 长按卡片表情格 44×44                                                     |
+| `--quick-more-size`             | `36px`                                            | 长按卡片最后一格“＋”的浅灰圆                                             |
+| `--chip-padding-x`              | `10px`                                            | 回应胶囊左右内边距                                                       |
+| `--chip-add-width`              | `36px`                                            | 回应条末尾 🙂＋ 的宽                                                     |
+| `--super-border-width`          | `1.5px`                                           | 超级回应胶囊的主色描边                                                   |
+| `--progress-height`             | `4px`                                             | 照片上传进度条高                                                         |
+| `--sheet-row-height`            | `48px`                                            | 长按卡片、菜单面板的操作行                                               |
+| `--hairline`                    | `0.5px`                                           | 分隔线、栏描边                                                           |
+| `--border-width`                | `1px`                                             | 输入框边框                                                               |
+| `--focus-ring-width`            | `2px`                                             | 键盘焦点环（主色，离元素 2px）                                           |
+| `--blur-bar`                    | `18px`                                            | 玻璃栏模糊                                                               |
+| `--blur-veil`                   | `10px`                                            | 长按白纱模糊                                                             |
+| `--opacity-disabled`            | `0.4`                                             | 禁用                                                                     |
+| `--opacity-sending`             | `0.6`                                             | 发送中的气泡                                                             |
+| `--press-scale`                 | `0.97`                                            | 按住消息、卡片、按钮缩一下                                               |
+| `--press-scale-chip`            | `0.94`                                            | 按住回应胶囊缩一下                                                       |
+| `--pop-from-scale`              | `0.96`                                            | 长按卡片从消息处放出：0.96 → 1                                           |
+| `--content-max-width`           | `600px`                                           | 内容最宽，宽于 600 时居中                                                |
+| `--photo-aspect`                | `4 / 3`                                           | 照片占位比例                                                             |
+| `--viewfinder-aspect`           | `3 / 4`                                           | 拍照取景框比例                                                           |
+| `--photo-max-height`            | `480px`                                           | 照片墙、讨论页照片最高                                                   |
+| `--chat-photo-max-share`        | `0.65`                                            | 聊天照片气泡最宽占内容区的比例（FEY-C-58）                               |
+| `--chat-photo-max-width`        | `260px`                                           | 聊天照片气泡最宽                                                         |
+| `--chat-photo-max-height`       | `320px`                                           | 聊天照片最高（theme.ts 的 CHAT_PHOTO_MAX_HEIGHT 同步）                   |
+| `--chat-photo-min-width`        | `128px`                                           | 聊天照片最窄，超长竖图缩到这里后上下居中裁切                             |
+| `--sheet-max-height`            | `80dvh`                                           | 底部面板最高                                                             |
+| `--sheet-tall-height`           | `84dvh`                                           | 全部表情面板初始高                                                       |
+| `--sheet-full-height`           | `calc(100dvh - var(--safe-top) - var(--space-4))` | 全部表情面板搜索或上拖时的高                                             |
+| `--fx-big-size`                 | `64px`                                            | 表情动效大表情的格子（FEY-C-26）                                         |
+| `--fx-big-font-size`            | `52px`                                            | 表情动效大表情字号                                                       |
+| `--fx-ring-width`               | `3px`                                             | 超级回应蓄力细圈粗细                                                     |
+| `--fx-dot-size`                 | `6px`                                             | 超级回应次数点                                                           |
+| `--quota-slot-width`            | `72px`                                            | 表情面板次数行右侧留的空位宽（FEY-C-16）                                 |
+| `--quota-slot-height`           | `28px`                                            | 次数空位高                                                               |
+| `--field-height`                | `50px`                                            | 表单输入框高                                                             |
+| `--round-button-size`           | `40px`                                            | 输入栏里的相机圆钮、发送键；搜索框高                                     |
+| `--tab-item-width / height`     | `80px / 52px`                                     | 入口栏里每个入口；快门外径取 80 − 4                                      |
+| `--segmented-padding`           | `3px`                                             | 切换条内边距                                                             |
+| `--control-size / stroke / dot` | `22px / 1.5px / 7px`                              | 单选圈、勾选框；关是 1.5 深描边，单选开是 7 主色环                       |
+| `--switch-width / height`       | `51px / 31px`                                     | 开关                                                                     |
+| `--quote-bar-width`             | `3px`                                             | 定向回复引用条左边的主色竖线                                             |
+| `--grabber-width / height`      | `36px / 5px`                                      | 底部面板把手                                                             |
+| `--empty-size / icon-size`      | `72px / 32px`                                     | 空状态的浅灰圆和里面的线条图标                                           |
+| `--spinner-size`                | `16px`                                            | 按钮处理中的转圈；输入框出错行的 ⓘ                                       |
+| `--pull-spinner-size`           | `22px`                                            | 下拉刷新的主色转圈（减少动态效果时换成同样大的静止刷新图标）             |
+| `--pull-threshold`              | `64px`                                            | 下拉刷新拉过这么多出转圈（`gestures.ts` 的 `DRAG.pullThresholdPx` 同步） |
+| `--toast-min-height`            | `48px`                                            | 提示条最小高                                                             |
+| `--float-bottom`                | `max(--float-gap, --safe-bottom − 6px)`           | 悬浮栏（入口栏、输入栏、右下角主操作）离底（第 9 节）                    |
+| `--safe-top`                    | `env(safe-area-inset-top, 0px)`                   | 顶部安全区，只在这里读 env()（第 9 节）                                  |
+| `--safe-bottom`                 | `env(safe-area-inset-bottom, 0px)`                | 底部安全区                                                               |
+| `--safe-left`                   | `env(safe-area-inset-left, 0px)`                  | 左安全区                                                                 |
+| `--safe-right`                  | `env(safe-area-inset-right, 0px)`                 | 右安全区                                                                 |
 
 ## 6. 组件
 
@@ -286,8 +298,9 @@
 | `List` / `Row` / `RowAction` / `CheckRow` / `RadioRow`                                                                                                                                                                                                                                                     | `src/ui/List.tsx`      | 分组列表；`Row` 传 `to` 时整行可点并带箭头，传 `onClick` 时整行是立即执行的就地操作（从主页隐藏、移除、选暗号、展开其余几人，再传 `selected` 是切换），`tone="danger"` 用于危险操作、`tone="accent"` 用于展开这类页内操作行；行尾文字按钮（撤销、复制、发短信）用 `RowAction` 放进 `trailing`，可并排几个，只有图形的（✕）传 `icon` 和 `label`，点按区补足 44×44；行尾有两个按钮时说明行自动换行不截断；勾选行用 `CheckRow`（可带头像、行尾状态），单选行（发照片选群、写进谁的主页）用 `RadioRow`，不能选的传 `disabled` 整行置灰；点了就保存的开关（群设置里“让本群朋友把话送到我主页”）用 `SwitchRow`（整行是 `role="switch"`，失败原因放进 `detail`）                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `Section`                                                                                                                                                                                                                                                                                                  | `src/ui/Section.tsx`   | 带小标题的一段                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `Avatar`、`PhotoBox`、`PhotoImage`、`PhotoFailed`、`Segmented`、`FloatingLink`、`Chip`、`ChipStrip`、`Badge`、`Button`、`ButtonLink`、`FailableAction`、`FilePick`、`TextAction`、`SendState`、`RetryState`、`Caption`、`Empty`、`Field`、`Quote`、`CodeBlock`、`ErrorText`、`Card`、`Note`、`SearchField` | `src/ui/atoms.tsx`     | 头像、照片占位、真实照片（`onError` 时换成 `PhotoFailed`：图位上“图片没加载出来 ↻ 重试”）、两段等宽切换（当前段实底高亮，点了立即切换）、浮在右下角的主操作（照片墙“📷 发照片”，内容底部自动留出它的高度）、胶囊（传 `onClick` 为按钮，再传 `selected` 为切换按钮；只有图形时传 `label`；传 `onRemove` 为可去掉的一项）、一行胶囊入口（“关于我”顶部：不换行，放得下时居中，放不下时整行横着滑）、角标、按钮（`variant="danger"` 只用于确认危险操作）、按钮连同紧挨在它上方的失败原因（几个按钮叠放时用）、打开相机或相册的按钮、行内小文字按钮（回复、重试、删除）、发送中和没发出去的原位状态、操作失败的原位提示和重试（点表情失败、没生成、没发出）、点一下弹出的字幕（暗号含义）、空状态、表单字段（传 `onChange` 可编辑，`multiline` 多行，`action` 右侧按钮，`hideLabel` 标签只给读屏，`type` 为 `email` / `password` 时是邮箱或密码框）、带署名或出处说明（`note`）的引用（`image` 放照片缩略图，举报页认出举报的是哪张）、只显示一次的码、出错按钮旁的失败原因、带标题和按钮组的卡片（进群提示、拉我进群）、时间线居中的一行事实、带放大镜的搜索框 |
-| `Sheet`                                                                                                                                                                                                                                                                                                    | `src/ui/Sheet.tsx`     | 从底部弹出的面板（长按操作面板、全部表情面板、进群后的邀请提示）：可带 `title`、`detail`（一句正文）；点面板外面、按 Esc、按系统返回、从把手下拖都会关闭，按内容高的面板在顶部往下滑也关闭（跟手，过 1/3 高或甩得快才关，否则弹回）；面板里的“取消”用 `useSheetDismiss()` 关，和点外面一样先滑出；`scrim="clear"` 后面不压暗，`size` 固定高；超高时面板里滚动。危险操作的确认（撤回、退群、屏蔽）用 `ConfirmSheet`（一句问话、可选的连带影响，左“取消”右红色确认，失败原因在确认按钮上方）；点 ⋯ 弹出的一组操作用 `MenuSheet`（列表卡片加“取消”）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `EmojiGrid`                                                                                                                                                                                                                                                                                                | `src/ui/EmojiGrid.tsx` | 表情按钮网格，每格不小于 44×44，放不下就少一列；另有 8 列密排、快捷方块、暗号两列三种排法                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Sheet`                                                                                                                                                                                                                                                                                                    | `src/ui/Sheet.tsx`     | 从底部弹出的面板（全部表情面板、进群后的邀请提示）：可带 `title`、`detail`（一句正文）；点面板外面、按 Esc、按系统返回、从把手下拖都会关闭，按内容高的面板在顶部往下滑也关闭（跟手，过 1/3 高或甩得快才关，否则弹回）；面板里的“取消”用 `useSheetDismiss()` 关，和点外面一样先滑出；`scrim="clear"` 后面不压暗，`size` 固定高；超高时面板里滚动。危险操作的确认（撤回、退群、屏蔽）用 `ConfirmSheet`（一句问话、可选的连带影响，左“取消”右红色确认，失败原因在确认按钮上方）；点 ⋯ 弹出的一组操作用 `MenuSheet`（列表卡片加“取消”）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `EmojiGrid`                                                                                                                                                                                                                                                                                                | `src/ui/EmojiGrid.tsx` | 表情按钮网格，每格不小于 44×44，放不下就少一列；另有 8 列密排、长按卡片的一行 8 格（`quick`，暗号格浅主色底，最后一格“＋”）、暗号两列三种排法                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `PressCard` / `PressVeil`                                                                                                                                                                                                                                                                                  | `src/ui/PressCard.tsx` | 长按消息、照片、评论弹出的卡片（第 6.9 节）：贴着被长按的那一条（`anchor`），下方放不下翻到上方；`danger` 是单独一块的举报或撤回；按 Esc、系统返回、点白纱关闭。`PressVeil` 是后面的白纱，被长按的那一行加 `data-focused` 浮在白纱上面                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `Composer`                                                                                                                                                                                                                                                                                                 | `src/ui/Composer.tsx`  | 底部输入条（放进 `Page` 的 `footer`），可带左侧按钮和定向回复的引用条（`quote.cancelLabel` 改 ✕ 的读屏名称）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Icon`                                                                                                                                                                                                                                                                                                     | `src/ui/Icon.tsx`      | 线条图标，颜色跟随文字                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
@@ -341,27 +354,27 @@
 | 长按中            | 浮起：`shadow-lift`，其余内容盖白纱                                              |
 | 照片 · 正常       | 不加内边距，圆角 20，宽高规则沿用 FEY-C-58（最宽 65% / 260，最高 320，最窄 128） |
 | 照片 · 加载中     | `image-a/b` 斜纹                                                                 |
-| 照片 · 上传中     | 底部 4 高进度条（白 60% 轨、主色进度）                                           |
+| 照片 · 上传中     | 底部 4 高进度条（白 60% 轨、主色进度，`<progress>`），下面仍写“上传中 N%”        |
 | 照片 · 没加载出来 | `surface` 底，中间 ↻ + “图片没加载出来”，点了重试                                |
 
-照片下面的配文是一个别人的气泡，紧贴照片（间距 4）。
+照片下面的配文是一个文字气泡，紧贴照片（间距 4），按字数收窄、最宽和照片一样宽；别人的照片是浅灰气泡，自己的照片是主色气泡。群聊里照片下面仍有“💬 N 条评论”入口。
 
 ### 6.5 照片墙卡片（`photoWall`）
 
-卡头：头像 28、名字 14/600、时间 12 `text-tertiary`、右边 ⋯（点按区 44）。照片通栏（页面内边距内）、圆角 20、高度按原图比例（最高 `--photo-max-height`）。配文 15/1.45。底行：左回应条，右评论图标 + 条数（没有评论时只留图标）。卡片之间 28，不加底色和描边。新照片提示是浮在顶部的白胶囊（`shadow-2`，主色字“↑ 3 张新照片”）。
+卡头：头像 28、名字 14/600、时间 12 `text-tertiary`、右边 ⋯（点按区 44）。照片通栏（页面内边距内）、圆角 20、高度按原图比例（最高 `--photo-max-height`）。配文 15/1.45，在照片下面。底行：左回应条，右评论图标 + 条数（没有评论时只留图标），点了进讨论页。底行下面保留评论缩略（最新两条、“共 N 条评论 ›”、“写评论…”，FEY-C-29 v1.2 第 5.1 节），放在浅灰圆角块里。卡片之间 28，不加底色和描边。新照片提示是浮在顶部的白胶囊（`shadow-2`，主色字“↑ 3 张新照片”）。
 
 ### 6.6 回应条 `ReactionBar`、暗号
 
-| 状态       | 样子                                                                       |
-| ---------- | -------------------------------------------------------------------------- |
-| 别人的回应 | 胶囊高 28，`surface` 底，表情 14 + 数字 12/600 `text-secondary`            |
-| 自己点过   | `accent-soft` 底、`accent-text` 字                                         |
-| 超级回应   | `super-soft` 白底、1.5px `super-border` 描边、`super-text` 字，数字前加 ✦  |
-| 刚加上     | 放大 1.08 + 外圈 5px `accent-soft`，600ms 回落（`--ease-spring`）          |
-| 按下       | 缩 0.94，底 `surface-pressed`                                              |
-| 没回应上   | 1px `danger` 描边、红字，点了重试                                          |
-| ＋         | 有回应时只在末尾出现（36 宽的 ☺＋），没回应时整条不显示（FEY-C-27）        |
-| 暗号       | `codeword-soft` 底、`codeword-text` 字 15/600，圆角 20；回声 🦦 只在气泡外 |
+| 状态       | 样子                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 别人的回应 | 胶囊高 28，`surface` 底，表情 14 + 数字 12/600 `text-secondary`                                                                           |
+| 自己点过   | `accent-soft` 底、`accent-text` 字                                                                                                        |
+| 超级回应   | `super-soft` 白底、1.5px `super-border` 描边、`super-text` 字，前面加 ✦                                                                   |
+| 刚加上     | 放大 1.08 + 外圈 5px `accent-soft`，600ms 回落（`--ease-spring`）                                                                         |
+| 按下       | 缩 0.94，底 `surface-pressed`                                                                                                             |
+| 没回应上   | 1px `danger` 描边、红字，点了重试                                                                                                         |
+| ＋         | 有回应时只在末尾出现（36 宽的 ☺＋），没回应时整条不显示（FEY-C-27）                                                                       |
+| 暗号       | `codeword-soft` 底、`codeword-text` 字 15/600，圆角 20；回声 🦦 只在气泡外；回应条上的暗号胶囊也是 `codeword-soft` 底、`codeword-text` 字 |
 
 胶囊的点按区由 `tap-target` 补到 44；回应条容器不要 `overflow: hidden`。
 
@@ -383,13 +396,13 @@
 
 ### 6.9 底部面板 `Sheet` / `MenuSheet` / `ConfirmSheet`、长按卡片
 
-| 种类                         | 样子                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 底部面板                     | `surface-raised` 白，顶角 28，把手 36×5（`border` 色），`shadow-3`；后面 `scrim`；可带标题 17/600 居中和一句正文；超高时面板里滚动，最高 `--sheet-max-height`                                                                                                                                                                                                                                                                                                           |
-| 菜单面板（点 ⋯）             | 一组操作放在 `surface` 列表卡片里（危险项红字放最后），下面单独一个“取消”次按钮                                                                                                                                                                                                                                                                                                                                                                                         |
-| 确认面板                     | 一句问话（标题）+ 可选的连带影响（正文 `text-secondary`）+ 左“取消”次按钮、右红色确认；失败原因在确认按钮上方                                                                                                                                                                                                                                                                                                                                                           |
-| 全部表情面板                 | 初始 84dvh，搜索或上拖时几乎全屏；搜索框、本群暗号、常用、8 列表情（每格 ≥ 44）                                                                                                                                                                                                                                                                                                                                                                                         |
-| 长按卡片（消息、照片、评论） | 不是底部面板，是贴着消息的浮层（FEY-C-69 定稿）：背景盖 `veil` 白纱 + `--blur-veil`，被按的消息浮起（`shadow-lift`）。消息下方一张白卡（圆角 20、`shadow-3`）：第一行 8 格（6 个常用表情、本群暗号、＋全部表情），每格 44×44，行左右内边距 3；下面是“回复 / 写进朋友主页 / 保存图片（照片）或复制（文字）”，每行 48、右边 20 图标。**举报单独一块**，在卡片下面，隔 8，红字带旗子。消息在屏幕下半部、放不下时整张翻到消息上方，顺序倒过来（举报在最上，表情行贴着消息） |
+| 种类                         | 样子                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 底部面板                     | `surface-raised` 白，顶角 28，把手 36×5（`border` 色），`shadow-3`；后面 `scrim`；可带标题 17/600 居中和一句正文；超高时面板里滚动，最高 `--sheet-max-height`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 菜单面板（点 ⋯）             | 一组操作放在 `surface` 列表卡片里（危险项红字放最后），下面单独一个“取消”次按钮                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 确认面板                     | 一句问话（标题）+ 可选的连带影响（正文 `text-secondary`）+ 左“取消”次按钮、右红色确认；失败原因在确认按钮上方                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 全部表情面板                 | 初始 84dvh，搜索或上拖时几乎全屏；搜索框、本群暗号、常用、8 列表情（每格 ≥ 44）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 长按卡片（消息、照片、评论） | 不是底部面板，是贴着消息的浮层（FEY-C-69 定稿）：背景盖 `veil` 白纱 + `--blur-veil`，被按的消息浮起（`shadow-lift`）。消息下方一张白卡（圆角 20、`shadow-3`）：第一行 8 格（6 个常用表情、本群暗号、＋全部表情），每格 44×44，行左右内边距 3；下面是“回复 / 写进朋友主页 / 保存图片（照片）或复制（文字）”，每行 48、右边 20 图标。**举报单独一块**，在卡片下面，隔 8，红字带旗子。消息在屏幕下半部、放不下时整张翻到消息上方，顺序倒过来（举报在最上，表情行贴着消息）；上下都放不下（很高的照片）时先把页面往上推，推不动时卡片压住消息下半截，卡片本身不出屏。卡片和消息隔 12，卡片跟着页面内容走。常用表情是我最近用过的、再用默认的补（❤️ 😂 🔥 👍 😮 😭 🎉），本群第一个暗号单独一格（浅主色底）；本群没有暗号时常用表情 7 个。自己的消息“撤回”和举报一样单独一块；其余操作按原规则（自己的多写进朋友主页、管理回应）。“双击用的表情”不在卡片里写，放在全部表情面板的列表里（“双击用的表情 ❤️”一行，点了选） |
 
 ### 6.10 列表行 `List` / `Row` / `CheckRow` / `RadioRow` / `SwitchRow`
 

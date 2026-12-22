@@ -126,7 +126,7 @@ async function openChat(page: Page) {
   return { calls, bubble };
 }
 
-test("长按消息 0.45 秒出操作面板、整行高亮；按住不够就松手不出；返回关上", async ({ page }) => {
+test("长按消息 0.45 秒出贴着消息的操作卡片、这一条浮在白纱上；按住不够就松手不出；返回关上", async ({ page }) => {
   const { bubble } = await openChat(page);
   await touch(page, bubble, 250);
   await page.waitForTimeout(400);
@@ -135,11 +135,28 @@ test("长按消息 0.45 秒出操作面板、整行高亮；按住不够就松�
   await expect(page.getByRole("dialog", { name: "操作" })).toBeVisible();
   await expect(page.locator(".message[data-focused]")).toHaveCount(1);
   await expect(page.getByRole("dialog").getByRole("button", { name: "举报" })).toBeVisible();
-  // 导航栏只调淡里面的标题和切换，半透明的底不跟着变淡，下面的内容不透上来（FEY-C-42）
-  const navbar = page.locator(".navbar");
-  await expect(navbar).toHaveCSS("opacity", "1");
-  await expect(navbar.locator(".navbar__title")).toHaveCSS("opacity", "0.35");
-  await expect(navbar.locator(".navbar__toolbar")).toHaveCSS("opacity", "0.35");
+  // 其余内容（连同导航栏）盖白纱，被长按的那条浮在白纱上面，卡片在最上面（规范第 6.9 节，FEY-C-74）
+  const veil = page.locator(".press-veil");
+  await expect(veil).toBeVisible();
+  await expect(veil).toHaveCSS("background-color", "rgba(255, 255, 255, 0.72)");
+  const layers = await page.evaluate(() =>
+    [".navbar", ".press-veil", ".message[data-focused]", ".press-card"].map(
+      (selector) => Number(getComputedStyle(document.querySelector(selector) as Element).zIndex) || 0,
+    ),
+  );
+  expect(layers).toEqual([40, 60, 70, 80]);
+  // 卡片贴着消息（下方放不下时翻到上方），隔 12，不出屏（等放出的动画播完再量）
+  await page.waitForTimeout(300);
+  const [message, card] = await Promise.all([
+    page.locator(".message[data-focused]").boundingBox(),
+    page.locator(".press-card").boundingBox(),
+  ]);
+  if (!message || !card) throw new Error("看不到消息或卡片");
+  const below = card.y >= message.y + message.height;
+  const gap = below ? card.y - (message.y + message.height) : message.y - (card.y + card.height);
+  expect(Math.round(gap)).toBe(12);
+  expect(card.y).toBeGreaterThanOrEqual(0);
+  expect(card.y + card.height).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0);
   await page.goBack();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/groups\/g1$/);

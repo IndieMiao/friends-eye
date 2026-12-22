@@ -243,7 +243,8 @@ export const CAPTION_MS = TAGLINE_MS;
  */
 export interface ReactionFx {
   pick: (emoji: string, codeword: CodewordMeaning | null) => void;
-  quick: (emoji: string, codeword: CodewordMeaning | null) => void;
+  /** from：双击的落点（视口坐标），大表情从这里弹出、落进回应条。 */
+  quick: (emoji: string, codeword: CodewordMeaning | null, from?: { x: number; y: number }) => void;
   /** 面板里的表情长按蓄力发超级回应；panelSend 在发出前关面板。 */
   press: (emoji: string, codeword: CodewordMeaning | null, panelSend?: () => void) => PressProps;
 }

@@ -29,6 +29,8 @@ interface PhotoPostProps {
    * bubble：群聊的聊天模式，和文字消息一样的气泡，别人的在左、自己的在右（FEY-C-58）。
    */
   layout?: "card" | "bubble";
+  /** 群聊里紧跟在同一个人上一条后面：不再显示头像和名字，和上一条只隔 4（规范第 5 节）。 */
+  follow?: boolean;
 }
 
 /**
@@ -53,6 +55,7 @@ export function PhotoPost({
   gestures = true,
   itemId,
   layout = "card",
+  follow = false,
 }: PhotoPostProps) {
   const { navigate } = useRouter();
   const discussion = pathTo("photo", { groupId: photo.groupId, photoId: photo.id });
@@ -80,6 +83,8 @@ export function PhotoPost({
       <Bubble
         mine={mine}
         author={photo.author.nickname}
+        authorId={photo.author.id}
+        follow={follow}
         itemId={itemId}
         message={message}
         photo
@@ -101,7 +106,7 @@ export function PhotoPost({
           alt={label}
           fit="bubble"
         />
-        {photo.caption ? <span className="message__caption">{photo.caption}</span> : null}
+        {photo.caption ? <PhotoCaption text={photo.caption} /> : null}
       </Bubble>
     );
   }
@@ -155,6 +160,7 @@ export function PendingPhotoPost({
   nickname,
   onImageLoad,
   layout = "card",
+  follow = false,
 }: {
   entry: PhotoEntry;
   nickname: string;
@@ -162,6 +168,8 @@ export function PendingPhotoPost({
   onImageLoad?: (() => void) | undefined;
   /** bubble：群聊的聊天模式，靠右的气泡（FEY-C-58）；照片墙仍是照片卡。 */
   layout?: "card" | "bubble";
+  /** 紧跟在我自己的上一条后面。 */
+  follow?: boolean;
 }) {
   const message = useMessageRow({
     groupId: entry.groupId,
@@ -183,11 +191,16 @@ export function PendingPhotoPost({
   );
   if (layout === "bubble")
     return (
-      <Bubble mine author="" state={entry.status} message={message} photo foot={state}>
+      <Bubble mine author="" follow={follow} state={entry.status} message={message} photo foot={state}>
         {entry.previewUrl ? (
-          <PhotoImage src={entry.previewUrl} alt={entry.caption || "照片"} onLoad={onImageLoad} fit="bubble" />
+          <span className="message__frame">
+            <PhotoImage src={entry.previewUrl} alt={entry.caption || "照片"} onLoad={onImageLoad} fit="bubble" />
+            {entry.status === "sending" ? (
+              <progress className="message__progress" value={entry.progress} max={100} aria-hidden="true" />
+            ) : null}
+          </span>
         ) : null}
-        {entry.caption ? <span className="message__caption">{entry.caption}</span> : null}
+        {entry.caption ? <PhotoCaption text={entry.caption} /> : null}
       </Bubble>
     );
   return (
@@ -210,6 +223,15 @@ export function PendingPhotoPost({
 
 type MessageRowParts = ReturnType<typeof useMessageRow>;
 
+/** 照片下面的配文：一个紧贴照片（隔 4）的文字气泡，按字数收窄，最宽和照片一样宽、跟着折行（规范第 6.4 节）。 */
+function PhotoCaption({ text }: { text: string }) {
+  return (
+    <span className="message__caption">
+      <span className="message__caption-text">{text}</span>
+    </span>
+  );
+}
+
 /**
  * 聊天里的一条消息：别人的带头像和名字，自己的靠右。气泡是消息区，长按出操作面板、双击快速回应。
  * 照片气泡（photo）里是照片和配文，传 to 时单击进讨论页（FEY-C-58）。
@@ -217,6 +239,8 @@ type MessageRowParts = ReturnType<typeof useMessageRow>;
 function Bubble({
   mine,
   author,
+  authorId,
+  follow = false,
   state,
   itemId,
   message,
@@ -227,6 +251,10 @@ function Bubble({
 }: {
   mine: boolean;
   author: string;
+  /** 作者编号：头像按它取色。 */
+  authorId?: string | undefined;
+  /** 紧跟在同一个人上一条后面：头像留位不显示，不写名字。 */
+  follow?: boolean;
   state?: string | undefined;
   itemId?: string | undefined;
   message: MessageRowParts;
@@ -242,13 +270,14 @@ function Bubble({
       className="message"
       data-ui={photo ? "photo-bubble" : undefined}
       data-mine={mine || undefined}
+      data-follow={follow || undefined}
       data-state={state}
       data-item-id={itemId}
       {...message.row}
     >
-      {mine ? null : <Avatar name={author} size="s" />}
+      {mine ? null : <Avatar name={author} id={authorId} size="s" />}
       <div className="message__stack">
-        {mine ? null : <span className="message__author">{author}</span>}
+        {mine || follow ? null : <span className="message__author">{author}</span>}
         {to ? (
           <Link to={to} className={className} aria-haspopup="dialog" {...message.area}>
             {children}
@@ -266,7 +295,16 @@ function Bubble({
 }
 
 /** 一条文字消息；自己发的靠右、不显示名字。有回应时气泡下方是回应条。 */
-export function TextBubble({ item, mine }: { item: TextTimelineItem; mine: boolean }) {
+export function TextBubble({
+  item,
+  mine,
+  follow = false,
+}: {
+  item: TextTimelineItem;
+  mine: boolean;
+  /** 紧跟在同一个人上一条后面。 */
+  follow?: boolean;
+}) {
   const message = useMessageRow({
     groupId: item.groupId,
     target: { type: "message", id: item.id },
@@ -277,14 +315,22 @@ export function TextBubble({ item, mine }: { item: TextTimelineItem; mine: boole
     text: item.text,
   });
   return (
-    <Bubble mine={mine} author={item.author.nickname} itemId={item.id} message={message} foot={message.strip}>
+    <Bubble
+      mine={mine}
+      author={item.author.nickname}
+      authorId={item.author.id}
+      follow={follow}
+      itemId={item.id}
+      message={message}
+      foot={message.strip}
+    >
       {item.text}
     </Bubble>
   );
 }
 
 /** 正在发或没发出去的文字消息，状态写在气泡下方。长按只能复制文字，双击没有反应（还不能回应）。 */
-export function PendingTextBubble({ entry }: { entry: MessageEntry }) {
+export function PendingTextBubble({ entry, follow = false }: { entry: MessageEntry; follow?: boolean }) {
   const message = useMessageRow({
     groupId: entry.groupId,
     target: { type: "message", id: entry.clientId },
@@ -298,6 +344,7 @@ export function PendingTextBubble({ entry }: { entry: MessageEntry }) {
     <Bubble
       mine
       author=""
+      follow={follow}
       state={entry.status}
       message={message}
       foot={

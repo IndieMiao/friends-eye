@@ -1,14 +1,15 @@
 import type { PhotoFeedItem } from "@friends-eye/shared";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { fetchMe } from "../api/account.js";
 import { fetchPhotoFeed } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
 import { useLoad } from "../api/useLoad.js";
 import { Page } from "../app/Page.js";
-import { Button, Empty } from "../ui/atoms.js";
+import { Button, Empty, Skeleton } from "../ui/atoms.js";
 import { SignInForm } from "./account.js";
 import { PhotoPost } from "./chatParts.js";
 import { MessageActionsProvider } from "./messageRow.js";
+import { LoadFailed } from "./parts.js";
 
 type FeedState =
   | { state: "loading" }
@@ -64,22 +65,17 @@ export function PhotosPage() {
     });
   };
 
-  let body = null;
+  let body: ReactNode = <Skeleton variant="cards" rows={2} />;
   if (feed.state === "error" && feed.failure.error.error === "network") {
     body = (
-      <>
-        <Empty>网络连不上</Empty>
-        <div className="actions">
-          <Button variant="secondary" onClick={() => setRound((value) => value + 1)}>
-            重试
-          </Button>
-        </div>
-      </>
+      <LoadFailed network retry={() => setRound((value) => value + 1)} icon="image">
+        没有照片
+      </LoadFailed>
     );
   } else if (feed.state === "error") {
-    body = feed.failure.status === 401 ? <SignInForm /> : <Empty>没有照片</Empty>;
+    body = feed.failure.status === 401 ? <SignInForm /> : <Empty icon="image">没有照片</Empty>;
   } else if (feed.state === "ok" && feed.photos.length === 0) {
-    body = <Empty>没有照片</Empty>;
+    body = <Empty icon="image">没有照片</Empty>;
   } else if (feed.state === "ok") {
     // 撤回了自己的照片：照片流里不再列出（I3）。
     const withdrawn = (target: { id: string }) =>
