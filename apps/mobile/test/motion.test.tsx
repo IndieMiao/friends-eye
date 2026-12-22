@@ -72,6 +72,12 @@ function SheetHost({ onClose, refuse = false }: { onClose: () => void; refuse?: 
   ) : null;
 }
 
+/** 列表读到以后，页面登记下拉刷新的 effect 也跑完（不然第一下触摸没人接）。 */
+async function settleEffects() {
+  await waitFor(() => expect(document.querySelector(".pull-refresh")).not.toBeNull());
+  await act(async () => {});
+}
+
 beforeEach(() => {
   window.scrollTo = vi.fn();
   Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
@@ -322,6 +328,7 @@ describe("下拉刷新（规范第 7 节）", () => {
     vi.stubGlobal("navigator", { ...navigator, vibrate });
     openAt("/chats");
     await screen.findByRole("list", { name: "群聊" });
+    await settleEffects();
     const page = document.querySelector<HTMLElement>(".page");
     if (!page) throw new Error("没有页面");
     const reads = () => server.calls.filter((call) => call.key === "GET /api/groups").length;
@@ -353,6 +360,7 @@ describe("下拉刷新（规范第 7 节）", () => {
     const server = fakeServer({ "GET /api/groups": MY_GROUPS, "GET /api/pulls": { body: { pulls: [] } } });
     openAt("/chats");
     await screen.findByRole("list", { name: "群聊" });
+    await settleEffects();
     const page = document.querySelector<HTMLElement>(".page");
     if (!page) throw new Error("没有页面");
     touch("touchstart", document.body, 200, 200, 0);
@@ -372,6 +380,7 @@ describe("下拉刷新（规范第 7 节）", () => {
     const server = fakeServer({ "GET /api/groups": MY_GROUPS, "GET /api/pulls": { body: { pulls: [] } } });
     openAt("/chats");
     await screen.findByRole("list", { name: "群聊" });
+    await settleEffects();
     Object.defineProperty(window, "scrollY", { configurable: true, value: 120 });
     drag(document.body, [200, 200], [200, 400]);
     expect(server.calls.filter((call) => call.key === "GET /api/groups")).toHaveLength(1);

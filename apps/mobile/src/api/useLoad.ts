@@ -21,11 +21,11 @@ export function useLoad<T>(load: () => Promise<ApiResult<T>>, key: string): [Loa
     load().then((response) => {
       if (!live) return;
       setResult(response.ok ? { state: "ok", data: response.data } : { state: "error", failure: response });
-      for (const resolve of settled) resolve();
+      for (const resolve of settled.splice(0)) resolve();
     });
     return () => {
       live = false;
-      // 这次没读完就又要重读：交给下一次。
+      // 这次没读完就又要重读：没结束的交给下一次。
       waiting.current.unshift(...settled);
     };
   }, [key, round]);

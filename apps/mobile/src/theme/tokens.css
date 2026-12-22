@@ -351,6 +351,8 @@
   /* 骨架屏：加载超过这么久才出，微光一轮多久（规范第 6.12 节） */
   --delay-skeleton: 300ms;
   --duration-shimmer: 1.2s;
+  /* 转圈一圈：按钮处理中、下拉刷新 */
+  --duration-spin: 1.2s;
   /* 超级回应蓄满后的发光脉冲、下一个次数点的闪烁（FEY-C-16，原样） */
   --duration-fx-pulse: 500ms;
   --duration-fx-blink: 400ms;
