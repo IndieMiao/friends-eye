@@ -41,7 +41,8 @@ export function useCommentRow(options: CommentOptions) {
   const scope = useReactionScope(groupId, { type: "comment", id: comment.id }, comment.reactions);
   const { navigate } = useRouter();
   const [sheet, setSheet] = useState<"actions" | "emoji" | "withdraw" | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  // 出错的（没复制成功、没保存成功）用出错样式，规范第 6.12 节。
+  const [toast, setToast] = useState<{ text: string; tone: "default" | "error" } | null>(null);
   const row = useRef<HTMLDivElement>(null);
   const latest = useRef(options);
   latest.current = options;
@@ -100,7 +101,12 @@ export function useCommentRow(options: CommentOptions) {
       key: "copy",
       icon: "copy",
       label: "复制",
-      run: run(() => void copyText(text).then((ok) => setToast(ok ? "已复制" : "没复制成功"))),
+      run: run(
+        () =>
+          void copyText(text).then((ok) =>
+            setToast(ok ? { text: "已复制", tone: "default" } : { text: "没复制成功", tone: "error" }),
+          ),
+      ),
     };
     const withdraw: MessageAction = {
       key: "withdraw",
@@ -126,7 +132,7 @@ export function useCommentRow(options: CommentOptions) {
     overlays: (
       <>
         {react ? <ReactionCaption scope={scope} /> : null}
-        {toast ? <Toast>{toast}</Toast> : null}
+        {toast ? <Toast tone={toast.tone}>{toast.text}</Toast> : null}
         {sheet === "withdraw" ? (
           <WithdrawSheet
             target={{ kind: "comment", groupId, photoId, id: comment.id }}

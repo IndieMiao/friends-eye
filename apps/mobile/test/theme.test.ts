@@ -266,6 +266,18 @@ describe("浅色主题与设计变量", () => {
     expect(placed?.body).not.toMatch(/(?<![-\w])(width|right):/);
   });
 
+  it("玻璃模糊不带前缀的写在带前缀的后面：CSS 压缩把两者当成同一属性，只留后写的那个（FEY-C-73）", () => {
+    const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
+    const blurred = rules.filter((rule) => rule.body.includes("backdrop-filter"));
+    expect(blurred.length).toBeGreaterThan(0);
+    for (const rule of blurred) {
+      const prefixed = rule.body.indexOf("-webkit-backdrop-filter");
+      const plain = rule.body.search(/(?<![-\w])backdrop-filter:/);
+      expect(plain, rule.selectors.join(", ")).toBeGreaterThan(-1);
+      if (prefixed > -1) expect(plain, rule.selectors.join(", ")).toBeGreaterThan(prefixed);
+    }
+  });
+
   it("页面不写内联样式", () => {
     for (const file of walk(srcRoot).filter((path) => path.endsWith(".tsx"))) {
       expect(readFileSync(file, "utf8"), relative(srcRoot, file)).not.toMatch(/style=\{/);

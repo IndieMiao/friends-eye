@@ -119,7 +119,8 @@ export function useMessageRow(options: MessageOptions) {
   const { navigate } = useRouter();
   const { reply, withdrawn } = useContext(MessageActionsContext);
   const [sheet, setSheet] = useState<"actions" | "emoji" | "withdraw" | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  // 出错的（没复制成功、没保存成功）用出错样式，规范第 6.12 节。
+  const [toast, setToast] = useState<{ text: string; tone: "default" | "error" } | null>(null);
   const row = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -159,7 +160,12 @@ export function useMessageRow(options: MessageOptions) {
           key: "copy",
           icon: "copy",
           label: "复制文字",
-          run: run(() => void copyText(text).then((ok) => setToast(ok ? "已复制" : "没复制成功"))),
+          run: run(
+            () =>
+              void copyText(text).then((ok) =>
+                setToast(ok ? { text: "已复制", tone: "default" } : { text: "没复制成功", tone: "error" }),
+              ),
+          ),
         }
       : null;
     if (!sent) return [copy ? [copy] : []];
@@ -197,7 +203,12 @@ export function useMessageRow(options: MessageOptions) {
             run: run(
               () =>
                 void saveImage(photo).then((result) => {
-                  if (result !== "cancelled") setToast(result === "saved" ? "已保存到相册" : "没保存成功");
+                  if (result !== "cancelled")
+                    setToast(
+                      result === "saved"
+                        ? { text: "已保存到相册", tone: "default" }
+                        : { text: "没保存成功", tone: "error" },
+                    );
                 }),
             ),
           }
@@ -243,7 +254,7 @@ export function useMessageRow(options: MessageOptions) {
     overlays: (
       <>
         <ReactionCaption scope={scope} />
-        {toast ? <Toast>{toast}</Toast> : null}
+        {toast ? <Toast tone={toast.tone}>{toast.text}</Toast> : null}
         {sheet === "withdraw" ? (
           <WithdrawSheet
             target={

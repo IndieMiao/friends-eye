@@ -404,6 +404,25 @@ describe("长按消息：高亮，从底部弹出操作面板（FEY-C-29 v1.2 �
     // 画面上看得见的轻提示，不是只给读屏的暗号字幕
     expect(toast.className).toBe("toast");
   });
+
+  it("复制失败时提示条用出错样式（浅红底、ⓘ），不显示成功的 ✓（FEY-C-73）", async () => {
+    const writeText = vi.fn(async () => {
+      throw new Error("denied");
+    });
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    serve([], { "POST /api/groups/g1/messages": "network" });
+    openAt("/groups/g1");
+    await screen.findByText("没有消息");
+    fireEvent.change(screen.getByLabelText("发消息"), { target: { value: "到山脚了" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await screen.findByText(/没发出去|网络/);
+    await longPress(bubble("到山脚了"));
+    fireEvent.click(within(panel()).getByRole("button", { name: "复制文字" }));
+    const toast = await screen.findByText("没复制成功");
+    const bar = toast.closest(".toast") as HTMLElement;
+    expect(bar.getAttribute("data-tone")).toBe("error");
+    expect(bar.getAttribute("role")).toBe("alert");
+  });
 });
 
 describe("双击消息：快速回应（第 4 节）", () => {

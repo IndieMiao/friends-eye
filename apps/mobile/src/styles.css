@@ -107,8 +107,8 @@ a {
 .navbar[data-scrolled] {
   background: var(--color-overlay);
   box-shadow: 0 var(--hairline) 0 var(--color-border);
-  backdrop-filter: blur(var(--blur-bar));
   -webkit-backdrop-filter: blur(var(--blur-bar));
+  backdrop-filter: blur(var(--blur-bar));
 }
 
 /* 导航栏标题下面再带一行（群聊“聊天 / 照片墙”切换），一起固定在顶部 */
@@ -308,8 +308,8 @@ html:has(.page[data-tone="preview"]) body {
   border-radius: var(--radius-full);
   background: var(--color-overlay);
   box-shadow: var(--shadow-2);
-  backdrop-filter: blur(var(--blur-bar));
   -webkit-backdrop-filter: blur(var(--blur-bar));
+  backdrop-filter: blur(var(--blur-bar));
 }
 
 .tabbar__item {
@@ -363,7 +363,7 @@ html:has(.page[data-tone="preview"]) body {
 /* 入口栏上的角标：红底白字，白描边 2，贴图标右上 */
 .tabbar__icon .badge {
   position: absolute;
-  top: calc(var(--space-1) * -1);
+  top: calc(var(--space-2) * -1 - var(--space-1) / 2);
   left: calc(100% - var(--space-2));
   box-shadow: 0 0 0 var(--focus-ring-width) var(--color-bg);
 }
@@ -2410,8 +2410,8 @@ button.message__body {
   border-radius: var(--radius-full);
   background: var(--color-overlay);
   box-shadow: var(--shadow-2);
-  backdrop-filter: blur(var(--blur-bar));
   -webkit-backdrop-filter: blur(var(--blur-bar));
+  backdrop-filter: blur(var(--blur-bar));
 }
 
 /* 胶囊里的圆钮外观 40，点按区仍是 44 */
