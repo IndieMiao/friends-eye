@@ -598,7 +598,15 @@ describe("D4 回应名单", () => {
     fireEvent.click(screen.getByRole("button", { name: "移除某个表情" }));
     const sheet = screen.getByRole("dialog", { name: "移除某个表情" });
     fireEvent.click(within(sheet).getByRole("button", { name: /🔥/ }));
-    expect(confirm).toHaveBeenCalledWith("移除 🔥？");
+    // 先在确认面板里问一句（规范第 6.9 节），取消不提交，确认才移除。
+    const ask = screen.getByRole("dialog", { name: "移除 🔥？" });
+    fireEvent.click(within(ask).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog", { name: "移除 🔥？" })).toBeNull();
+    expect(server.calls.some((call) => call.key.endsWith("/remove"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "移除某个表情" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "移除某个表情" })).getByRole("button", { name: /🔥/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "移除 🔥？" })).getByRole("button", { name: "移除" }));
+    expect(confirm).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText("🔥 1")).toBeNull());
     expect(server.calls.find((call) => call.key.endsWith("/remove"))?.body).toEqual({ emoji: "🔥" });
   });
@@ -612,6 +620,7 @@ describe("D4 回应名单", () => {
     });
     openAt("/groups/g1/reactions/message/m1");
     expect(await screen.findByText("没有回应")).toBeTruthy();
+    expect(page().querySelector(".empty .empty__icon svg")).toBeTruthy();
     cleanup();
     openAt("/groups/g1/reactions/photo/p1");
     expect(await screen.findByText("回应已关闭")).toBeTruthy();
@@ -656,6 +665,7 @@ describe("E1、E2 本群暗号", () => {
     cleanup();
     openAt("/groups/g1/codes");
     expect(await screen.findByText("没有暗号")).toBeTruthy();
+    expect(page().querySelector(".empty .empty__icon svg")).toBeTruthy();
     cleanup();
     openAt("/groups/zzz/codes");
     await waitFor(() => expect(page().textContent).toBe("没有这个群"));
@@ -756,7 +766,10 @@ describe("E1、E2 本群暗号", () => {
 
     openAt("/groups/g1/codes/cw1");
     fireEvent.click(await screen.findByRole("button", { name: "删除暗号" }));
-    expect(confirm).toHaveBeenCalledWith("删除这个暗号？");
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "删除这个暗号？" })).getByRole("button", { name: "删除" }),
+    );
+    expect(confirm).not.toHaveBeenCalled();
     await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/codes"));
     expect(server.calls.some((call) => call.key === "DELETE /api/groups/g1/codewords/cw1")).toBe(true);
   });

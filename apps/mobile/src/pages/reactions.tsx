@@ -41,7 +41,7 @@ import {
   syncSuperSeen,
   takeReplay,
 } from "../state/superReactions.js";
-import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState } from "../ui/atoms.js";
+import { Avatar, Button, Caption, Chip, Empty, ErrorText, Field, RetryState, Skeleton } from "../ui/atoms.js";
 import { EmojiGrid } from "../ui/EmojiGrid.js";
 import {
   type Charge,
@@ -68,7 +68,7 @@ import { preloadNoto } from "../ui/noto.js";
 import { type PressProps, pressProps } from "../ui/press.js";
 import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
-import { Sheet } from "../ui/Sheet.js";
+import { ConfirmSheet, Sheet } from "../ui/Sheet.js";
 import { MissingPage, UnavailablePage } from "./parts.js";
 import { reportPath } from "./reportTarget.js";
 
@@ -526,11 +526,18 @@ export function ReactionsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  // 选好要移除的表情后先确认（规范第 6.9 节确认面板）。
+  const [removing, setRemoving] = useState<string | null>(null);
 
   if (!valid) return <MissingPage title="回应">没有这条内容</MissingPage>;
   if (roster.state === "error")
     return <UnavailablePage title="回应" failure={roster.failure} retry={reload} missing="没有这条内容" />;
-  if (roster.state === "loading") return <Page title="回应">{null}</Page>;
+  if (roster.state === "loading")
+    return (
+      <Page title="回应">
+        <Skeleton leading="avatar-s" lines={1} rows={3} />
+      </Page>
+    );
 
   const target = { type: targetType, id: targetId };
   const data = fresh ?? roster.data;
@@ -551,9 +558,12 @@ export function ReactionsPage() {
     }
     setBusy(false);
   };
-  const remove = (emoji: string) => {
+  const pick = (emoji: string) => {
     setPicking(false);
-    if (!window.confirm(`移除 ${emoji}？`)) return;
+    setRemoving(emoji);
+  };
+  const remove = (emoji: string) => {
+    setRemoving(null);
     void manage(() => removeReaction(groupId, target, emoji));
   };
   const meId = me.state === "ok" ? me.data.id : null;
@@ -587,14 +597,25 @@ export function ReactionsPage() {
                 leading={<span className="emoji">{group.emoji}</span>}
                 title={`${group.count} 人`}
                 detail={group.codeword?.meaning}
-                onClick={() => remove(group.emoji)}
+                onClick={() => pick(group.emoji)}
               />
             ))}
           </List>
         </Sheet>
       ) : null}
+      {removing ? (
+        <ConfirmSheet
+          title={`移除 ${removing}？`}
+          confirm="移除"
+          busyText="正在移除"
+          busy={false}
+          error={null}
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      ) : null}
       {groups.length === 0 ? (
-        <Empty>{closed ? "回应已关闭" : "没有回应"}</Empty>
+        <Empty icon="comment">{closed ? "回应已关闭" : "没有回应"}</Empty>
       ) : (
         <>
           {groups.length > 1 ? (
@@ -682,7 +703,12 @@ export function GroupCodesPage() {
     };
     return <UnavailablePage title="本群暗号" failure={failure} retry={retry} missing={NO_GROUP} />;
   }
-  if (group.state !== "ok" || list.state !== "ok") return <Page title="本群暗号">{null}</Page>;
+  if (group.state !== "ok" || list.state !== "ok")
+    return (
+      <Page title="本群暗号">
+        <Skeleton leading="avatar-s" rows={2} />
+      </Page>
+    );
 
   const { codewords, limit, canEdit } = list.data;
   return (
@@ -708,7 +734,7 @@ export function GroupCodesPage() {
           ))}
         </List>
       ) : (
-        <Empty>没有暗号</Empty>
+        <Empty icon="comment">没有暗号</Empty>
       )}
     </Page>
   );
@@ -784,14 +810,17 @@ function CodeForm({
     else setError(saveFailureText(result));
   };
 
+  // 删除先在确认面板里问一句；失败原因写在确认按钮上方，面板不关。
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const remove = async () => {
-    if (!code || busy || !window.confirm("删除这个暗号？")) return;
+    if (!code || busy) return;
     setBusy(true);
-    setError(null);
+    setDeleteError(null);
     const result = await deleteCodeword(groupId, code.id);
     setBusy(false);
     if (result.ok) leave();
-    else setError(saveFailureText(result));
+    else setDeleteError(saveFailureText(result));
   };
 
   return (
@@ -838,8 +867,26 @@ function CodeForm({
       </form>
       {code && canEdit ? (
         <List>
-          <Row title="删除暗号" tone="danger" onClick={() => void remove()} />
+          <Row
+            title="删除暗号"
+            tone="danger"
+            onClick={() => {
+              setDeleteError(null);
+              setDeleting(true);
+            }}
+          />
         </List>
+      ) : null}
+      {deleting ? (
+        <ConfirmSheet
+          title="删除这个暗号？"
+          confirm="删除"
+          busyText="正在删除"
+          busy={busy}
+          error={deleteError}
+          onConfirm={() => void remove()}
+          onClose={() => setDeleting(false)}
+        />
       ) : null}
     </Page>
   );

@@ -193,7 +193,10 @@ describe("F1–F4 把自己的话写进朋友主页", () => {
     expect(screen.queryByText("还按营业时间分好了组。")).toBeNull();
     expect(screen.getByText("不会带上：小满的原照 · 小鹿的回复")).toBeTruthy();
     expect(screen.queryByLabelText("写一句")).toBeNull();
-    expect(screen.getByText("🔒 小满 收下前，只有你们两人能看到")).toBeTruthy();
+    // 可见范围一行：privacy 色的线条 👁 图标加字（规范第 6.11 节，FEY-C-77 去掉 🔒 字符）。
+    const scope = screen.getByText("小满 收下前，只有你们两人能看到");
+    expect(scope.className).toBe("scope");
+    expect(scope.querySelector(".icon")).toBeTruthy();
     // 标签：小满主页上已有的标签做成胶囊，加“＋ 新标签”；没有“比如：”这样的占位提示。
     await waitFor(() =>
       expect(screen.getAllByRole("button", { pressed: false }).map((chip) => chip.textContent)).toEqual([

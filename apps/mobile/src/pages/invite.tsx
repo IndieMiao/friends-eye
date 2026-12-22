@@ -13,10 +13,10 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { markInvitePrompt } from "../state/contacts.js";
-import { Button, Empty, ErrorText, FailableAction, Field, Quote } from "../ui/atoms.js";
+import { Button, ErrorText, FailableAction, Field, Quote } from "../ui/atoms.js";
 import { NavAction } from "../ui/NavBar.js";
 import { SignInLink, useNewAccount } from "./account.js";
-import { InviteHead } from "./parts.js";
+import { InviteHead, LoadFailed } from "./parts.js";
 import { ScopeLine } from "./profileParts.js";
 import { RecoveryCodeStep } from "./recovery.js";
 import { reportPath } from "./reportTarget.js";
@@ -54,14 +54,9 @@ export function InvitePage() {
     const network = preview.failure.error.error === "network";
     return (
       <Page title="邀请">
-        <Empty>{network ? "网络连不上" : preview.failure.error.message}</Empty>
-        {network ? (
-          <div className="actions">
-            <Button variant="secondary" onClick={reloadPreview}>
-              重试
-            </Button>
-          </div>
-        ) : null}
+        <LoadFailed network={network} retry={reloadPreview}>
+          {preview.failure.error.message}
+        </LoadFailed>
       </Page>
     );
   }

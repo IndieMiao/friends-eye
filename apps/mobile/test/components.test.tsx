@@ -8,6 +8,7 @@ import {
   Empty,
   Field,
   Segmented,
+  Skeleton,
   TOAST_STAY_MS,
   Toast,
   useToast,
@@ -121,6 +122,25 @@ describe("共用组件的状态（规范第 6 节，FEY-C-73）", () => {
     );
     expect(screen.getByText("没有群聊")).toBeTruthy();
     expect(screen.getByRole("button", { name: "建群" })).toBeTruthy();
+  });
+
+  it("列表骨架和真实行同形：名单是 32 头像一行字，设置类列表没有头像（FEY-C-77）", () => {
+    const { container } = render(
+      <>
+        <Skeleton leading="avatar-s" lines={1} rows={2} />
+        <Skeleton leading="none" lines={1} rows={3} />
+        <Skeleton />
+      </>,
+    );
+    const [names, plain, groups] = [...container.querySelectorAll(".skeleton")];
+    expect(names?.querySelectorAll(".skeleton__row")).toHaveLength(2);
+    expect(names?.querySelector(".skeleton__avatar")?.getAttribute("data-size")).toBe("s");
+    expect(names?.querySelectorAll(".skeleton__row:first-child .skeleton__line")).toHaveLength(1);
+    expect(plain?.querySelectorAll(".skeleton__row")).toHaveLength(3);
+    expect(plain?.querySelector(".skeleton__avatar")).toBeNull();
+    expect(groups?.querySelector(".skeleton__avatar")?.hasAttribute("data-size")).toBe(false);
+    expect(groups?.querySelectorAll(".skeleton__row:first-child .skeleton__line")).toHaveLength(2);
+    expect(screen.getAllByRole("status", { name: "正在加载" })).toHaveLength(3);
   });
 
   it("切换条记下当前是第几段，白块按它滑过去", () => {

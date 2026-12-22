@@ -181,7 +181,19 @@ export function Empty({ children, icon, action }: { children: ReactNode; icon?: 
 }
 
 /** 加载超过 300ms 才出的骨架：list 列表行，chat 气泡和照片，cards 卡片。形状和真实内容一致，读屏念“正在加载”。 */
-export function Skeleton({ variant = "list", rows = 3 }: { variant?: "list" | "chat" | "cards"; rows?: number }) {
+export function Skeleton({
+  variant = "list",
+  rows = 3,
+  leading = "avatar",
+  lines = 2,
+}: {
+  variant?: "list" | "chat" | "cards";
+  rows?: number;
+  /** 列表行左边：avatar 44（群聊列表）、avatar-s 32（名单）、none 没有头像（设置类列表）。 */
+  leading?: "avatar" | "avatar-s" | "none";
+  /** 列表行文字几行：1 只有标题，2 标题加说明。 */
+  lines?: 1 | 2;
+}) {
   const keys = Array.from({ length: rows }, (_, index) => index);
   return (
     <div className="skeleton" role="status" aria-label="正在加载" data-variant={variant}>
@@ -189,10 +201,15 @@ export function Skeleton({ variant = "list", rows = 3 }: { variant?: "list" | "c
         <div className="list">
           {keys.map((key) => (
             <div key={key} className="row skeleton__row">
-              <span className="skeleton__block skeleton__avatar" />
+              {leading === "none" ? null : (
+                <span
+                  className="skeleton__block skeleton__avatar"
+                  data-size={leading === "avatar-s" ? "s" : undefined}
+                />
+              )}
               <span className="skeleton__lines">
                 <span className="skeleton__block skeleton__line" />
-                <span className="skeleton__block skeleton__line" />
+                {lines === 2 ? <span className="skeleton__block skeleton__line" /> : null}
               </span>
             </div>
           ))}

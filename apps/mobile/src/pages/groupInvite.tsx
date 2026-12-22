@@ -25,7 +25,7 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { forgetInactive, hasContactPicker, type LocalInvite, readLocalInvites } from "../state/contacts.js";
-import { Button, ButtonLink, Chip, Empty, ErrorText, Field } from "../ui/atoms.js";
+import { Button, ButtonLink, Chip, Empty, ErrorText, Field, Skeleton } from "../ui/atoms.js";
 import { useCopy } from "../ui/copy.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
@@ -295,7 +295,12 @@ export function GroupInvitePage() {
     if (inactive) forgetInactive(inactive.split(","));
   }, [inactive]);
 
-  if (group.state === "loading" || list.state === "loading") return <Page title="邀请朋友">{null}</Page>;
+  if (group.state === "loading" || list.state === "loading")
+    return (
+      <Page title="邀请朋友">
+        <Skeleton leading="none" rows={3} />
+      </Page>
+    );
   if (group.state === "error") return <GroupUnavailable title="邀请朋友" failure={group.failure} retry={reloadGroup} />;
   if (list.state === "error") return <GroupUnavailable title="邀请朋友" failure={list.failure} retry={reloadList} />;
 
@@ -326,7 +331,7 @@ export function GroupInvitePage() {
             ))}
           </List>
         ) : (
-          <Empty>没有发出的邀请</Empty>
+          <Empty icon="send">没有发出的邀请</Empty>
         )}
       </Section>
     </Page>
