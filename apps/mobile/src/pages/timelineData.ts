@@ -2,7 +2,7 @@ import type { TimelineItem } from "@friends-eye/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTimeline } from "../api/chat.js";
 import type { ApiFailure } from "../api/client.js";
-import { isTransient, keep, pageEntry, readKept, reportRefreshFailure } from "../api/pageCache.js";
+import { holdOwner, isTransient, keep, pageEntry, readKept, reportRefreshFailure } from "../api/pageCache.js";
 
 /** 群聊页开着时多久补拉一次新消息（毫秒）。没有实时推送，回到前台时也会立刻补拉。 */
 export const CHAT_POLL_MS = 15_000;
@@ -46,6 +46,8 @@ function okState(items: TimelineItem[], hasMore: boolean): TimelineState {
  */
 export function useTimeline(groupId: string, limit?: number) {
   const [entry] = useState(pageEntry);
+  const [owner] = useState(() => ({}));
+  useEffect(() => holdOwner(owner), [owner]);
   const slot = `timeline/${groupId}/${limit ?? ""}`;
   const [initial] = useState(() => readKept<KeptTimeline>(entry, slot));
   const [timeline, setTimeline] = useState<TimelineState>(() =>
@@ -58,8 +60,8 @@ export function useTimeline(groupId: string, limit?: number) {
   const restoredFor = initial ? slot : null;
 
   useEffect(() => {
-    if (timeline.state === "ok") keep(entry, slot, { items: timeline.items, hasMore: timeline.hasMore });
-  }, [entry, slot, timeline]);
+    if (timeline.state === "ok") keep(entry, slot, { items: timeline.items, hasMore: timeline.hasMore }, owner);
+  }, [entry, slot, timeline, owner]);
 
   /** 下拉刷新：重读最新一页并入已有的（往上翻过的不丢）；一时失败时留着并提示，还没读到过时整个重读。 */
   const refresh = useCallback(async () => {

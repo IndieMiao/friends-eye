@@ -515,7 +515,7 @@ export function ReactionsPage() {
   const valid = isTargetType(targetType);
   const [roster, reload] = useLoad(
     () => fetchRoster(groupId, { type: isTargetType(targetType) ? targetType : "message", id: targetId }),
-    `${groupId}/${targetType}/${targetId}`,
+    `roster/${groupId}/${targetType}/${targetId}`,
   );
   const [me] = useLoad(fetchMe, "me");
   const resolved = useCurrentRoute();

@@ -106,7 +106,7 @@ function groupsOf(entries: readonly ProfileEntry[]): { id: string; name: string 
  * 没有自己编辑简介、标签的入口。
  */
 export function MePage() {
-  const [loadedProfile, reload, refreshProfile] = useLoad(fetchMyProfile, "me");
+  const [loadedProfile, reload, refreshProfile] = useLoad(fetchMyProfile, "profile");
   const [loadedFriends, , refreshFriends] = useLoad(fetchFriends, "friends");
   // 重读时先留着上一次读到的，不闪成骨架。
   const profile = useLatest(loadedProfile);

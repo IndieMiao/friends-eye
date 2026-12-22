@@ -1,6 +1,7 @@
 import type { PhotoInfo, ReactionSummary, TimelineItem } from "@friends-eye/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { holdOwner, keep, readKept } from "../src/api/pageCache.js";
 import { App } from "../src/app/App.js";
 import { WALL_PAGE_SIZE } from "../src/pages/photoWall.js";
 import { resetGroupReactions } from "../src/state/groupReactions.js";
@@ -336,5 +337,58 @@ describe("下拉刷新失败时留着旧内容并提示", () => {
     expect(screen.getByText("十点吃面吗？")).toBeTruthy();
     await release();
     expect(await screen.findByText("老板说明天不出摊")).toBeTruthy();
+  });
+});
+
+describe("同一页上两个读取名字撞了（代码审核 V-144）", () => {
+  it("邀请朋友 → 生成一份邀请链接 → 返回：群详情和邀请列表各显示各的，不崩", async () => {
+    const server = fakeServer({
+      "GET /api/me": { body: { id: "u1", nickname: "我" } },
+      "GET /api/groups/g1": GROUP,
+      "GET /api/groups/g1/invites": { body: { invites: [] } },
+    });
+    const inner = server.fetcher;
+    // 群详情比邀请列表晚回来
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/groups/g1") await new Promise((resolve) => setTimeout(resolve, 30));
+        return inner(url, init);
+      }),
+    );
+    openAt("/groups/g1/invite");
+    await screen.findByText("没有发出的邀请");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    fireEvent.click(screen.getByRole("link", { name: "生成一份邀请链接" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    await goBack();
+    // 两份都存过：回来马上就有邀请列表和群名
+    expect(screen.getByText("没有发出的邀请")).toBeTruthy();
+    expect(screen.getAllByText(/深夜食堂/).length).toBeGreaterThan(0);
+  });
+
+  it("名字撞了、读到的不一样时这一份作废，回来照常从头读；读到一样的、或上一个已经卸掉时照常存", () => {
+    const entry = "entry-test";
+    const a = {};
+    const b = {};
+    const releaseA = holdOwner(a);
+    const releaseB = holdOwner(b);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    keep(entry, "same", { invites: [] }, a);
+    keep(entry, "same", { invites: [] }, b);
+    expect(readKept(entry, "same")).toEqual({ invites: [] });
+    keep(entry, "same", { name: "深夜食堂" }, a);
+    expect(readKept(entry, "same")).toBeUndefined();
+    expect(error).toHaveBeenCalledTimes(1);
+    // 作废以后不再存
+    keep(entry, "same", { invites: [] }, b);
+    expect(readKept(entry, "same")).toBeUndefined();
+    // 上一个读取已经卸掉（回到这页后新挂的读取）：接着存
+    keep(entry, "other", { n: 1 }, a);
+    releaseA();
+    keep(entry, "other", { n: 2 }, b);
+    expect(readKept(entry, "other")).toEqual({ n: 2 });
+    releaseB();
+    error.mockRestore();
   });
 });

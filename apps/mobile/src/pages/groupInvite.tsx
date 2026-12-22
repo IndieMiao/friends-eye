@@ -279,7 +279,7 @@ export function GroupInvitePage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reloadGroup] = useGroupDetail(groupId);
   const [me] = useLoad(fetchMe, "me");
-  const [list, reloadList] = useLoad(() => listInvites(groupId), groupId);
+  const [list, reloadList] = useLoad(() => listInvites(groupId), `invites/${groupId}`);
   // 撤销后用服务器返回的那条替换列表里的旧状态。
   const [updated, setUpdated] = useState<Readonly<Record<string, InviteSummary>>>({});
   const [now] = useState(() => new Date());

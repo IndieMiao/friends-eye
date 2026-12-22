@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiFailure, ApiResult } from "./client.js";
-import { isTransient, keep, pageEntry, readKept, reportRefreshFailure } from "./pageCache.js";
+import { holdOwner, isTransient, keep, pageEntry, readKept, reportRefreshFailure } from "./pageCache.js";
 
 export type Loaded<T> = { state: "loading" } | { state: "ok"; data: T } | { state: "error"; failure: ApiFailure };
 
@@ -19,6 +19,9 @@ export function useLoad<T>(
   key: string,
 ): [Loaded<T>, () => Promise<void>, () => Promise<void>] {
   const [entry] = useState(pageEntry);
+  /** 这一个读取：存数据时认出同一页上同名的另一个读取（pageCache.keep）。 */
+  const [owner] = useState(() => ({}));
+  useEffect(() => holdOwner(owner), [owner]);
   const [result, setResult] = useState<Loaded<T>>(() => restored(entry, key));
   /** 第几次读，以及这次要不要留着已显示的内容（下拉刷新、提示条上的重试）。 */
   const [round, setRound] = useState({ count: 0, background: false });
@@ -49,7 +52,7 @@ export function useLoad<T>(
     load().then((response) => {
       if (!live) return;
       if (response.ok) {
-        keep(entry, slotName(key), response.data);
+        keep(entry, slotName(key), response.data, owner);
         setResult({ state: "ok", data: response.data });
       } else if (background && isTransient(response)) {
         reportRefreshFailure(response, () => void reread(true));

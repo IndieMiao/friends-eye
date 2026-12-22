@@ -581,7 +581,7 @@ function discussionLines(data: PhotoDiscussionResponse, entries: readonly Outbox
 export function PhotoPage() {
   const groupId = useParam("groupId") ?? "";
   const photoId = useParam("photoId") ?? "";
-  const [discussion, reload] = useLoad(() => fetchDiscussion(groupId, photoId), `${groupId}/${photoId}`);
+  const [discussion, reload] = useLoad(() => fetchDiscussion(groupId, photoId), `discussion/${groupId}/${photoId}`);
   const [me] = useLoad(fetchMe, "me");
   // 自己的评论送到了谁的主页、对方收没收（交互稿 v2 F4，只有作者自己看得到）。以服务器为准，进页面时重读。
   const [sent] = useLoad(fetchSentEntries, `sent/${groupId}/${photoId}`);

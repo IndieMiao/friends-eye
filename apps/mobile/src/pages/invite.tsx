@@ -34,7 +34,7 @@ type Step = { kind: "join" } | { kind: "recovery" } | { kind: "impression" } | {
  */
 export function InvitePage() {
   const token = useParam("token") ?? "";
-  const [preview, reloadPreview] = useLoad(() => previewInvite(token), token);
+  const [preview, reloadPreview] = useLoad(() => previewInvite(token), `invite/${token}`);
   const [joined, setJoined] = useState<InviteAcceptResponse | null>(null);
   const [step, setStep] = useState<Step>({ kind: "join" });
 
