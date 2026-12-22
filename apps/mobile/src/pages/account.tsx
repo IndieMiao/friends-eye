@@ -90,7 +90,7 @@ export function useNewAccount() {
 /** 注册页上给已有账号的人：去登录页，登录后回到这一页。 */
 export function SignInLink() {
   return (
-    <ButtonLink variant="secondary" to={pathTo("login")}>
+    <ButtonLink variant="text" to={pathTo("login")}>
       已有账号，去登录
     </ButtonLink>
   );
@@ -128,11 +128,11 @@ export function SignInForm({ onDone }: { onDone?: () => void }) {
       <EmailField value={email} onChange={setEmail} isNew={false} />
       <PasswordField value={password} onChange={setPassword} isNew={false} />
       <div className="actions">
-        <Button type="submit" disabled={!ready || sending}>
+        <Button type="submit" disabled={!ready} busy={sending}>
           {sending ? "正在登录" : "登录"}
         </Button>
         {error ? <ErrorText>{error}</ErrorText> : null}
-        <ButtonLink variant="secondary" to={pathTo("recover")}>
+        <ButtonLink variant="text" to={pathTo("recover")}>
           忘记密码？用恢复码找回
         </ButtonLink>
       </div>
@@ -144,7 +144,7 @@ export function SignInForm({ onDone }: { onDone?: () => void }) {
 export function LoginPage() {
   const { back } = useRouter();
   return (
-    <Page title="登录">
+    <Page title="登录" headline>
       <SignInForm onDone={() => back(homePath())} />
     </Page>
   );

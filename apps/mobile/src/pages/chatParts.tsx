@@ -109,7 +109,7 @@ export function PhotoPost({
     <>
       <div className="card__meta">
         {group ? <span className="card__group">{group.name}</span> : null}
-        <Avatar name={photo.author.nickname} size="s" />
+        <Avatar name={photo.author.nickname} id={photo.author.id} size="s" />
         <span className="card__author">{photo.author.nickname}</span>
         <span className="card__time">{postTime(photo.createdAt)}</span>
       </div>

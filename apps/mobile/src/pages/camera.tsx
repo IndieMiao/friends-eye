@@ -1,5 +1,5 @@
 import { CAPTION_MAX_LENGTH, type GroupDetail } from "@friends-eye/shared";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { fetchMyGroupDetails } from "../api/chat.js";
 import { useLoad } from "../api/useLoad.js";
 import { Page } from "../app/Page.js";
@@ -8,11 +8,12 @@ import { useRouter } from "../router/Router.js";
 import { pickPhoto, releasePhoto, usePickedPhoto } from "../state/compose.js";
 import { type ComposeDraft, draftKeys, useDraft } from "../state/drafts.js";
 import { queuePhoto } from "../state/outbox.js";
-import { Avatar, Button, Empty, Field, FilePick, PhotoImage } from "../ui/atoms.js";
+import { Avatar, Button, Empty, Field, FilePick, PhotoImage, Skeleton } from "../ui/atoms.js";
 import { Icon } from "../ui/Icon.js";
 import { List, RadioRow } from "../ui/List.js";
 import { Section } from "../ui/Section.js";
 import { SignInForm } from "./account.js";
+import { LoadFailed } from "./parts.js";
 
 const CAMERA_INPUT = "camera-input";
 
@@ -30,7 +31,10 @@ function PhotoPickers({ onPick }: { onPick: (file: File) => void }) {
   );
 }
 
-/** C1 拍摄 / 相册：拍好或选好一张进 C2。 */
+/**
+ * C1 拍摄 / 相册：拍好或选好一张进 C2。取景框下面一行：中间快门打开相机，右边圆钮打开相册（效果图 c70-page-camera）；
+ * 两个按钮只露图形，读屏照旧念“拍照”“相册”。
+ */
 export function CameraPage() {
   const { location, navigate } = useRouter();
   const pick = (file: File) => {
@@ -42,7 +46,14 @@ export function CameraPage() {
       <label className="viewfinder photo-box" htmlFor={CAMERA_INPUT} aria-hidden="true">
         <Icon name="camera" />
       </label>
-      <PhotoPickers onPick={pick} />
+      <div className="camera-row">
+        <FilePick id={CAMERA_INPUT} camera shape="shutter" onPick={pick}>
+          拍照
+        </FilePick>
+        <FilePick variant="secondary" shape="round" icon="image" onPick={pick}>
+          相册
+        </FilePick>
+      </div>
     </Page>
   );
 }
@@ -84,24 +95,19 @@ export function ComposePage() {
     navigate(pathTo("group", { groupId: selected.id }), { replace: true });
   };
 
-  let targets = null;
+  let targets: ReactNode = <Skeleton rows={2} />;
   if (groups.state === "error") {
     const network = groups.failure.error.error === "network";
     targets =
       !network && groups.failure.status === 401 ? (
         <SignInForm />
       ) : (
-        <>
-          <Empty>{network ? "网络连不上" : "没有群聊"}</Empty>
-          {network ? (
-            <Button variant="secondary" onClick={reload}>
-              重试
-            </Button>
-          ) : null}
-        </>
+        <LoadFailed network={network} retry={reload} icon="chats">
+          没有群聊
+        </LoadFailed>
       );
   } else if (groups.state === "ok" && list.length === 0) {
-    targets = <Empty>没有群聊</Empty>;
+    targets = <Empty icon="chats">没有群聊</Empty>;
   } else if (groups.state === "ok") {
     targets = (
       <List label="发到">
@@ -109,7 +115,7 @@ export function ComposePage() {
           <RadioRow
             key={group.id}
             name="group"
-            leading={<Avatar name={group.name} size="s" />}
+            leading={<Avatar name={group.name} id={group.id} size="s" />}
             title={group.name}
             detail={`${group.members.length} 人`}
             checked={group.id === selected?.id}
@@ -122,26 +128,29 @@ export function ComposePage() {
 
   return (
     <Page title="发照片">
-      {photo ? (
-        <div className="compose-photo">
-          <PhotoImage src={photo.url} alt="要发的照片" />
-        </div>
-      ) : (
-        <PhotoPickers onPick={pickPhoto} />
-      )}
-      <Field
-        label="配文"
-        name="caption"
-        value={draft.caption}
-        onChange={(caption) => setDraft({ ...draft, caption })}
-        placeholder="说点什么"
-        maxLength={CAPTION_MAX_LENGTH}
-        multiline
-      />
+      {photo ? null : <PhotoPickers onPick={pickPhoto} />}
+      <div className="compose-head">
+        {photo ? (
+          <div className="compose-head__photo">
+            <PhotoImage src={photo.url} alt="要发的照片" />
+          </div>
+        ) : null}
+        <Field
+          label="配文"
+          hideLabel={Boolean(photo)}
+          name="caption"
+          value={draft.caption}
+          onChange={(caption) => setDraft({ ...draft, caption })}
+          placeholder="说点什么"
+          maxLength={CAPTION_MAX_LENGTH}
+          multiline
+        />
+      </div>
       <Section title="发到">{targets}</Section>
       <div className="actions">
         {selected ? (
           <p className="scope">
+            <Icon name="eye" />
             只有 {selected.name} 的 {selected.members.length} 人能看到
           </p>
         ) : null}

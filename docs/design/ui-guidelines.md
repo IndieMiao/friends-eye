@@ -2,7 +2,7 @@
 
 本文件是「朋友眼里的我」手机端的界面规范，后续所有界面卡按这里的“界面验收清单”自查和验收。由 FEY-C-6（界面框架卡）建立，FEY-C-70 按所有者在 FEY-C-69 选定的“方向一 · 鼠尾草”（Q-71）改为浅色。
 
-> 实施状态：所有者在 FEY-C-70 验收时采纳本规范（Q-72），按 FEY-C-68 拆成四张实现卡。第 1 张（FEY-C-72）已换上第 2～5、8 节的全部设计变量、浏览器外壳和状态栏，主色的字改用 `accent-text`；第 6 节的组件形状、长按卡片和第 7、8 节的交互动效由后面几张卡逐步对齐，对齐之前以现有实现为准。
+> 实施状态：所有者在 FEY-C-70 验收时采纳本规范（Q-72），按 FEY-C-68 拆成四张实现卡。第 1 张（FEY-C-72）已换上第 2～5、8 节的全部设计变量、浏览器外壳和状态栏，主色的字改用 `accent-text`；第 2 张（FEY-C-73）已把第 6 节的导航栏、入口栏、输入栏、切换条、按钮、输入框、头像、标签和角标、列表行、底部面板、空状态、骨架和提示条换成新形状，群聊列表、拍照和发照片、关于我、设置、登录注册按效果图调整了布局。消息气泡、回应条、长按卡片、照片墙卡片和第 7、8 节的转场、手势由后面的卡对齐，对齐之前以现有实现为准。
 
 ## 1. 适用范围和原则
 
@@ -205,58 +205,70 @@
 
 ### 5.3 尺寸
 
-| 变量                      | 值                                                | 用途                                                                                  |
-| ------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `--navbar-height`         | `52px`                                            | 导航栏内容高（另加顶部安全区）                                                        |
-| `--navbar-large-height`   | `56px`                                            | 入口首页大标题行高                                                                    |
-| `--navbar-toolbar-height` | `48px`                                            | 切换条 36 + 上 2 + 下 10                                                              |
-| `--segmented-height`      | `36px`                                            | “聊天 / 照片墙”切换条高（内边距 3）                                                   |
-| `--tabbar-height`         | `60px`                                            | 悬浮入口栏胶囊高                                                                      |
-| `--bar-inset`             | `24px`                                            | 入口栏左右离屏边                                                                      |
-| `--composer-height`       | `52px`                                            | 悬浮输入栏胶囊高，左右离屏边 12                                                       |
-| `--float-gap`             | `12px`                                            | 悬浮栏离底的最小距离；有底部横条时取 max(12, 安全区 − 6)                              |
-| `--tap-min`               | `44px`                                            | 最小可点区                                                                            |
-| `--icon-size`             | `24px`                                            | 导航、入口栏图标                                                                      |
-| `--icon-size-s`           | `20px`                                            | 列表行、长按卡片、按钮里的图标                                                        |
-| `--icon-size-l`           | `48px`                                            | 空状态图标                                                                            |
-| `--avatar-size`           | `44px`                                            | 群聊列表头像                                                                          |
-| `--avatar-size-s`         | `32px`                                            | 消息头像                                                                              |
-| `--avatar-size-xs`        | `20px`                                            | 署名行、导航栏成员叠放（24）                                                          |
-| `--avatar-size-l`         | `64px`                                            | 主页头像                                                                              |
-| `--badge-size`            | `20px`                                            | 角标高和最小宽                                                                        |
-| `--chip-height`           | `28px`                                            | 回应胶囊、标签高（点按区由 tap-target 补到 44）                                       |
-| `--fx-pill-height`        | `28px`                                            | 和回应胶囊同高                                                                        |
-| `--quick-key-height`      | `44px`                                            | 长按卡片表情格 44×44                                                                  |
-| `--sheet-row-height`      | `48px`                                            | 长按卡片、菜单面板的操作行                                                            |
-| `--hairline`              | `0.5px`                                           | 分隔线、栏描边                                                                        |
-| `--border-width`          | `1px`                                             | 输入框边框                                                                            |
-| `--focus-ring-width`      | `2px`                                             | 键盘焦点环（主色，离元素 2px）                                                        |
-| `--blur-bar`              | `18px`                                            | 玻璃栏模糊                                                                            |
-| `--blur-veil`             | `10px`                                            | 长按白纱模糊                                                                          |
-| `--opacity-disabled`      | `0.4`                                             | 禁用                                                                                  |
-| `--press-scale`           | `0.97`                                            | 按住消息、卡片、按钮缩一下                                                            |
-| `--opacity-dimmed`        | `0.35`                                            | 过渡：长按消息时其余内容调淡；长按改成 `veil` 白纱（第 6.9 节）的那张实现卡删除本变量 |
-| `--content-max-width`     | `600px`                                           | 内容最宽，宽于 600 时居中                                                             |
-| `--photo-aspect`          | `4 / 3`                                           | 照片占位比例                                                                          |
-| `--viewfinder-aspect`     | `3 / 4`                                           | 拍照取景框比例                                                                        |
-| `--photo-max-height`      | `480px`                                           | 照片墙、讨论页照片最高                                                                |
-| `--chat-photo-max-share`  | `0.65`                                            | 聊天照片气泡最宽占内容区的比例（FEY-C-58）                                            |
-| `--chat-photo-max-width`  | `260px`                                           | 聊天照片气泡最宽                                                                      |
-| `--chat-photo-max-height` | `320px`                                           | 聊天照片最高（theme.ts 的 CHAT_PHOTO_MAX_HEIGHT 同步）                                |
-| `--chat-photo-min-width`  | `128px`                                           | 聊天照片最窄，超长竖图缩到这里后上下居中裁切                                          |
-| `--sheet-max-height`      | `80dvh`                                           | 底部面板最高                                                                          |
-| `--sheet-tall-height`     | `84dvh`                                           | 全部表情面板初始高                                                                    |
-| `--sheet-full-height`     | `calc(100dvh - var(--safe-top) - var(--space-4))` | 全部表情面板搜索或上拖时的高                                                          |
-| `--fx-big-size`           | `64px`                                            | 表情动效大表情的格子（FEY-C-26）                                                      |
-| `--fx-big-font-size`      | `52px`                                            | 表情动效大表情字号                                                                    |
-| `--fx-ring-width`         | `3px`                                             | 超级回应蓄力细圈粗细                                                                  |
-| `--fx-dot-size`           | `6px`                                             | 超级回应次数点                                                                        |
-| `--quota-slot-width`      | `72px`                                            | 表情面板次数行右侧留的空位宽（FEY-C-16）                                              |
-| `--quota-slot-height`     | `28px`                                            | 次数空位高                                                                            |
-| `--safe-top`              | `env(safe-area-inset-top, 0px)`                   | 顶部安全区，只在这里读 env()（第 9 节）                                               |
-| `--safe-bottom`           | `env(safe-area-inset-bottom, 0px)`                | 底部安全区                                                                            |
-| `--safe-left`             | `env(safe-area-inset-left, 0px)`                  | 左安全区                                                                              |
-| `--safe-right`            | `env(safe-area-inset-right, 0px)`                 | 右安全区                                                                              |
+| 变量                            | 值                                                | 用途                                                                                  |
+| ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `--navbar-height`               | `52px`                                            | 导航栏内容高（另加顶部安全区）                                                        |
+| `--navbar-large-height`         | `56px`                                            | 入口首页大标题行高                                                                    |
+| `--navbar-toolbar-height`       | `48px`                                            | 切换条 36 + 上 2 + 下 10                                                              |
+| `--segmented-height`            | `36px`                                            | “聊天 / 照片墙”切换条高（内边距 3）                                                   |
+| `--tabbar-height`               | `60px`                                            | 悬浮入口栏胶囊高                                                                      |
+| `--bar-inset`                   | `24px`                                            | 入口栏左右离屏边                                                                      |
+| `--composer-height`             | `52px`                                            | 悬浮输入栏胶囊高，左右离屏边 12                                                       |
+| `--float-gap`                   | `12px`                                            | 悬浮栏离底的最小距离；有底部横条时取 max(12, 安全区 − 6)                              |
+| `--tap-min`                     | `44px`                                            | 最小可点区                                                                            |
+| `--icon-size`                   | `24px`                                            | 导航、入口栏图标                                                                      |
+| `--icon-size-s`                 | `20px`                                            | 列表行、长按卡片、按钮里的图标                                                        |
+| `--icon-size-l`                 | `48px`                                            | 空状态图标                                                                            |
+| `--avatar-size`                 | `44px`                                            | 群聊列表头像                                                                          |
+| `--avatar-size-s`               | `32px`                                            | 消息头像                                                                              |
+| `--avatar-size-xs`              | `20px`                                            | 署名行、导航栏成员叠放（24）                                                          |
+| `--avatar-size-l`               | `64px`                                            | 主页头像                                                                              |
+| `--badge-size`                  | `20px`                                            | 角标高和最小宽                                                                        |
+| `--chip-height`                 | `28px`                                            | 回应胶囊、标签高（点按区由 tap-target 补到 44）                                       |
+| `--fx-pill-height`              | `28px`                                            | 和回应胶囊同高                                                                        |
+| `--quick-key-height`            | `44px`                                            | 长按卡片表情格 44×44                                                                  |
+| `--sheet-row-height`            | `48px`                                            | 长按卡片、菜单面板的操作行                                                            |
+| `--hairline`                    | `0.5px`                                           | 分隔线、栏描边                                                                        |
+| `--border-width`                | `1px`                                             | 输入框边框                                                                            |
+| `--focus-ring-width`            | `2px`                                             | 键盘焦点环（主色，离元素 2px）                                                        |
+| `--blur-bar`                    | `18px`                                            | 玻璃栏模糊                                                                            |
+| `--blur-veil`                   | `10px`                                            | 长按白纱模糊                                                                          |
+| `--opacity-disabled`            | `0.4`                                             | 禁用                                                                                  |
+| `--press-scale`                 | `0.97`                                            | 按住消息、卡片、按钮缩一下                                                            |
+| `--opacity-dimmed`              | `0.35`                                            | 过渡：长按消息时其余内容调淡；长按改成 `veil` 白纱（第 6.9 节）的那张实现卡删除本变量 |
+| `--content-max-width`           | `600px`                                           | 内容最宽，宽于 600 时居中                                                             |
+| `--photo-aspect`                | `4 / 3`                                           | 照片占位比例                                                                          |
+| `--viewfinder-aspect`           | `3 / 4`                                           | 拍照取景框比例                                                                        |
+| `--photo-max-height`            | `480px`                                           | 照片墙、讨论页照片最高                                                                |
+| `--chat-photo-max-share`        | `0.65`                                            | 聊天照片气泡最宽占内容区的比例（FEY-C-58）                                            |
+| `--chat-photo-max-width`        | `260px`                                           | 聊天照片气泡最宽                                                                      |
+| `--chat-photo-max-height`       | `320px`                                           | 聊天照片最高（theme.ts 的 CHAT_PHOTO_MAX_HEIGHT 同步）                                |
+| `--chat-photo-min-width`        | `128px`                                           | 聊天照片最窄，超长竖图缩到这里后上下居中裁切                                          |
+| `--sheet-max-height`            | `80dvh`                                           | 底部面板最高                                                                          |
+| `--sheet-tall-height`           | `84dvh`                                           | 全部表情面板初始高                                                                    |
+| `--sheet-full-height`           | `calc(100dvh - var(--safe-top) - var(--space-4))` | 全部表情面板搜索或上拖时的高                                                          |
+| `--fx-big-size`                 | `64px`                                            | 表情动效大表情的格子（FEY-C-26）                                                      |
+| `--fx-big-font-size`            | `52px`                                            | 表情动效大表情字号                                                                    |
+| `--fx-ring-width`               | `3px`                                             | 超级回应蓄力细圈粗细                                                                  |
+| `--fx-dot-size`                 | `6px`                                             | 超级回应次数点                                                                        |
+| `--quota-slot-width`            | `72px`                                            | 表情面板次数行右侧留的空位宽（FEY-C-16）                                              |
+| `--quota-slot-height`           | `28px`                                            | 次数空位高                                                                            |
+| `--field-height`                | `50px`                                            | 表单输入框高                                                                          |
+| `--round-button-size`           | `40px`                                            | 输入栏里的相机圆钮、发送键；搜索框高                                                  |
+| `--tab-item-width / height`     | `80px / 52px`                                     | 入口栏里每个入口；快门外径取 80 − 4                                                   |
+| `--segmented-padding`           | `3px`                                             | 切换条内边距                                                                          |
+| `--control-size / stroke / dot` | `22px / 1.5px / 7px`                              | 单选圈、勾选框；关是 1.5 深描边，单选开是 7 主色环                                    |
+| `--switch-width / height`       | `51px / 31px`                                     | 开关                                                                                  |
+| `--quote-bar-width`             | `3px`                                             | 定向回复引用条左边的主色竖线                                                          |
+| `--grabber-width / height`      | `36px / 5px`                                      | 底部面板把手                                                                          |
+| `--empty-size / icon-size`      | `72px / 32px`                                     | 空状态的浅灰圆和里面的线条图标                                                        |
+| `--spinner-size`                | `16px`                                            | 按钮处理中的转圈；输入框出错行的 ⓘ                                                    |
+| `--toast-min-height`            | `48px`                                            | 提示条最小高                                                                          |
+| `--float-bottom`                | `max(--float-gap, --safe-bottom − 6px)`           | 悬浮栏（入口栏、输入栏、右下角主操作）离底（第 9 节）                                 |
+| `--safe-top`                    | `env(safe-area-inset-top, 0px)`                   | 顶部安全区，只在这里读 env()（第 9 节）                                               |
+| `--safe-bottom`                 | `env(safe-area-inset-bottom, 0px)`                | 底部安全区                                                                            |
+| `--safe-left`                   | `env(safe-area-inset-left, 0px)`                  | 左安全区                                                                              |
+| `--safe-right`                  | `env(safe-area-inset-right, 0px)`                 | 右安全区                                                                              |
 
 ## 6. 组件
 
@@ -353,7 +365,7 @@
 
 ### 6.7 底部入口栏 `TabBar`
 
-悬浮胶囊：高 60，左右离屏边 24，离底 `max(--float-gap, --safe-bottom − 6px)`，玻璃白 + `shadow-2`。三个入口（群聊、拍照、关于我），每个 80×52：图标 24 + 字 10/600。未选中 `text-tertiary`，当前 `accent-text` 且带 `aria-current="page"`；按下是 `surface-pressed` 圆底。“关于我”的待收角标：红底白字 11/700，高 18，白描边 2，贴图标右上。只在入口首页出现，子页不显示。内容区底部留出 60 + 离底距离 + 16。
+悬浮胶囊：高 60，左右离屏边 24，离底 `max(--float-gap, --safe-bottom − 6px)`，玻璃白 + `shadow-2`。三个入口（群聊、拍照、关于我），每个 80×52：图标 24 + 字 10/600。未选中 `text-tertiary`，当前 `accent-text` 且带 `aria-current="page"`；按下是 `surface-pressed` 圆底。“关于我”的待收角标：红底白字，白描边 2，贴图标右上；尺寸和字号与第 6.11 节的角标一致（高 20、12/700，FEY-C-73 统一用 `--badge-size`）。只在入口首页出现，子页不显示。内容区底部留出 60 + 离底距离 + 16。
 
 ### 6.8 导航栏 `NavBar` / `Page`
 
@@ -428,19 +440,21 @@
 
 ## 8. 动效
 
-| 变量               | 值                                  | 用途                               |
-| ------------------ | ----------------------------------- | ---------------------------------- |
-| `--duration-fast`  | `120ms`                             | 胶囊选中、开关、表情格放大         |
-| `--duration-press` | `150ms`                             | 按下缩放、按下底色                 |
-| `--duration-fade`  | `200ms`                             | 淡入淡出、白纱                     |
-| `--duration-card`  | `220ms`                             | 长按卡片出现                       |
-| `--duration-sheet` | `280ms`                             | 底部面板滑入（滑出 200）           |
-| `--duration-page`  | `300ms`                             | 页面前进后退                       |
-| `--duration-pop`   | `600ms`                             | 回应放大一下、炸场（FEY-C-26）     |
-| `--ease-standard`  | `cubic-bezier(0.2, 0, 0, 1)`        | 位置和大小变化的默认曲线           |
-| `--ease-enter`     | `cubic-bezier(0.16, 1, 0.3, 1)`     | 进入：面板、卡片、页面推入         |
-| `--ease-exit`      | `cubic-bezier(0.4, 0, 1, 1)`        | 离开：收起、页面推出               |
-| `--ease-spring`    | `cubic-bezier(0.34, 1.56, 0.64, 1)` | 小回弹：新回应、选中表情、角标出现 |
+| 变量                 | 值                                  | 用途                               |
+| -------------------- | ----------------------------------- | ---------------------------------- |
+| `--duration-fast`    | `120ms`                             | 胶囊选中、开关、表情格放大         |
+| `--duration-press`   | `150ms`                             | 按下缩放、按下底色                 |
+| `--duration-fade`    | `200ms`                             | 淡入淡出、白纱                     |
+| `--duration-card`    | `220ms`                             | 长按卡片出现                       |
+| `--duration-sheet`   | `280ms`                             | 底部面板滑入（滑出 200）           |
+| `--duration-page`    | `300ms`                             | 页面前进后退                       |
+| `--duration-pop`     | `600ms`                             | 回应放大一下、炸场（FEY-C-26）     |
+| `--delay-skeleton`   | `300ms`                             | 加载超过这么久才出骨架             |
+| `--duration-shimmer` | `1.2s`                              | 骨架微光一轮                       |
+| `--ease-standard`    | `cubic-bezier(0.2, 0, 0, 1)`        | 位置和大小变化的默认曲线           |
+| `--ease-enter`       | `cubic-bezier(0.16, 1, 0.3, 1)`     | 进入：面板、卡片、页面推入         |
+| `--ease-exit`        | `cubic-bezier(0.4, 0, 1, 1)`        | 离开：收起、页面推出               |
+| `--ease-spring`      | `cubic-bezier(0.34, 1.56, 0.64, 1)` | 小回弹：新回应、选中表情、角标出现 |
 
 | 场景                       | 进入                                                   | 离开                                            | 减少动态效果时                |
 | -------------------------- | ------------------------------------------------------ | ----------------------------------------------- | ----------------------------- |

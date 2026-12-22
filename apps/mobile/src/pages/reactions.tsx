@@ -617,7 +617,7 @@ export function ReactionsPage() {
                   return (
                     <Row
                       key={entry.user.id}
-                      leading={<Avatar name={entry.user.nickname} size="s" />}
+                      leading={<Avatar name={entry.user.nickname} id={entry.user.id} size="s" />}
                       title={self ? `${entry.user.nickname}（我）` : entry.user.nickname}
                       trailing={
                         entry.superSentAt ? (

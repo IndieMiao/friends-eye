@@ -48,7 +48,18 @@ import {
   retrySend,
   useOutbox,
 } from "../state/outbox.js";
-import { Avatar, Button, Empty, FloatingLink, Note, Segmented, SendState, TextAction } from "../ui/atoms.js";
+import {
+  Avatar,
+  Button,
+  ButtonLink,
+  Empty,
+  FloatingLink,
+  Note,
+  Segmented,
+  SendState,
+  Skeleton,
+  TextAction,
+} from "../ui/atoms.js";
 import { Composer } from "../ui/Composer.js";
 import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
@@ -63,7 +74,7 @@ import { InvitePrompt } from "./contactInvite.js";
 import { contributeSearch } from "./contributeSource.js";
 import { IncomingPulls } from "./friends.js";
 import { MessageActionsProvider, type ReplyRequest } from "./messageRow.js";
-import { UnavailablePage } from "./parts.js";
+import { LoadFailed, UnavailablePage } from "./parts.js";
 import { GroupPhotoWall, WallComposer } from "./photoWall.js";
 import { sentStatusText } from "./profileParts.js";
 import { reportPath } from "./reportTarget.js";
@@ -75,22 +86,22 @@ export { CHAT_POLL_MS } from "./timelineData.js";
 export function ChatsPage() {
   const [groups, reload] = useLoad(fetchMyGroups, "groups");
   const actions = <NavAction icon="plus" label="新建群" to={pathTo("groupNew")} />;
-  let body: ReactNode = null;
+  let body: ReactNode = <Skeleton />;
   if (groups.state === "error" && groups.failure.error.error === "network") {
     body = (
-      <>
-        <Empty>网络连不上</Empty>
-        <div className="actions">
-          <Button variant="secondary" onClick={reload}>
-            重试
-          </Button>
-        </div>
-      </>
+      <LoadFailed network retry={reload}>
+        没有群聊
+      </LoadFailed>
     );
   } else if (groups.state === "error" && groups.failure.status === 401) {
     body = <SignInForm />;
   } else if (groups.state === "error" || (groups.state === "ok" && groups.data.groups.length === 0)) {
-    body = <Empty>没有群聊</Empty>;
+    // 空状态带一个主按钮“建群”，和导航栏的“＋”去同一页。
+    body = (
+      <Empty icon="chats" action={<ButtonLink to={pathTo("groupNew")}>建群</ButtonLink>}>
+        没有群聊
+      </Empty>
+    );
   } else if (groups.state === "ok") {
     body = (
       <List label="群聊">
@@ -100,7 +111,7 @@ export function ChatsPage() {
             <Row
               key={group.id}
               to={pathTo("group", { groupId: group.id })}
-              leading={<Avatar name={group.name} />}
+              leading={<Avatar name={group.name} id={group.id} />}
               title={group.name}
               detail={
                 draft ? (
@@ -257,7 +268,7 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
     if (pendingKey) scrollToEnd();
   }, [pendingKey]);
 
-  if (timeline.state === "loading") return null;
+  if (timeline.state === "loading") return <Skeleton variant="chat" />;
   if (timeline.state === "error") {
     const network = timeline.failure.error.error === "network";
     return (
@@ -466,7 +477,7 @@ export function GroupPage() {
         maxLength={replying?.kind === "photo" ? COMMENT_MAX_LENGTH : MESSAGE_MAX_LENGTH}
         inputRef={input}
         quote={replying ? { text: replyQuote(replying), onCancel: () => setReplying(null) } : null}
-        leading={<NavAction icon="plus" label="发照片" to={`${pathTo("compose")}?group=${groupId}`} />}
+        leading={<NavAction icon="camera" label="发照片" to={`${pathTo("compose")}?group=${groupId}`} />}
       />
     );
   } else if (commenting) {
@@ -787,7 +798,7 @@ function CommentItem({
       data-targeted={targeted || undefined}
       {...row.row}
     >
-      <Avatar name={comment.author.nickname} size="s" />
+      <Avatar name={comment.author.nickname} id={comment.author.id} size="s" />
       <div className="message__stack">
         <CommentHead name={name} replyTo={comment.replyTo?.author.nickname} time={postTime(comment.createdAt)} />
         <button type="button" className="message__body" aria-haspopup="dialog" {...row.area}>

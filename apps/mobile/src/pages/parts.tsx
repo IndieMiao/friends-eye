@@ -1,6 +1,7 @@
 import type { ApiFailure } from "../api/client.js";
 import { Page } from "../app/Page.js";
 import { Avatar, Button, Empty } from "../ui/atoms.js";
+import type { IconName } from "../ui/Icon.js";
 import { SignInForm } from "./account.js";
 
 /** 地址里的群、成员、照片等不存在时，整页只显示空状态。 */
@@ -15,7 +16,7 @@ export function MissingPage({
 }) {
   return (
     <Page title={title} subtitle={subtitle}>
-      <Empty>{children}</Empty>
+      <Empty icon="alert">{children}</Empty>
     </Page>
   );
 }
@@ -44,15 +45,40 @@ export function UnavailablePage({
   }
   return (
     <Page title={title} subtitle={subtitle}>
-      <Empty>{network ? "网络连不上" : missing}</Empty>
-      {network ? (
-        <div className="actions">
-          <Button variant="secondary" onClick={retry}>
-            重试
-          </Button>
-        </div>
-      ) : null}
+      <LoadFailed network={network} retry={retry}>
+        {missing}
+      </LoadFailed>
     </Page>
+  );
+}
+
+/**
+ * 整页出错（规范第 6.12 节）：网络连不上时“网络连不上”加次按钮“重试”；其余只写事实（“没有这个群”）。
+ */
+export function LoadFailed({
+  network,
+  retry,
+  icon = "alert",
+  children,
+}: {
+  network: boolean;
+  retry: () => void;
+  /** 不是网络问题时的图标。 */
+  icon?: IconName;
+  children: string;
+}) {
+  if (!network) return <Empty icon={icon}>{children}</Empty>;
+  return (
+    <Empty
+      icon="offline"
+      action={
+        <Button variant="secondary" onClick={retry}>
+          重试
+        </Button>
+      }
+    >
+      网络连不上
+    </Empty>
   );
 }
 
@@ -68,7 +94,10 @@ export function InviteHead({
 }) {
   return (
     <div className="invite-head" data-framed={framed || undefined}>
-      <Avatar name={inviter} size="l" />
+      <span className="invite-head__avatars">
+        <Avatar name={inviter} size="l" />
+        <Avatar name={groupName} size="l" />
+      </span>
       <p>
         <b>{inviter}</b> 邀请你加入
       </p>

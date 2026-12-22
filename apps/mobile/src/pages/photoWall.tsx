@@ -16,7 +16,7 @@ import { Link, useRouter } from "../router/Router.js";
 import { draftKeys, EMPTY_COMMENT_DRAFT, isEmptyCommentDraft, type ReplyTarget, useDraft } from "../state/drafts.js";
 import { compareAnchor, readGroupView, saveViewAnchor, saveWallSeen, type ViewAnchor } from "../state/groupView.js";
 import { type CommentEntry, discardSend, type OutboxEntry, retrySend, useOutbox } from "../state/outbox.js";
-import { Avatar, Button, Chip, Empty, PhotoFailed, PhotoImage, SendState } from "../ui/atoms.js";
+import { Avatar, Button, Chip, Empty, PhotoFailed, PhotoImage, SendState, Skeleton } from "../ui/atoms.js";
 import { Composer } from "../ui/Composer.js";
 import { GESTURE, ignoreTaps } from "../ui/gestures.js";
 import { NavAction } from "../ui/NavBar.js";
@@ -146,7 +146,7 @@ export function GroupPhotoWall({ groupId }: WallProps) {
     if (photo) saveViewAnchor(groupId, "wall", anchorOf(photo));
   }, restored);
 
-  if (timeline.state === "loading") return null;
+  if (timeline.state === "loading") return <Skeleton variant="cards" rows={2} />;
   if (timeline.state === "error") {
     const network = timeline.failure.error.error === "network";
     return (
@@ -185,7 +185,9 @@ export function GroupPhotoWall({ groupId }: WallProps) {
         {pending.map((entry) =>
           entry.kind === "photo" ? <PendingPhotoPost key={entry.clientId} entry={entry} nickname={nickname} /> : null,
         )}
-        {photos.length === 0 && pending.length === 0 && !timeline.hasMore ? <Empty>还没有照片</Empty> : null}
+        {photos.length === 0 && pending.length === 0 && !timeline.hasMore ? (
+          <Empty icon="image">还没有照片</Empty>
+        ) : null}
         {photos.map((item) => (
           <WallPost
             key={item.id}
@@ -307,7 +309,7 @@ function WallPost({
   return (
     <article className="card" data-ui="wall-post" data-item-id={itemId} data-photo-id={photo.id} {...message.row}>
       <div className="card__meta">
-        <Avatar name={photo.author.nickname} size="s" />
+        <Avatar name={photo.author.nickname} id={photo.author.id} size="s" />
         <div className="card__byline">
           <span className="card__author">{name}</span>
           <span className="card__time">{postTime(photo.createdAt)}</span>

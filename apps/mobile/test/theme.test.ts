@@ -240,8 +240,9 @@ describe("浅色主题与设计变量", () => {
         .map((selector) => /\.([a-z][a-z0-9-]*)/.exec(selector)?.[1] ?? ""),
     );
     expect([...pressable].sort()).toEqual(expect.arrayContaining(["icon-button", "row"]));
-    // 三级色在按下底色上只有 4.24，只允许用在非文字的图标上（图标要求 ≥3）
-    const iconOnly = new Set([".row__chevron"]);
+    // 三级色原则上只用在非文字的图标上（图标要求 ≥3）。入口栏未选中的入口按规范第 6.7 节就是三级色字、按下换按下底，
+    // 字号只有 10，所以下面另外核对三级色在按下底上也达到 4.5（规范第 3.2 节表里是 4.55）。
+    const iconOnly = new Set([".row__chevron", ".tabbar__item"]);
     const tertiaryText = /(?<![\w-])color:\s*var\(--color-text-tertiary\)/;
     for (const rule of rules.filter((candidate) => tertiaryText.test(candidate.body))) {
       for (const selector of rule.selectors) {
@@ -252,7 +253,7 @@ describe("浅色主题与设计变量", () => {
     const colors = readTokens(tokens);
     const bg = parseColor(colors.get("color-bg") ?? "", [0, 0, 0]);
     const pressed = parseColor(colors.get("color-surface-pressed") ?? "", bg);
-    expect(contrast(parseColor(colors.get("color-text-tertiary") ?? "", bg), pressed)).toBeGreaterThanOrEqual(3);
+    expect(contrast(parseColor(colors.get("color-text-tertiary") ?? "", bg), pressed)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("角标只占一行：两位数和 99+ 按内容变宽，不竖着叠", () => {

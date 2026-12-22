@@ -18,7 +18,14 @@ export type IconName =
   | "copy"
   | "download"
   | "withdraw"
-  | "flag";
+  | "flag"
+  | "send"
+  | "image"
+  | "inbox"
+  | "offline"
+  | "alert"
+  | "check"
+  | "eye";
 
 const PATHS: Record<IconName, ReactNode> = {
   photos: (
@@ -85,6 +92,40 @@ const PATHS: Record<IconName, ReactNode> = {
   download: <path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" />,
   withdraw: <path d="M8 4.5 4 8.5l4 4M4.5 8.5h9a6 6 0 0 1 0 12H9" />,
   flag: <path d="M5.5 20.5v-16M5.5 4.5h11l-2 4 2 4h-11" />,
+  send: <path d="M20.5 3.5 10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z" />,
+  image: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <circle cx="9" cy="10" r="1.75" />
+      <path d="m20.5 16-5-5-8.5 8.5" />
+    </>
+  ),
+  inbox: (
+    <>
+      <path d="M3.5 13.5 6 5.5h12l2.5 8v5h-17z" />
+      <path d="M3.5 13.5h5l1 2h5l1-2h5" />
+    </>
+  ),
+  offline: (
+    <>
+      <path d="M2.5 9a14 14 0 0 1 5-3M11 5.05A14 14 0 0 1 21.5 9M5.5 12.5a9 9 0 0 1 4-2.2M15 10.8a9 9 0 0 1 3.5 1.7M9 16a4.5 4.5 0 0 1 6 0" />
+      <path d="m4 4 16 16" />
+      <circle cx="12" cy="19.25" r="0.5" />
+    </>
+  ),
+  alert: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v5.5M12 16.25v.25" />
+    </>
+  ),
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
 };
 
 /** 线条图标，颜色跟随文字颜色。只做装饰，含义由外层按钮或文字说明。 */

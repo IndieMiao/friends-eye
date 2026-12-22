@@ -174,7 +174,7 @@ export function ConfirmSheet({ title, detail, confirm, busyText, busy, error, on
           取消
         </Button>
         <FailableAction error={error}>
-          <Button variant="danger" disabled={busy} onClick={onConfirm}>
+          <Button variant="danger" busy={busy} onClick={onConfirm}>
             {busy ? busyText : confirm}
           </Button>
         </FailableAction>

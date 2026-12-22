@@ -49,6 +49,7 @@ import {
   ErrorText,
   FailableAction,
   Segmented,
+  Skeleton,
   useToast,
 } from "../ui/atoms.js";
 import { List, Row, RowAction } from "../ui/List.js";
@@ -59,7 +60,7 @@ import { AccountSection, SignInForm } from "./account.js";
 import { PhotoPost } from "./chatParts.js";
 import { excerpt, shortDate } from "./chatText.js";
 import { MessageActionsProvider } from "./messageRow.js";
-import { UnavailablePage } from "./parts.js";
+import { LoadFailed, UnavailablePage } from "./parts.js";
 import {
   EntryCard,
   ProfileHead,
@@ -81,7 +82,12 @@ function loadingOr(
   retry: () => void,
   missing: string,
 ): ReactNode | null {
-  if (loaded.state === "loading") return <Page title={title}>{null}</Page>;
+  if (loaded.state === "loading")
+    return (
+      <Page title={title}>
+        <Skeleton variant="cards" rows={2} />
+      </Page>
+    );
   if (loaded.state === "error")
     return <UnavailablePage title={title} failure={loaded.failure} retry={retry} missing={missing} />;
   return null;
@@ -110,7 +116,7 @@ export function MePage() {
   if (profile.state === "loading")
     return (
       <Page title="关于我" actions={settings}>
-        {null}
+        <Skeleton variant="cards" rows={2} />
       </Page>
     );
   if (profile.state === "error") {
@@ -124,14 +130,9 @@ export function MePage() {
     }
     return (
       <Page title="关于我" actions={settings}>
-        <Empty>{network ? "网络连不上" : "没有读到"}</Empty>
-        {network ? (
-          <div className="actions">
-            <Button variant="secondary" onClick={reload}>
-              重试
-            </Button>
-          </div>
-        ) : null}
+        <LoadFailed network={network} retry={reload}>
+          没有读到
+        </LoadFailed>
       </Page>
     );
   }
@@ -143,7 +144,7 @@ export function MePage() {
   const visible = current ? shown.filter((entry) => entry.group.id === current) : shown;
   return (
     <Page title="关于我" actions={settings}>
-      <ProfileHead name={user.nickname} />
+      <ProfileHead name={user.nickname} id={user.id} me />
       <ChipStrip>
         <Chip to={pathTo("inbox")}>待收 {pendingCount ? <Badge count={pendingCount} /> : null}</Chip>
         <Chip to={pathTo("friends")}>{friends.state === "ok" ? `好友 ${friends.data.total}` : "好友"}</Chip>
@@ -166,7 +167,7 @@ export function MePage() {
       {visible.length ? (
         <ProfileSections entries={visible} pronoun="我" linkTo={entryPath} />
       ) : (
-        <Empty>主页上没有内容</Empty>
+        <Empty icon="inbox">主页上没有内容</Empty>
       )}
     </Page>
   );
@@ -189,7 +190,7 @@ export function InboxPage() {
           <EntryCard key={entry.id} entry={entry} withTime to={pathTo("inboxItem", { itemId: entry.id })} />
         ))
       ) : (
-        <Empty>没有待收的内容</Empty>
+        <Empty icon="inbox">没有待收的内容</Empty>
       )}
     </Page>
   );
@@ -610,7 +611,7 @@ export function PreviewPage() {
       toolbar={<Segmented label="以哪种成员看" options={PREVIEW_VIEWERS} value={viewer} onChange={setViewer} />}
       tone="preview"
     >
-      <ProfileHead name={me.data.user.nickname} />
+      <ProfileHead name={me.data.user.nickname} id={me.data.user.id} me />
       {viewer === "newcomer" ? (
         <NewcomerPreview key={group.id} groupId={group.id} userId={userId} note={hiddenText} />
       ) : (
@@ -796,7 +797,7 @@ function PeoplePage({
           {people.map((person) => (
             <Row
               key={person.id}
-              leading={<Avatar name={person.nickname} />}
+              leading={<Avatar name={person.nickname} id={person.id} size="s" />}
               title={person.nickname}
               detail={error?.id === person.id ? <ErrorText>{error.text}</ErrorText> : undefined}
               trailing={

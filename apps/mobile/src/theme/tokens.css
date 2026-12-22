@@ -260,6 +260,38 @@
   --sheet-tall-height: 84dvh;
   --sheet-full-height: calc(100dvh - var(--safe-top) - var(--space-4));
 
+  /* 共用组件的部件尺寸（规范第 6 节，FEY-C-73） */
+  /* 表单输入框高 */
+  --field-height: 50px;
+  /* 悬浮输入栏里的相机圆钮、发送键；搜索框高 */
+  --round-button-size: 40px;
+  /* 入口栏里每个入口 80×52 */
+  --tab-item-width: 80px;
+  --tab-item-height: 52px;
+  /* 切换条内边距 */
+  --segmented-padding: 3px;
+  /* 单选圈、勾选框 22，描边 1.5（开着的单选是 7 的主色环） */
+  --control-size: 22px;
+  --control-stroke: 1.5px;
+  --control-dot: 7px;
+  /* 开关 51×31 */
+  --switch-width: 51px;
+  --switch-height: 31px;
+  /* 定向回复引用条左边的主色竖线 */
+  --quote-bar-width: 3px;
+  /* 底部面板把手 36×5 */
+  --grabber-width: 36px;
+  --grabber-height: 5px;
+  /* 空状态：72 的浅灰圆里放 32 的线条图标 */
+  --empty-size: 72px;
+  --empty-icon-size: 32px;
+  /* 按钮处理中的转圈 */
+  --spinner-size: 16px;
+  /* 提示条最小高 */
+  --toast-min-height: 48px;
+  /* 悬浮栏（入口栏、输入栏、右下角主操作）离底：max(12, 底部安全区 − 6)（规范第 9 节） */
+  --float-bottom: max(var(--float-gap), calc(var(--safe-bottom) - 6px));
+
   /* 表情动效（FEY-C-26） */
   --fx-big-size: 64px;
   --fx-big-font-size: 52px;
@@ -284,6 +316,9 @@
   --duration-page: 300ms;
   /* 回应放大一下、炸场（FEY-C-26） */
   --duration-pop: 600ms;
+  /* 骨架屏：加载超过这么久才出，微光一轮多久（规范第 6.12 节） */
+  --delay-skeleton: 300ms;
+  --duration-shimmer: 1.2s;
   /* 位置和大小变化的默认曲线 */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   /* 进入：面板、卡片、页面推入 */

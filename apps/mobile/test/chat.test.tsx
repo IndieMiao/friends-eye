@@ -201,6 +201,15 @@ describe("B1 群聊列表", () => {
     expect(rows[1]?.textContent).toContain("[草稿]还按营业时间分好了");
   });
 
+  it("没有群时只写“没有群聊”，下面一个“建群”主按钮，和导航栏的“＋”去同一页（FEY-C-73）", async () => {
+    fakeServer({ "GET /api/groups": { body: { groups: [] } } });
+    openAt("/chats");
+    expect(await screen.findByText("没有群聊")).toBeTruthy();
+    const create = screen.getByRole("link", { name: "建群" });
+    expect(create.getAttribute("href")).toBe("/groups/new");
+    expect(screen.getByRole("link", { name: "新建群" }).getAttribute("href")).toBe("/groups/new");
+  });
+
   it("没登录时原位显示登录；网络连不上可以重试", async () => {
     fakeServer({ "GET /api/groups": [SIGNED_OUT] });
     openAt("/chats");

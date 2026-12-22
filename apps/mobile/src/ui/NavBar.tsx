@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "../router/Router.js";
 import { Icon, type IconName } from "./Icon.js";
 
@@ -22,21 +22,71 @@ interface NavBarProps {
   tone?: "preview" | undefined;
   /** 标题下面常驻的一行（群聊的“聊天 / 照片墙”切换），跟导航栏一起固定在顶部。 */
   toolbar?: ReactNode;
+  /**
+   * large：入口首页，32 号大标题左对齐，滚动后收起为居中的小标题；
+   * headline：大标题写在页面里（登录），导航栏只留返回，滚过大标题后才出现居中的小标题。
+   */
+  variant?: "default" | "large" | "headline";
 }
 
-/** 顶部导航栏：左返回、中标题、右操作，可在标题下面再带一行。顶部留出刘海安全区。 */
-export function NavBar({ title, subtitle, onBack, actions, titlePicker, tone, toolbar }: NavBarProps) {
+/** 页面滚动过多少（px）算“滚动后”：导航栏换玻璃底和细线，大标题收起。 */
+const SCROLLED_AFTER_PX = 4;
+
+/** 页面滚动离开顶部后为 true。 */
+export function useScrolled(): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > SCROLLED_AFTER_PX);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
+  return scrolled;
+}
+
+/**
+ * 顶部导航栏：左返回、中标题、右操作，可在标题下面再带一行。顶部留出刘海安全区。
+ * 滚动前白底无线，滚动后玻璃白 + 底边细线（规范第 6.8 节）。
+ */
+export function NavBar({
+  title,
+  subtitle,
+  onBack,
+  actions,
+  titlePicker,
+  tone,
+  toolbar,
+  variant = "default",
+}: NavBarProps) {
+  const scrolled = useScrolled();
+  const large = variant === "large";
+  // 大标题模式里居中的小标题只是收起后的样子，读屏只念一次标题（大标题那个）。
+  const compactHidden = variant !== "default";
   return (
-    <header className="navbar" data-shell="navbar" data-tone={tone} data-toolbar={toolbar ? true : undefined}>
-      <div className="navbar__side">
-        {onBack ? (
-          <button type="button" className="icon-button" aria-label="返回" onClick={onBack}>
-            <Icon name="back" />
-          </button>
-        ) : null}
-      </div>
-      <div className="navbar__title">
-        {titlePicker ? (
+    <header
+      className="navbar"
+      data-shell="navbar"
+      data-tone={tone}
+      data-toolbar={toolbar ? true : undefined}
+      data-large={large || undefined}
+      data-headline={variant === "headline" || undefined}
+      data-scrolled={scrolled || undefined}
+    >
+      {large ? (
+        <h1 className="navbar__large">{title}</h1>
+      ) : (
+        <div className="navbar__side">
+          {onBack ? (
+            <button type="button" className="icon-button" aria-label="返回" onClick={onBack}>
+              <Icon name="back" />
+            </button>
+          ) : null}
+        </div>
+      )}
+      <div className="navbar__title" aria-hidden={compactHidden || undefined}>
+        {compactHidden ? (
+          <p className="navbar__compact">{title}</p>
+        ) : titlePicker ? (
           <h1 className="navbar__picked">
             <span>{title}</span>
             <Icon name="down" />

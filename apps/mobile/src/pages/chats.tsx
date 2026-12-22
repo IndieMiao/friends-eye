@@ -158,7 +158,7 @@ export function GroupMembersPage() {
         {group.data.members.map((member) => (
           <Row
             key={member.id}
-            leading={<Avatar name={member.nickname} />}
+            leading={<Avatar name={member.nickname} id={member.id} me={member.id === meId} size="s" />}
             title={member.id === meId ? `${member.nickname}（我）` : member.nickname}
             to={pathTo("memberProfile", { groupId, memberId: member.id })}
           />
@@ -205,7 +205,7 @@ export function MemberProfilePage() {
         )
       }
     >
-      <ProfileHead name={member.nickname} />
+      <ProfileHead name={member.nickname} id={member.id} />
       {blocked ? (
         <Empty>已屏蔽</Empty>
       ) : (
@@ -353,7 +353,7 @@ export function ContributePage() {
             <RadioRow
               key={user.id}
               name="recipient"
-              leading={<Avatar name={user.nickname} />}
+              leading={<Avatar name={user.nickname} id={user.id} size="s" />}
               title={user.nickname}
               detail={open ? undefined : "没开放"}
               checked={picked === user.id}
