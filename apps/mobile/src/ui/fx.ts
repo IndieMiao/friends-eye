@@ -1075,6 +1075,11 @@ function dots(element: HTMLElement, limit: number, remaining: number): void {
   element.replaceChildren(pillLabel(element), row);
 }
 
+/** 表情所在的长按卡片或底部面板（盖在页面前层上面）；回应条上的表情为 null。 */
+function panelOf(element: HTMLElement): Element | null {
+  return element.closest(".press-card, .sheet");
+}
+
 /** 次数气泡开头的字：紧凑时只有 ✦。 */
 function pillLabel(element: HTMLElement): string {
   return element.dataset.compact ? "✦" : "✦ 超级回应";
@@ -1121,7 +1126,7 @@ export function outOfQuotaFx(element: HTMLElement, parts: BurstHost | null, pane
       pillElement.textContent = "今天的超级回应用完了";
     },
     true,
-    element.closest(".sheet"),
+    panelOf(element),
   );
   shown.fade(OUT_PILL_MS);
 }
@@ -1140,7 +1145,9 @@ export function chargeFx(
   if (!fxSupported()) return { full: () => haptic(18), stop: () => undefined };
   const reduced = reducedMotion();
   const [color] = colorsOf(emoji);
-  const { root, remove } = scene();
+  // 长按卡片、全部表情面板里的表情：细圈和次数气泡放进卡片或面板里，不被白纱、面板盖住。
+  const within = panelOf(element);
+  const { root, remove } = scene(within);
   const rect = box(element);
   const ns = "http://www.w3.org/2000/svg";
   const ring = document.createElementNS(ns, "svg");
@@ -1168,9 +1175,9 @@ export function chargeFx(
         duration: 260,
       });
   } else if (quota) {
-    counter = pill(parts, element, (pillElement) => dots(pillElement, quota.limit, quota.remaining), false);
+    counter = pill(parts, element, (pillElement) => dots(pillElement, quota.limit, quota.remaining), false, within);
   } else {
-    counter = pill(parts, element, (pillElement) => pillElement.replaceChildren(pillLabel(pillElement)), false);
+    counter = pill(parts, element, (pillElement) => pillElement.replaceChildren(pillLabel(pillElement)), false, within);
   }
 
   const startedAt = performance.now();

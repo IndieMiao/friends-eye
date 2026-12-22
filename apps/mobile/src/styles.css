@@ -2997,6 +2997,10 @@ button.message__body {
   transform: scale(var(--press-scale-chip));
 }
 
+.reactions > .chip[data-selected="true"][aria-pressed] {
+  color: var(--color-accent-text);
+}
+
 .reactions > .chip[data-tone="codeword"] {
   background: var(--color-codeword-soft);
   color: var(--color-codeword-text);
@@ -3012,6 +3016,11 @@ button.message__body {
   justify-content: center;
   width: var(--chip-add-width);
   padding: 0;
+}
+
+/* 🙂＋ 只有 36 宽：右边多扩一点，点按区补足 44（它在回应条末尾，右边通常没有别的胶囊） */
+.reactions > .chip[data-tone="add"].tap-target::after {
+  right: calc(var(--chip-add-width) - var(--tap-min) + var(--chip-gap) / 2);
 }
 
 /* 有人发了超级回应：表情前面一个 ✦（只是装饰，读屏不念） */
@@ -3070,6 +3079,24 @@ button.message__body {
   margin: calc((var(--quick-key-height) - var(--quick-more-size)) / 2);
   background: var(--color-surface);
   color: var(--color-text-secondary);
+}
+
+/*
+ * 窄屏（卡片里放不下 8 个 44 的格子）时从常用表情的末尾少放，暗号和“＋”一直在：
+ * 卡片宽不到 358 少一个，不到 314 少两个（320 宽的屏幕卡片 288，放 6 格）。
+ */
+@container press-menu (width < 358px) {
+  .emoji-grid[data-variant="quick"]
+    .emoji-key:not([data-accent], [data-more]):is(:has(+ [data-accent]), :has(+ [data-more])) {
+    display: none;
+  }
+}
+
+@container press-menu (width < 314px) {
+  .emoji-grid[data-variant="quick"]
+    .emoji-key:not([data-accent], [data-more]):is(:has(+ * + [data-accent]), :has(+ * + [data-more])) {
+    display: none;
+  }
 }
 
 .emoji-grid[data-variant="quick"] .emoji-key[data-more]:active {
@@ -3208,6 +3235,10 @@ body:has(.press-veil) .shell .shell__main {
   }
 }
 
+.press-card__menu {
+  container: press-menu / inline-size;
+}
+
 .press-card__menu,
 .press-card__danger {
   display: flex;
@@ -3320,6 +3351,17 @@ body:has(.press-veil) .shell .shell__main {
 
   .chip__burst {
     animation-name: chip-fade;
+  }
+
+  /* 长按卡片和白纱：不缩放，120 淡入；按住的表情格不放大，只换底色 */
+  .press-card,
+  .press-veil {
+    animation: fade-in var(--duration-fast) linear;
+  }
+
+  .emoji-grid[data-variant="quick"] .emoji-key.fx-full,
+  .emoji-grid[data-variant="quick"] .emoji-key[data-press]:active {
+    font-size: var(--font-size-emoji-quick);
   }
 }
 
