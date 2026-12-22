@@ -35,6 +35,45 @@ export const GESTURE = {
   afterNavigateMs: 500,
 } as const;
 
+/**
+ * 跟手的拖动（规范第 7 节：右滑返回、下滑关面板、下拉刷新）。拖动的动效时长和曲线在 styles.css，用设计变量。
+ */
+export const DRAG = {
+  /** 手指移动超过这么多（像素）才认定方向：横着多就是横滑，竖着多就是上下拖。 */
+  slopPx: 10,
+  /** 右滑返回只从屏幕左边缘这么宽（像素）里起手。 */
+  edgePx: 20,
+  /** 松手时拖过了宽或高的这么多就算数（返回、关面板）。 */
+  commitRatio: 1 / 3,
+  /** 松手时手指速度超过这么快（像素/毫秒）也算数。 */
+  flingPxPerMs: 0.5,
+  /** 面板高度量不到时（还没排版）至少下滑这么多（像素）才关。 */
+  sheetMinClosePx: 64,
+  /** 下拉刷新：页面只跟着手指走一半。 */
+  pullDamping: 0.5,
+  /** 下拉刷新：页面拉下来这么多（像素）出转圈，松手就刷新。 */
+  pullThresholdPx: 64,
+  /** 下拉刷新过阈值时轻震多久（支持的手机）。 */
+  pullVibrateMs: 10,
+} as const;
+
+/** 松手时的速度：取最后两次移动之间的速度（像素/毫秒），没有移动时为 0。 */
+export class DragVelocity {
+  private samples: { at: number; value: number }[] = [];
+
+  add(at: number, value: number): void {
+    this.samples.push({ at, value });
+    if (this.samples.length > 2) this.samples.shift();
+  }
+
+  /** 沿正方向的速度。 */
+  get(): number {
+    const [from, to] = this.samples;
+    if (!from || !to || to.at <= from.at) return 0;
+    return (to.value - from.value) / (to.at - from.at);
+  }
+}
+
 const TAP_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const;
 
 /**

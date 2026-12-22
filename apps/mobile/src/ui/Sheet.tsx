@@ -1,14 +1,45 @@
-import { type PointerEvent, type ReactNode, type TouchEvent, useEffect, useRef } from "react";
+import {
+  createContext,
+  type PointerEvent,
+  type ReactNode,
+  type TouchEvent,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import { createPortal } from "react-dom";
 import { useBackClose } from "../router/Router.js";
 import { Button, ErrorText, FailableAction } from "./atoms.js";
+import { reducedMotion } from "./fx.js";
+import { DRAG, DragVelocity } from "./gestures.js";
 import { List, Row } from "./List.js";
 
-/** 从把手往下拖超过这么多（像素）松手就关上；往上拖同样距离展开。 */
-export const SHEET_DRAG_CLOSE_PX = 80;
+/** 从把手往上拖超过这么多（像素）松手就展开（全部表情面板）。 */
+export const SHEET_EXPAND_PX = 80;
 
-/** 从面板顶部往下滑超过这么多（px）就关闭；面板里已经往下滚过时不算，先滚回顶部。 */
-export const SHEET_SWIPE_CLOSE_PX = 64;
+/** 退场动画最多等这么久（毫秒）：动画被打断、没有结束事件时也照样关上。 */
+const LEAVE_FALLBACK_MS = 1000;
+
+/** 面板里的“取消”等按钮用它关面板：和点外面、按 Esc 一样先滑出再关。 */
+const SheetDismissContext = createContext<() => void>(() => {});
+
+export function useSheetDismiss(): () => void {
+  return useContext(SheetDismissContext);
+}
+
+interface Drag {
+  /** 把手上按下的指针；从面板顶部下滑（触摸）时为 null。 */
+  pointerId: number | null;
+  from: number;
+  /** 已经认定是往下拖，面板跟着手指走。 */
+  following: boolean;
+  /** 往下拖了多少（像素，不小于 0）。 */
+  offset: number;
+  /** 一共移动了多少，往上为负（把手往上拖展开）。 */
+  moved: number;
+  velocity: DragVelocity;
+}
 
 interface SheetProps {
   /** 读屏念的面板名；有 title 时可省略，用标题。 */
@@ -32,6 +63,8 @@ interface SheetProps {
 /**
  * 从底部弹出的面板（表情面板、长按消息的操作面板、进群后的邀请提示）：点面板外面、按 Esc、按系统返回、
  * 从把手往下拖都会关闭，按内容高的面板在顶部往下滑也会关闭；内容超高时面板里滚动。
+ * 往下拖时面板跟着手指走，松手时拖过面板高的 1/3 或速度够快就滑出关上，否则弹回（规范第 7 节）。
+ * 面板自己关（点外面、Esc、返回、下拖、useSheetDismiss）时先滑出再调 onClose；页面直接卸掉面板时不等动画。
  */
 export function Sheet({
   label,
@@ -44,60 +77,158 @@ export function Sheet({
   size = "auto",
   onExpand,
 }: SheetProps) {
+  const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  const drag = useRef<{ id: number; y: number } | null>(null);
-  const swipeFrom = useRef<number | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const leaving = useRef(false);
+  const mounted = useRef(true);
   /** 在遮罩上按下过：只有在遮罩上按下、又在遮罩上抬起才算点面板外面（长按松手补发的 click 不算）。 */
   const scrimDown = useRef(false);
-  useBackClose(onClose);
+
+  /** 先滑出（减少动态效果时淡出）再关；松手下拖关的、减少动态效果时直接关。 */
+  const dismiss = useCallback((fromDrag = false) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    const sheet = root.current;
+    if (!sheet || (fromDrag && reducedMotion())) {
+      close.current();
+      return;
+    }
+    sheet.dataset.leaving = "";
+    const parts = [sheet, ...sheet.querySelectorAll(":scope > .sheet__scrim, :scope > .sheet__panel")];
+    const running = parts.flatMap((part) => part.getAnimations?.() ?? []);
+    if (running.length === 0) {
+      close.current();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(fallback);
+      if (mounted.current) close.current();
+    };
+    const fallback = window.setTimeout(finish, LEAVE_FALLBACK_MS);
+    void Promise.allSettled(running.map((animation) => animation.finished)).then(finish);
+  }, []);
+  useBackClose(dismiss);
 
   useEffect(() => {
+    mounted.current = true;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close.current();
+      if (event.key === "Escape") dismiss();
     };
     document.addEventListener("keydown", onKey);
     return () => {
+      mounted.current = false;
       document.removeEventListener("keydown", onKey);
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
-  }, []);
+  }, [dismiss]);
+
+  /** 面板跟着手指：拖动中不加过渡，遮罩按拖过的比例变淡。 */
+  const follow = (offset: number) => {
+    const sheet = root.current;
+    if (!sheet) return;
+    const height = panel.current?.getBoundingClientRect().height ?? 0;
+    sheet.dataset.dragging = "";
+    sheet.style.setProperty("--sheet-drag", `${offset}px`);
+    sheet.style.setProperty("--sheet-drag-progress", String(height > 0 ? Math.min(1, offset / height) : 0));
+  };
+
+  const startDrag = (pointerId: number | null, y: number, at: number) => {
+    const velocity = new DragVelocity();
+    velocity.add(at, y);
+    drag.current = { pointerId, from: y, following: pointerId !== null, offset: 0, moved: 0, velocity };
+  };
+
+  /** track 为 false 时不计速度（松手那一下的位置）。 */
+  const moveDrag = (y: number, at: number, track = true) => {
+    const current = drag.current;
+    if (!current) return;
+    current.moved = y - current.from;
+    if (track) current.velocity.add(at, y);
+    if (!current.following) {
+      // 从面板顶部下滑：先看方向，往上是在滚面板里的内容，不跟。
+      if (Math.abs(current.moved) < DRAG.slopPx) return;
+      if (current.moved < 0 || (panel.current?.scrollTop ?? 0) > 0) {
+        drag.current = null;
+        return;
+      }
+      current.following = true;
+    }
+    current.offset = Math.max(0, current.moved);
+    follow(current.offset);
+  };
+
+  /** 松手：拖过面板高的 1/3 或速度够快就关，把手往上拖够了就展开，否则弹回。 */
+  const endDrag = (y: number | undefined, at: number) => {
+    if (y !== undefined && drag.current && y !== drag.current.from + drag.current.moved) moveDrag(y, at, false);
+    const current = drag.current;
+    drag.current = null;
+    if (!current) return;
+    const sheet = root.current;
+    if (sheet) delete sheet.dataset.dragging;
+    const height = panel.current?.getBoundingClientRect().height ?? 0;
+    const limit = Math.max(height * DRAG.commitRatio, DRAG.sheetMinClosePx);
+    const fling = current.velocity.get() > DRAG.flingPxPerMs && current.offset > DRAG.slopPx;
+    if (current.offset >= limit || fling) {
+      dismiss(true);
+      return;
+    }
+    sheet?.style.removeProperty("--sheet-drag");
+    sheet?.style.removeProperty("--sheet-drag-progress");
+    if (current.pointerId !== null && current.moved < -SHEET_EXPAND_PX) onExpand?.();
+  };
+
+  const cancelDrag = () => {
+    drag.current = null;
+    const sheet = root.current;
+    if (!sheet) return;
+    delete sheet.dataset.dragging;
+    sheet.style.removeProperty("--sheet-drag");
+    sheet.style.removeProperty("--sheet-drag-progress");
+  };
 
   const onHandleDown = (event: PointerEvent<HTMLSpanElement>) => {
-    drag.current = { id: event.pointerId, y: event.clientY };
+    startDrag(event.pointerId, event.clientY, event.timeStamp);
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch {
       // 不是浏览器正在跟踪的指针时没法捕获，松手照样判定。
     }
   };
+  const onHandleMove = (event: PointerEvent<HTMLSpanElement>) => {
+    if (drag.current?.pointerId === event.pointerId) moveDrag(event.clientY, event.timeStamp);
+  };
   const onHandleUp = (event: PointerEvent<HTMLSpanElement>) => {
-    const start = drag.current;
-    drag.current = null;
-    if (!start || start.id !== event.pointerId) return;
-    const moved = event.clientY - start.y;
-    if (moved > SHEET_DRAG_CLOSE_PX) close.current();
-    else if (moved < -SHEET_DRAG_CLOSE_PX) onExpand?.();
+    if (drag.current?.pointerId === event.pointerId) endDrag(event.clientY, event.timeStamp);
   };
 
-  // 固定高的面板（全部表情）里面自己滚动，整块下滑会和滚动抢，只从把手拖。
+  // 固定高的面板（全部表情）里面自己滚动，整块下滑会和滚动抢，只从把手拖。把手上的触摸由指针事件处理。
   const swipe = size === "auto";
   const onTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    const onHandle = event.target instanceof Element && event.target.closest(".sheet__handle");
     const atTop = (panel.current?.scrollTop ?? 0) <= 0;
-    swipeFrom.current = swipe && atTop && event.touches.length === 1 ? (event.touches[0]?.clientY ?? null) : null;
+    if (swipe && atTop && !onHandle && touch && event.touches.length === 1)
+      startDrag(null, touch.clientY, event.timeStamp);
+    else if (drag.current?.pointerId === null) drag.current = null;
+  };
+  const onTouchMove = (event: TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (drag.current?.pointerId === null && touch) moveDrag(touch.clientY, event.timeStamp);
   };
   const onTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
-    const from = swipeFrom.current;
-    swipeFrom.current = null;
-    const to = event.changedTouches[0]?.clientY;
-    if (from !== null && to !== undefined && to - from > SHEET_SWIPE_CLOSE_PX) close.current();
+    if (drag.current?.pointerId === null) endDrag(event.changedTouches[0]?.clientY, event.timeStamp);
   };
 
   return createPortal(
-    <div className="sheet" data-ui={ui} data-scrim={scrim}>
+    <div className="sheet" data-ui={ui} data-scrim={scrim} ref={root}>
       <button
         type="button"
         className="sheet__scrim"
@@ -107,7 +238,7 @@ export function Sheet({
           scrimDown.current = true;
         }}
         onClick={() => {
-          if (scrimDown.current) close.current();
+          if (scrimDown.current) dismiss();
           scrimDown.current = false;
         }}
       />
@@ -120,16 +251,17 @@ export function Sheet({
         data-size={size}
         ref={panel}
         onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
+        onTouchCancel={cancelDrag}
       >
         <span
           className="sheet__handle"
           aria-hidden="true"
           onPointerDown={onHandleDown}
+          onPointerMove={onHandleMove}
           onPointerUp={onHandleUp}
-          onPointerCancel={() => {
-            drag.current = null;
-          }}
+          onPointerCancel={cancelDrag}
         >
           <span className="sheet__grabber" />
         </span>
@@ -139,10 +271,20 @@ export function Sheet({
             {detail ? <p className="sheet__detail">{detail}</p> : null}
           </div>
         ) : null}
-        {children}
+        <SheetDismissContext value={dismiss}>{children}</SheetDismissContext>
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** 面板里的“取消”：和点外面一样先滑出再关。 */
+function CancelButton({ disabled }: { disabled?: boolean }) {
+  const dismiss = useSheetDismiss();
+  return (
+    <Button variant="secondary" disabled={disabled} onClick={() => dismiss()}>
+      取消
+    </Button>
   );
 }
 
@@ -170,9 +312,7 @@ export function ConfirmSheet({ title, detail, confirm, busyText, busy, error, on
   return (
     <Sheet title={title} detail={detail} ui="confirm" onClose={onClose}>
       <div className="actions actions--row">
-        <Button variant="secondary" disabled={busy} onClick={onClose}>
-          取消
-        </Button>
+        <CancelButton disabled={busy} />
         <FailableAction error={error}>
           <Button variant="danger" busy={busy} onClick={onConfirm}>
             {busy ? busyText : confirm}
@@ -216,9 +356,7 @@ export function MenuSheet({
       </List>
       {error ? <ErrorText>{error}</ErrorText> : null}
       <div className="actions">
-        <Button variant="secondary" onClick={onClose}>
-          取消
-        </Button>
+        <CancelButton />
       </div>
     </Sheet>
   );

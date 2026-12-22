@@ -24,7 +24,7 @@ import { fetchGroup, fetchMe } from "../api/account.js";
 import { fetchDiscussion, fetchMyGroups } from "../api/chat.js";
 import { fetchWelcome } from "../api/friends.js";
 import { fetchSentEntries } from "../api/profile.js";
-import { type Loaded, useLoad } from "../api/useLoad.js";
+import { type Loaded, useLatest, useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
@@ -84,7 +84,9 @@ export { CHAT_POLL_MS } from "./timelineData.js";
 
 /** B1 群聊列表：我所在的群；有没发出去的消息或评论时显示 [草稿]。别人拉我进群的卡片在最上面（FEY-C-30 L4）。 */
 export function ChatsPage() {
-  const [groups, reload] = useLoad(fetchMyGroups, "groups");
+  const [loaded, reload] = useLoad(fetchMyGroups, "groups");
+  // 下拉刷新重读时先留着上一次读到的，不闪成骨架。
+  const groups = useLatest(loaded);
   const actions = <NavAction icon="plus" label="新建群" to={pathTo("groupNew")} />;
   let body: ReactNode = <Skeleton />;
   if (groups.state === "error" && groups.failure.error.error === "network") {
@@ -128,7 +130,7 @@ export function ChatsPage() {
     );
   }
   return (
-    <Page title="群聊" actions={actions}>
+    <Page title="群聊" actions={actions} onRefresh={groups.state === "ok" ? reload : undefined}>
       <IncomingPulls />
       {body}
     </Page>

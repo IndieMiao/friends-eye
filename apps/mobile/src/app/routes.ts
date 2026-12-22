@@ -204,6 +204,14 @@ export function redirectFor(pathname: string): string | null {
   return null;
 }
 
+/** 两个地址之间换页要不要做转场：入口首页之间（点底部入口栏）直接换页，同一页只改参数也不做（规范第 8 节）。 */
+export function wantsPageTransition(from: string, to: string): boolean {
+  const before = resolveRoute(redirectFor(from) ?? from);
+  const after = resolveRoute(redirectFor(to) ?? to);
+  if (normalizePath(from) === normalizePath(to)) return false;
+  return !(before?.route.tab && after?.route.tab);
+}
+
 /** 深链接直接打开时的返回目标；没有上级的页面回到首页。 */
 export function parentPath(resolved: ResolvedRoute): string {
   const { parent } = resolved.route;

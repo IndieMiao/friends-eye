@@ -287,6 +287,9 @@
   --empty-icon-size: 32px;
   /* 按钮处理中的转圈 */
   --spinner-size: 16px;
+  /* 下拉刷新的主色转圈（规范第 6.12 节）；页面拉下来这么多出转圈（gestures.ts 的 DRAG.pullThresholdPx 同步） */
+  --pull-spinner-size: 22px;
+  --pull-threshold: 64px;
   /* 提示条最小高 */
   --toast-min-height: 48px;
   /* 悬浮栏（入口栏、输入栏、右下角主操作）离底：max(12, 底部安全区 − 6)（规范第 9 节） */
@@ -310,15 +313,22 @@
   --duration-fade: 200ms;
   /* 长按卡片出现 */
   --duration-card: 220ms;
-  /* 底部面板滑入（滑出 200） */
+  /* 底部面板滑入 */
   --duration-sheet: 280ms;
-  /* 页面前进后退 */
+  /* 底部面板滑出 */
+  --duration-sheet-out: 200ms;
+  /* 页面前进后退：新页推入 */
   --duration-page: 300ms;
+  /* 页面后退：当前页右移出 */
+  --duration-page-out: 250ms;
   /* 回应放大一下、炸场（FEY-C-26） */
   --duration-pop: 600ms;
   /* 骨架屏：加载超过这么久才出，微光一轮多久（规范第 6.12 节） */
   --delay-skeleton: 300ms;
   --duration-shimmer: 1.2s;
+  /* 超级回应蓄满后的发光脉冲、下一个次数点的闪烁（FEY-C-16，原样） */
+  --duration-fx-pulse: 500ms;
+  --duration-fx-blink: 400ms;
   /* 位置和大小变化的默认曲线 */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   /* 进入：面板、卡片、页面推入 */
@@ -327,6 +337,9 @@
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   /* 小回弹：新回应、选中表情、角标出现 */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* 页面前进时旧页左移多少、压暗多少（亮度 0.92 即压暗 8%）；后退时上一页从这里回来 */
+  --page-behind-shift: -30%;
+  --page-behind-brightness: 0.92;
 
   /* 刘海和底部安全区（需要 viewport-fit=cover） */
   --safe-top: env(safe-area-inset-top, 0px);
