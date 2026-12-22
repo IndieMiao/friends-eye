@@ -22,7 +22,9 @@ const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|lab|lch)
 type Rgb = readonly [number, number, number];
 
 function readTokens(css: string): Map<string, string> {
-  return new Map([...css.matchAll(/--(color-[a-z-]+):\s*([^;]+);/g)].map((match) => [match[1] ?? "", match[2] ?? ""]));
+  return new Map(
+    [...css.matchAll(/--(color-[a-z0-9-]+):\s*([^;]+);/g)].map((match) => [match[1] ?? "", match[2] ?? ""]),
+  );
 }
 
 /** 解析 #rrggbb 或 rgba()；半透明色按叠在 under 上计算。 */
@@ -67,17 +69,19 @@ function inBlock(selector: string, block: string): boolean {
   return new RegExp(`\\.${block}(?:__[a-z0-9-]+)?(?![a-z0-9_-])`).test(selector);
 }
 
-describe("深色主题与设计变量", () => {
+describe("浅色主题与设计变量", () => {
   const tokens = readFileSync(join(srcRoot, "theme/tokens.css"), "utf8");
 
-  it("只有深色：color-scheme 固定为 dark，不跟随系统", () => {
-    expect(tokens).toMatch(/color-scheme:\s*dark;/);
+  it("只有浅色：color-scheme 固定为 light，不跟随系统", () => {
+    expect(tokens).toMatch(/color-scheme:\s*light;/);
     for (const file of walk(srcRoot)) {
       const text = readFileSync(file, "utf8");
-      expect(text, relative(srcRoot, file)).not.toMatch(/prefers-color-scheme|color-scheme:\s*light/);
+      expect(text, relative(srcRoot, file)).not.toMatch(/prefers-color-scheme|color-scheme:\s*dark/);
     }
     const html = readFileSync(join(appRoot, "index.html"), "utf8");
-    expect(html).toContain('<meta name="color-scheme" content="dark" />');
+    expect(html).toContain('<meta name="color-scheme" content="light" />');
+    // 浅底：状态栏用默认的深色字，页面不铺到状态栏下面变成白字
+    expect(html).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="default" />');
   });
 
   it("颜色字面量只出现在设计变量文件里", () => {
@@ -98,7 +102,8 @@ describe("深色主题与设计变量", () => {
     expect(statSync(join(appRoot, "public", href ?? "")).isFile()).toBe(true);
   });
 
-  it("浏览器外壳主题色和页面背景一致", () => {
+  it("浏览器外壳主题色和页面背景一致，都是白底", () => {
+    expect(THEME_BACKGROUND).toBe("#ffffff");
     expect(tokens).toContain(`--color-bg: ${THEME_BACKGROUND};`);
     const html = readFileSync(join(appRoot, "index.html"), "utf8");
     expect(html).not.toMatch(COLOR_LITERAL);
@@ -116,20 +121,38 @@ describe("深色主题与设计变量", () => {
     expect(cssFiles.map((file) => relative(srcRoot, file)).sort()).toEqual(["styles.css", "theme/tokens.css"]);
   });
 
-  it("文字颜色在它会出现的背景上对比度达到 WCAG AA 4.5:1", () => {
+  /** 按 tokens.css 取颜色；半透明色叠在页面底色上算。 */
+  function palette() {
     const colors = readTokens(tokens);
     const bg = parseColor(colors.get("color-bg") ?? "", [0, 0, 0]);
-    const get = (name: string) => parseColor(colors.get(name) ?? "", bg);
+    const get = (name: string) => {
+      const value = colors.get(name);
+      if (value === undefined) throw new Error(`tokens.css 没有 --${name}`);
+      return parseColor(value, bg);
+    };
+    return { colors, bg, get };
+  }
+
+  it("文字颜色在它会出现的背景上对比度达到 WCAG AA 4.5:1（规范第 3.2 节）", () => {
+    const { colors, get } = palette();
+    // 主色的字一律用 accent-text；accent 在浅灰面上只有 4.47，只做面和图形
     const texts = [
       "color-text",
       "color-text-secondary",
       "color-text-tertiary",
-      "color-accent",
+      "color-accent-text",
       "color-danger",
       "color-ok",
       "color-privacy",
     ];
-    const backgrounds = ["color-bg", "color-surface", "color-surface-raised", "color-overlay"];
+    const backgrounds = [
+      "color-bg",
+      "color-surface",
+      "color-surface-raised",
+      "color-surface-pressed",
+      "color-accent-soft",
+      "color-overlay",
+    ];
     for (const text of texts) {
       for (const background of backgrounds) {
         expect(contrast(get(text), get(background)), `${text} / ${background}`).toBeGreaterThanOrEqual(4.5);
@@ -146,37 +169,64 @@ describe("深色主题与设计变量", () => {
         expect(contrast(get(text), background), `${text} / ${name}`).toBeGreaterThanOrEqual(4.5);
       }
     }
-    // 角标：深色字在危险色底上
-    expect(contrast(get("color-on-accent"), get("color-danger"))).toBeGreaterThanOrEqual(4.5);
-    // 次级以上文字在按下态和选中底色上也要达标；三级文字只用于不会被按下的位置和图标
-    for (const text of ["color-text", "color-text-secondary", "color-accent", "color-danger"]) {
-      for (const background of ["color-surface-pressed", "color-accent-soft"]) {
-        expect(contrast(get(text), get(background)), `${text} / ${background}`).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-    expect(contrast(get("color-on-accent"), get("color-accent"))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("超级回应的次数气泡、用完提示和盖章字对比度达到 4.5:1（FEY-C-26）", () => {
-    const colors = readTokens(tokens);
-    const bg = parseColor(colors.get("color-bg") ?? "", [0, 0, 0]);
-    const get = (name: string) => parseColor(colors.get(name) ?? "", bg);
+  it("主色面、红色面、头像、超级回应、暗号和出错条上的字达到 4.5:1", () => {
+    const { get } = palette();
     const pairs = [
-      ["color-super-text", "color-super-soft"],
-      ["color-danger", "color-danger-soft"],
+      // 自己的气泡、主按钮（含按下）
+      ["color-on-accent", "color-accent"],
+      ["color-on-accent", "color-accent-pressed"],
+      ["color-on-accent", "color-bubble-mine"],
+      // 红色确认按钮、角标
+      ["color-on-accent", "color-danger"],
+      ["color-on-accent", "color-danger-pressed"],
+      // 超级回应的角标底
       ["color-on-accent", "color-super"],
-      ["color-on-accent", "color-super-pink"],
-      ["color-accent", "color-accent-soft-opaque"],
-      ["color-text", "color-accent-soft-opaque"],
+      // 没有照片的头像：白色首字
+      ["color-on-accent", "color-avatar-me"],
+      ["color-on-accent", "color-avatar-1"],
+      ["color-on-accent", "color-avatar-2"],
+      ["color-on-accent", "color-avatar-3"],
+      ["color-on-accent", "color-avatar-4"],
+      ["color-on-accent", "color-avatar-5"],
+      // 超级回应胶囊和盖章字、暗号、出错条
+      ["color-super-text", "color-super-soft"],
+      ["color-codeword-text", "color-codeword-soft"],
+      ["color-danger", "color-danger-soft"],
+      ["color-text", "color-danger-soft"],
     ];
     for (const [text, background] of pairs) {
       expect(contrast(get(text ?? ""), get(background ?? "")), `${text} / ${background}`).toBeGreaterThanOrEqual(4.5);
     }
-    // 不透明的选中底色和 accent-soft 叠在页面底色上一样（每个通道差不超过 1）
-    const soft = get("color-accent-soft");
-    const opaque = get("color-accent-soft-opaque");
-    for (const [index, channel] of soft.entries()) {
-      expect(Math.abs(channel - (opaque[index] ?? 0))).toBeLessThanOrEqual(1);
+  });
+
+  it("图标、输入框边、细圈和次数点这类非文字元素对比度达到 3:1", () => {
+    const { get } = palette();
+    const pairs = [
+      ["color-border-strong", "color-bg"],
+      ["color-accent", "color-bg"],
+      ["color-accent", "color-accent-soft"],
+      ["color-super-dim", "color-bg"],
+      ["color-text-tertiary", "color-bg"],
+    ];
+    for (const [mark, background] of pairs) {
+      expect(contrast(get(mark ?? ""), get(background ?? "")), `${mark} / ${background}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("自己的气泡和选中底色不透明：表情动效的粒子从后面经过时看不到（FEY-C-26）", () => {
+    const { colors } = palette();
+    for (const name of ["color-bubble-mine", "color-accent-soft", "color-super-soft", "color-codeword-soft"]) {
+      expect(colors.get(name), name).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
+
+  it("主色（accent、super、bubble-mine）只做面和图形，字用 accent-text", () => {
+    const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
+    const surfaceAsText = /(?<![\w-])color:\s*var\(--color-(?:accent|super|bubble-mine)\)/;
+    for (const rule of rules) {
+      expect(rule.body, rule.selectors.join(", ")).not.toMatch(surfaceAsText);
     }
   });
 

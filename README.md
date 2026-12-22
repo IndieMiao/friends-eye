@@ -1,6 +1,6 @@
 # friends-eye
 
-「朋友眼里的我」手机端。当前有界面框架：底部三个主入口（群聊、拍照、关于我；“照片”入口先隐藏，构建时设 `VITE_FEY_PHOTO_FEED=on` 恢复）和交互稿 v2 各画面的占位页面，只有深色主题。邀请入群、群聊与照片、朋友投稿与“关于我”（写进朋友主页、待收、收下/隐藏/移除、可见范围预览、同群访客视图）已接上后端，其余页面还是占位数据。界面规范和界面验收清单见 [docs/design/ui-guidelines.md](docs/design/ui-guidelines.md)。
+「朋友眼里的我」手机端。当前有界面框架：底部三个主入口（群聊、拍照、关于我；“照片”入口先隐藏，构建时设 `VITE_FEY_PHOTO_FEED=on` 恢复）和交互稿 v2 各画面的占位页面，只有浅色主题（鼠尾草绿）。邀请入群、群聊与照片、朋友投稿与“关于我”（写进朋友主页、待收、收下/隐藏/移除、可见范围预览、同群访客视图）已接上后端，其余页面还是占位数据。界面规范和界面验收清单见 [docs/design/ui-guidelines.md](docs/design/ui-guidelines.md)。
 
 每个版本改了什么见 [CHANGELOG.md](CHANGELOG.md)；给受邀内测朋友看的上手说明见 [docs/beta-guide.md](docs/beta-guide.md)。
 
