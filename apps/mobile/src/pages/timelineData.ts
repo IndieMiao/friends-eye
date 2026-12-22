@@ -115,5 +115,22 @@ export function useTimeline(groupId: string, limit?: number) {
   }, [groupId, limit]);
 
   const reload = useCallback(() => setRound((value) => value + 1), []);
-  return { timeline, loadOlder, reload };
+
+  /** 下拉刷新：重读最新一页并入已有的（往上翻过的不丢）；还没读到过时整个重读。 */
+  const refresh = useCallback(async () => {
+    const result = await fetchTimeline(groupId, limit ? { limit } : {});
+    if (!result.ok) return;
+    setTimeline((now) =>
+      now.state === "ok"
+        ? { ...now, items: mergeItems(now.items, result.data.items) }
+        : {
+            state: "ok",
+            items: mergeItems([], result.data.items),
+            hasMore: result.data.hasMore,
+            loadingOlder: false,
+            olderError: false,
+          },
+    );
+  }, [groupId, limit]);
+  return { timeline, loadOlder, reload, refresh };
 }

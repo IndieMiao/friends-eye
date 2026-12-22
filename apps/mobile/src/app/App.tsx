@@ -4,13 +4,14 @@ import { NotFoundPage } from "../pages/NotFoundPage.js";
 import { RouterProvider, useRouter } from "../router/Router.js";
 import { refreshInboxCount, useInboxCount } from "../state/inboxCount.js";
 import { useSessionEpoch } from "../state/session.js";
+import { rememberPage } from "../ui/swipe.js";
 import { TabBar } from "../ui/TabBar.js";
 import { CurrentRouteContext } from "./current.js";
-import { redirectFor, resolveRoute, visibleTabs } from "./routes.js";
+import { redirectFor, resolveRoute, visibleTabs, wantsPageTransition } from "./routes.js";
 
 export function App() {
   return (
-    <RouterProvider>
+    <RouterProvider transition={wantsPageTransition} beforePush={rememberPage}>
       <Shell />
     </RouterProvider>
   );

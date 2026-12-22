@@ -11,6 +11,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef
 import { fetchMe } from "../api/account.js";
 import { fetchDiscussion, photoSrc } from "../api/chat.js";
 import { useLoad, useReloadOnVisible } from "../api/useLoad.js";
+import { usePageRefresh } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { Link, useRouter } from "../router/Router.js";
 import { draftKeys, EMPTY_COMMENT_DRAFT, isEmptyCommentDraft, type ReplyTarget, useDraft } from "../state/drafts.js";
@@ -56,7 +57,8 @@ interface WallProps {
  */
 export function GroupPhotoWall({ groupId }: WallProps) {
   const [me] = useLoad(fetchMe, "me");
-  const { timeline, loadOlder, reload } = useTimeline(groupId, WALL_PAGE_SIZE);
+  const { timeline, loadOlder, reload, refresh } = useTimeline(groupId, WALL_PAGE_SIZE);
+  usePageRefresh(refresh);
   const outbox = useOutbox();
   const container = useRef<HTMLDivElement>(null);
   // 进来时记下的位置只读一次：之后滚动会不停地改它。

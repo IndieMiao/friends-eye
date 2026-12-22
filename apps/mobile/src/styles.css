@@ -1055,7 +1055,7 @@ label.button {
   border: var(--focus-ring-width) solid currentColor;
   border-right-color: transparent;
   border-radius: var(--radius-full);
-  animation: spin calc(var(--duration-pop) + var(--duration-pop)) linear infinite;
+  animation: spin var(--duration-spin) linear infinite;
 }
 
 @keyframes spin {
@@ -1338,7 +1338,7 @@ button.message__body {
 .message__body,
 .card__link,
 .wall-comments__text {
-  transition: transform var(--duration-press) ease-out;
+  transition: transform var(--duration-press) var(--ease-standard);
 }
 
 .message__body[data-pressing],
@@ -1465,7 +1465,7 @@ button.message__body {
 .chip.fx-full,
 .emoji-key.fx-full,
 .row.fx-full {
-  animation: fx-full-pulse 0.5s ease-in-out infinite alternate;
+  animation: fx-full-pulse var(--duration-fx-pulse) var(--ease-standard) infinite alternate;
 }
 
 @keyframes fx-full-pulse {
@@ -1501,7 +1501,7 @@ button.message__body {
 
 .quota-dots i[data-next],
 .fx-pill__dots i[data-next] {
-  animation: fx-dot-blink 0.4s steps(2) infinite;
+  animation: fx-dot-blink var(--duration-fx-blink) steps(2) infinite;
 }
 
 @keyframes fx-dot-blink {
@@ -1664,6 +1664,7 @@ button.message__body {
   padding: 0;
   border: 0;
   background: var(--color-scrim);
+  opacity: calc(1 - var(--sheet-drag-progress, 0));
 }
 
 .sheet__panel {
@@ -1682,6 +1683,9 @@ button.message__body {
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-3);
+  /* 下拖时跟着手指（--sheet-drag 由 Sheet 写），松手不关时弹回 */
+  translate: 0 var(--sheet-drag, 0px);
+  transition: translate var(--duration-sheet) var(--ease-enter);
   animation: sheet-in var(--duration-sheet) var(--ease-enter);
 }
 
@@ -1717,6 +1721,26 @@ button.message__body {
 
 .sheet__panel[data-size="full"] {
   height: var(--sheet-full-height);
+}
+
+/* 拖动中不加过渡，面板和手指同步 */
+.sheet[data-dragging] .sheet__panel {
+  transition: none;
+}
+
+/* 关上：面板滑出 200、遮罩淡出（规范第 8 节）；滑出时不再挡住下面的页面 */
+.sheet[data-leaving] {
+  pointer-events: none;
+}
+
+.sheet[data-leaving] .sheet__panel {
+  translate: 0 100%;
+  transition: translate var(--duration-sheet-out) var(--ease-exit);
+}
+
+.sheet[data-leaving] .sheet__scrim {
+  opacity: 0;
+  transition: opacity var(--duration-sheet-out) var(--ease-exit);
 }
 
 /* 把手：上下各留 8 方便按住往下拖 */
@@ -2721,7 +2745,7 @@ button.message__body {
   line-height: var(--line-height-tight);
   pointer-events: none;
   transform: translate(-50%, -50%);
-  animation: chip-burst var(--duration-pop) ease-out forwards;
+  animation: chip-burst var(--duration-pop) var(--ease-standard) forwards;
 }
 
 @keyframes chip-burst {
@@ -2735,6 +2759,71 @@ button.message__body {
   }
 }
 
+/*
+ * 右滑返回（规范第 7 节）：当前页跟着手指右移（swipe.ts 在 html 上写 --swipe-x、--swipe-progress），
+ * 下面垫着上一页的样子（.swipe-under），从左移 30%、压暗 8% 跟着拉回原位。
+ * 页面内容用 left 移动，不用 transform：里面固定定位的悬浮栏不会改成跟着页面盒子定位；悬浮栏自己平移。
+ */
+/* 移开的页面不撑宽文档：手机浏览器会把布局视口跟着放宽，整页缩小 */
+.shell[data-swipe] {
+  overflow-x: clip;
+}
+
+.shell[data-swipe] .shell__main {
+  position: relative;
+  left: var(--swipe-x, 0px);
+  min-height: 100dvh;
+  background: var(--color-bg);
+  box-shadow: var(--shadow-3);
+}
+
+.shell[data-swipe] :is(.page-footer, .floating-action) {
+  translate: var(--swipe-x, 0px) 0;
+}
+
+.swipe-under {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  pointer-events: none;
+  translate: calc(var(--page-behind-shift) * (1 - var(--swipe-progress, 0))) 0;
+  filter: brightness(
+    calc(var(--page-behind-brightness) + (1 - var(--page-behind-brightness)) * var(--swipe-progress, 0))
+  );
+}
+
+/* 松手返回：当前页右移出 250 · ease-exit，上一页同步回到原位 */
+.shell[data-swipe="leave"] .shell__main {
+  transition: left var(--duration-page-out) var(--ease-exit);
+}
+
+.shell[data-swipe="leave"] :is(.page-footer, .floating-action) {
+  transition: translate var(--duration-page-out) var(--ease-exit);
+}
+
+.swipe-under[data-swipe="leave"] {
+  transition:
+    translate var(--duration-page-out) var(--ease-exit),
+    filter var(--duration-page-out) var(--ease-exit);
+}
+
+/* 松手不够：弹回原位 */
+.shell[data-swipe="cancel"] .shell__main {
+  transition: left var(--duration-page-out) var(--ease-enter);
+}
+
+.shell[data-swipe="cancel"] :is(.page-footer, .floating-action) {
+  transition: translate var(--duration-page-out) var(--ease-enter);
+}
+
+.swipe-under[data-swipe="cancel"] {
+  transition:
+    translate var(--duration-page-out) var(--ease-enter),
+    filter var(--duration-page-out) var(--ease-enter);
+}
+
 /* 新人提示“长按消息可以回应”：在那条消息的名字上方，小箭头朝下 */
 .press-hint {
   position: relative;
@@ -2746,8 +2835,8 @@ button.message__body {
   background: var(--color-surface-raised);
   color: var(--color-text);
   font-size: var(--font-size-footnote);
-  transition: opacity var(--duration-fade) ease-out;
-  animation: fade-in var(--duration-fade) ease-out;
+  transition: opacity var(--duration-fade) var(--ease-standard);
+  animation: fade-in var(--duration-fade) var(--ease-standard);
 }
 
 .press-hint[data-leaving] {
@@ -2969,7 +3058,122 @@ button.message__body {
   color: var(--color-danger);
 }
 
-/* 减少动态效果：面板不滑入，气泡不缩，表情原地淡出不放大（FEY-C-29 v1.2 第 5.3 节第 8 条） */
+/*
+ * 页面前进、后退（规范第 8 节）：Router 用视图转场换页，方向写在 html 的 data-page-transition。
+ * 前进：新页从右推入 300 · ease-enter，旧页左移 30%、压暗 8%。后退：当前页右移出 250 · ease-exit，上一页从左移、压暗处回来。
+ * 入口栏之间不转场（routes.ts 的 wantsPageTransition）。两张图都不透明，叠起来不混色。
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+/* 整页换页，外框大小不变，不用浏览器默认的外框动画 */
+::view-transition-group(root) {
+  animation: none;
+}
+
+html[data-page-transition="forward"]::view-transition-old(root) {
+  animation: page-behind var(--duration-page) var(--ease-enter) both;
+}
+
+html[data-page-transition="forward"]::view-transition-new(root) {
+  animation: page-push var(--duration-page) var(--ease-enter) both;
+}
+
+html[data-page-transition="back"]::view-transition-old(root) {
+  z-index: 1;
+  animation: page-pop var(--duration-page-out) var(--ease-exit) both;
+}
+
+html[data-page-transition="back"]::view-transition-new(root) {
+  animation: page-return var(--duration-page-out) var(--ease-exit) both;
+}
+
+@keyframes page-push {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes page-pop {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes page-behind {
+  to {
+    transform: translateX(var(--page-behind-shift));
+    filter: brightness(var(--page-behind-brightness));
+  }
+}
+
+@keyframes page-return {
+  from {
+    transform: translateX(var(--page-behind-shift));
+    filter: brightness(var(--page-behind-brightness));
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/*
+ * 下拉刷新（规范第 6.12、7 节）：页面内容跟着往下走（swipe.ts 写 --pull、--pull-progress、data-pull），
+ * 空出来的地方是 22 的主色转圈；拉的时候按拉过的比例转、变实，松手刷新时转起来，刷完 200 收回。
+ * 用 top 移动内容，不用 transform，里面固定定位的“发照片”不跟着跑。
+ */
+html:has(.page > .pull-refresh) {
+  overscroll-behavior-y: contain;
+}
+
+.page[data-pull] {
+  top: var(--pull, 0px);
+}
+
+.page[data-pull]:is([data-pull="refreshing"], [data-pull="settling"]) {
+  transition: top var(--duration-fade) var(--ease-standard);
+}
+
+.pull-refresh {
+  position: absolute;
+  top: calc(var(--pull, 0px) * -1);
+  left: 0;
+  right: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: var(--pull, 0px);
+  overflow: hidden;
+  color: var(--color-accent-text);
+  pointer-events: none;
+}
+
+.page[data-pull] > .pull-refresh {
+  display: flex;
+}
+
+.pull-refresh .spinner {
+  width: var(--pull-spinner-size);
+  height: var(--pull-spinner-size);
+  opacity: var(--pull-progress, 0);
+  rotate: calc(var(--pull-progress, 0) * 270deg);
+  animation: none;
+}
+
+.page[data-pull="refreshing"] .pull-refresh .spinner {
+  animation: spin var(--duration-spin) linear infinite;
+}
+
+.pull-refresh__icon {
+  display: none;
+  --icon-box: var(--pull-spinner-size);
+}
+
 /* ---------- 消息、回应和长按卡片（FEY-C-74）：覆盖前面的通用样式，放在后面 ---------- */
 
 /*
@@ -3317,13 +3521,61 @@ body:has(.press-veil) .shell .shell__main {
   border-bottom: var(--hairline) solid var(--color-border);
 }
 
+/* 减少动态效果：面板不滑入，气泡不缩，表情原地淡出不放大（FEY-C-29 v1.2 第 5.3 节第 8 条）；规范第 7、8 节最后一列 */
 @media (prefers-reduced-motion: reduce) {
-  .sheet__panel {
-    animation: fade-in var(--duration-fast) linear;
+  /* 换页：交叉淡入 120 */
+  html[data-page-transition]::view-transition-old(root) {
+    z-index: auto;
+    animation: fade-out var(--duration-fast) var(--ease-standard) both;
   }
 
+  html[data-page-transition]::view-transition-new(root) {
+    animation: fade-in var(--duration-fast) var(--ease-standard) both;
+  }
+
+  /* 右滑返回：跟手照旧，松手直接到位不回弹（swipe.ts 不等过渡） */
+  .shell[data-swipe] :is(.shell__main, .page-footer, .floating-action),
+  .swipe-under {
+    transition: none;
+  }
+
+  /* 底部面板：面板和遮罩淡入淡出 120；下拖松手直接关或直接回位 */
+  .sheet__panel {
+    transition: none;
+    animation: fade-in var(--duration-fast) var(--ease-standard);
+  }
+
+  .sheet__scrim {
+    animation: fade-in var(--duration-fast) var(--ease-standard);
+  }
+
+  .sheet[data-leaving] .sheet__panel {
+    translate: 0 var(--sheet-drag, 0px);
+    opacity: 0;
+    transition: opacity var(--duration-fast) var(--ease-standard);
+  }
+
+  .sheet[data-leaving] .sheet__scrim {
+    transition: opacity var(--duration-fast) var(--ease-standard);
+  }
+
+  /* 下拉刷新：转圈换成静止的刷新图标，刷完直接收回 */
+  .pull-refresh .spinner {
+    display: none;
+  }
+
+  .pull-refresh__icon {
+    display: flex;
+    opacity: var(--pull-progress, 0);
+  }
+
+  .page[data-pull]:is([data-pull="refreshing"], [data-pull="settling"]) {
+    transition: none;
+  }
+
+  /* 提示条：只淡入淡出 */
   .toast {
-    animation: fade-in var(--duration-fast) linear;
+    animation: fade-in var(--duration-fast) var(--ease-standard);
   }
 
   .skeleton__block {
@@ -3356,7 +3608,7 @@ body:has(.press-veil) .shell .shell__main {
   /* 长按卡片和白纱：不缩放，120 淡入；按住的表情格不放大，只换底色 */
   .press-card,
   .press-veil {
-    animation: fade-in var(--duration-fast) linear;
+    animation: fade-in var(--duration-fast) var(--ease-standard);
   }
 
   .emoji-grid[data-variant="quick"] .emoji-key.fx-full,

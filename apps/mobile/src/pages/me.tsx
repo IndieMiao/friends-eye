@@ -33,7 +33,7 @@ import {
   unhideEntry,
   withdrawSentEntry,
 } from "../api/profile.js";
-import { useLoad } from "../api/useLoad.js";
+import { useLatest, useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
@@ -106,8 +106,12 @@ function groupsOf(entries: readonly ProfileEntry[]): { id: string; name: string 
  * 没有自己编辑简介、标签的入口。
  */
 export function MePage() {
-  const [profile, reload] = useLoad(fetchMyProfile, "me");
-  const [friends] = useLoad(fetchFriends, "friends");
+  const [loadedProfile, reload] = useLoad(fetchMyProfile, "me");
+  const [loadedFriends, reloadFriends] = useLoad(fetchFriends, "friends");
+  // 下拉刷新重读时先留着上一次读到的，不闪成骨架。
+  const profile = useLatest(loadedProfile);
+  const friends = useLatest(loadedFriends);
+  const refresh = () => Promise.all([reload(), reloadFriends()]);
   const [filter, setFilter] = useState<string | null>(null);
   const pending = profile.state === "ok" ? profile.data.pendingCount : null;
   useEffect(() => {
@@ -144,7 +148,7 @@ export function MePage() {
   const current = filter && groups.some((group) => group.id === filter) ? filter : null;
   const visible = current ? shown.filter((entry) => entry.group.id === current) : shown;
   return (
-    <Page title="关于我" actions={settings}>
+    <Page title="关于我" actions={settings} onRefresh={refresh}>
       <ProfileHead name={user.nickname} id={user.id} me />
       <ChipStrip>
         <Chip to={pathTo("inbox")}>待收 {pendingCount ? <Badge count={pendingCount} /> : null}</Chip>

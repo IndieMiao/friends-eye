@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CHAT_PHOTO_MAX_HEIGHT, THEME_BACKGROUND } from "../src/theme/theme.js";
+import { DRAG } from "../src/ui/gestures.js";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 const srcRoot = join(appRoot, "src");
@@ -276,6 +277,73 @@ describe("浅色主题与设计变量", () => {
       expect(plain, rule.selectors.join(", ")).toBeGreaterThan(-1);
       if (prefixed > -1) expect(plain, rule.selectors.join(", ")).toBeGreaterThan(prefixed);
     }
+  });
+
+  it("动效时长和曲线只用设计变量：没有写死的秒数和 ease、cubic-bezier（规范第 8 节）", () => {
+    const styles = readFileSync(join(srcRoot, "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const motion = [...styles.matchAll(/(?<![\w-])(transition|animation)(?:-[a-z-]+)?:\s*([^;]+);/g)];
+    expect(motion.length).toBeGreaterThan(20);
+    for (const [declaration, , value = ""] of motion) {
+      // 0s 是“不用等”（骨架延迟出现的那一步），不算时长
+      const times = [...value.matchAll(/(?<![\w.-])(\d*\.?\d+)(ms|s)\b/g)].filter((time) => Number(time[1]) !== 0);
+      expect(times, declaration).toEqual([]);
+      expect(value, declaration).not.toMatch(/(?<![\w-])(?:ease(?:-in|-out|-in-out)?|cubic-bezier)(?![\w-])/);
+    }
+  });
+
+  it("换页、面板、下拉刷新的时长和曲线和规范第 7、8 节一致，减少动态效果时改成 120 淡入淡出", () => {
+    const expected = {
+      "duration-fast": "120ms",
+      "duration-fade": "200ms",
+      "duration-sheet": "280ms",
+      "duration-sheet-out": "200ms",
+      "duration-page": "300ms",
+      "duration-page-out": "250ms",
+      "ease-enter": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "ease-exit": "cubic-bezier(0.4, 0, 1, 1)",
+      "page-behind-shift": "-30%",
+      "page-behind-brightness": "0.92",
+      "pull-threshold": `${DRAG.pullThresholdPx}px`,
+    };
+    for (const [name, value] of Object.entries(expected)) {
+      expect(new RegExp(`--${name}:\\s*([^;]+);`).exec(tokens)?.[1], name).toBe(value);
+    }
+    const styles = readFileSync(join(srcRoot, "styles.css"), "utf8");
+    const reducedAt = styles.indexOf("@media (prefers-reduced-motion: reduce)");
+    const normal = cssRules(styles.slice(0, reducedAt));
+    const reduced = cssRules(styles.slice(reducedAt).replace(/^@media[^{]*\{/, ""));
+    const body = (rules: typeof normal, selector: string) =>
+      rules.find((rule) => rule.selectors.includes(selector))?.body ?? "";
+    // 前进：新页推入 300 · ease-enter，旧页同步左移压暗；后退：当前页右移出 250 · ease-exit
+    expect(body(normal, 'html[data-page-transition="forward"]::view-transition-new(root)')).toContain(
+      "page-push var(--duration-page) var(--ease-enter)",
+    );
+    expect(body(normal, 'html[data-page-transition="forward"]::view-transition-old(root)')).toContain(
+      "page-behind var(--duration-page) var(--ease-enter)",
+    );
+    expect(body(normal, 'html[data-page-transition="back"]::view-transition-old(root)')).toContain(
+      "page-pop var(--duration-page-out) var(--ease-exit)",
+    );
+    // 面板：滑入 280 · ease-enter，滑出 200 · ease-exit
+    expect(body(normal, ".sheet__panel")).toContain("sheet-in var(--duration-sheet) var(--ease-enter)");
+    expect(body(normal, ".sheet[data-leaving] .sheet__panel")).toContain(
+      "translate var(--duration-sheet-out) var(--ease-exit)",
+    );
+    // 下拉刷新：刷完 200 收回
+    const settling = normal.find((rule) =>
+      rule.selectors.some((selector) => selector.startsWith(".page[data-pull]:is(")),
+    );
+    expect(settling?.body).toContain("top var(--duration-fade)");
+    // 减少动态效果：换页交叉淡入 120，面板淡入淡出 120，转圈换成静止图标
+    expect(body(reduced, "html[data-page-transition]::view-transition-new(root)")).toContain(
+      "fade-in var(--duration-fast)",
+    );
+    expect(body(reduced, "html[data-page-transition]::view-transition-old(root)")).toContain(
+      "fade-out var(--duration-fast)",
+    );
+    expect(body(reduced, ".sheet__panel")).toContain("fade-in var(--duration-fast)");
+    expect(body(reduced, ".sheet[data-leaving] .sheet__panel")).toContain("opacity var(--duration-fast)");
+    expect(body(reduced, ".pull-refresh .spinner")).toContain("display: none");
   });
 
   it("页面不写内联样式", () => {

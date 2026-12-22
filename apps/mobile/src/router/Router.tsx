@@ -10,29 +10,63 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 export interface RouterLocation {
   pathname: string;
   search: string;
 }
 
+/** 换页的方向：前进是新页从右推入，后退是当前页右移出（规范第 8 节）。 */
+export type PageDirection = "forward" | "back";
+
 interface NavigateOptions {
   replace?: boolean;
+  /** 换页转场的方向；不传时新开一页算前进，replace 不做转场（跳转、改地址）。 */
+  direction?: PageDirection;
+  /** 已经问过离页确认（右滑返回松手前问过），不再问。 */
+  confirmed?: boolean;
+}
+
+interface BackOptions {
+  /** 已经问过离页确认，不再问。 */
+  confirmed?: boolean;
 }
 
 interface RouterValue {
   location: RouterLocation;
   navigate: (to: string, options?: NavigateOptions) => void;
   /** 有应用内上一页时退回上一页，否则（直接打开的深链接）替换成 fallback。 */
-  back: (fallback: string) => void;
+  back: (fallback: string, options?: BackOptions) => void;
   /** 登记离页确认：返回要问的话，不用问时返回 null。返回注销函数。 */
   guard: (ask: () => string | null) => () => void;
+  /** 现在离开本页行不行：有没保存的修改时问一句，不同意返回 false。 */
+  mayLeave: () => boolean;
+}
+
+interface RouterProviderProps {
+  children: ReactNode;
+  /** 两个地址之间换页要不要做转场（入口栏之间直接换页）；不传都做。 */
+  transition?: ((from: string, to: string) => boolean) | undefined;
+  /** 新开一页之前（旧页还在屏幕上）：idx 是旧页在历史记录里的序号。 */
+  beforePush?: ((idx: number) => void) | undefined;
 }
 
 const RouterContext = createContext<RouterValue | null>(null);
 
 /** back() 正连着面板垫的那条一起退掉时，面板关上时不要再自己退一次（history.go 是异步的）。 */
 let leavingOverlay: string | null = null;
+
+/** 下一次换页不做转场：右滑返回已经把页面拖走了，或者浏览器自己做过返回的动画。 */
+let skipNextTransition = false;
+
+export function skipPageTransition(): void {
+  skipNextTransition = true;
+}
+
+function canTransition(): boolean {
+  return typeof document.startViewTransition === "function" && document.visibilityState === "visible";
+}
 
 /** 每条历史记录带上序号，序号大于 0 说明能在应用内退回。 */
 function historyIndex(): number {
@@ -53,13 +87,54 @@ function readLocation(): RouterLocation {
   return { pathname: window.location.pathname, search: window.location.search };
 }
 
-export function RouterProvider({ children }: { children: ReactNode }) {
+export function RouterProvider({ children, transition, beforePush }: RouterProviderProps) {
   const [location, setLocation] = useState(readLocation);
   const guards = useRef(new Set<() => string | null>());
   /** 自己调 history.back() 时已经问过了，接下来的 popstate 不再问。 */
   const confirmedPop = useRef(false);
   /** 系统返回被取消时要回到的地址和序号。 */
   const here = useRef({ url: "", idx: 0 });
+  /** 屏幕上现在是哪一页（转场开始前的旧页）。 */
+  const shown = useRef(location);
+  shown.current = location;
+  const transitionFor = useRef(transition);
+  transitionFor.current = transition;
+  const running = useRef<ViewTransition | null>(null);
+
+  /**
+   * 按地址栏显示新页面。有方向、两页之间要转场、浏览器支持时用视图转场：旧页截一张图，新页挂好后两者按方向滑动，
+   * 样式在 styles.css（::view-transition-*）。after 在新页挂好后执行（回到顶部）。
+   */
+  const show = useCallback((direction: PageDirection | null, after?: () => void) => {
+    const next = readLocation();
+    const skip = skipNextTransition;
+    skipNextTransition = false;
+    const wanted = transitionFor.current?.(shown.current.pathname, next.pathname) ?? true;
+    if (!direction || skip || !wanted || !canTransition()) {
+      setLocation(next);
+      after?.();
+      return;
+    }
+    // 上一次转场还没放完又换页：上一次直接到位。
+    running.current?.skipTransition();
+    // 新页要等下一帧才挂上：这期间来的系统返回按新地址判断，挂的时候也按那时的地址栏。
+    here.current = { url: `${next.pathname}${next.search}`, idx: historyIndex() };
+    const root = document.documentElement;
+    root.dataset.pageTransition = direction;
+    const current = document.startViewTransition(() => {
+      flushSync(() => setLocation(readLocation()));
+      after?.();
+    });
+    running.current = current;
+    current.ready.catch(() => {
+      // 被下一次换页打断（skipTransition）时没有动画，照常换页。
+    });
+    void current.finished.finally(() => {
+      if (running.current !== current) return;
+      running.current = null;
+      delete root.dataset.pageTransition;
+    });
+  }, []);
 
   /** 有登记的离页确认时逐个问，有一个不同意就留在本页。 */
   const mayLeave = useCallback(() => {
@@ -76,7 +151,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (historyIndex() === 0) window.history.replaceState({ idx: 0 }, "");
-    const onPop = () => {
+    const onPop = (event: PopStateEvent) => {
       const confirmed = confirmedPop.current;
       confirmedPop.current = false;
       leavingOverlay = null;
@@ -91,35 +166,38 @@ export function RouterProvider({ children }: { children: ReactNode }) {
         window.history.pushState({ idx: here.current.idx }, "", here.current.url);
         return;
       }
-      setLocation(readLocation());
+      // 浏览器自己的返回手势已经做过动画（iOS Safari 侧滑），不再转场一次。
+      if (event.hasUAVisualTransition) skipPageTransition();
+      show(historyIndex() < here.current.idx ? "back" : "forward");
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [mayLeave]);
+  }, [mayLeave, show]);
 
   const navigate = useCallback(
     (to: string, options: NavigateOptions = {}) => {
-      if (!mayLeave()) return;
+      if (!options.confirmed && !mayLeave()) return;
       const idx = historyIndex();
       // 从底部面板里跳页：替换面板垫的那条，返回时直接回到面板下面的页面。
-      if (options.replace || overlayKey()) window.history.replaceState({ idx }, "", to);
+      const overlay = overlayKey();
+      if (!options.replace) beforePush?.(overlay ? idx - 1 : idx);
+      if (options.replace || overlay) window.history.replaceState({ idx }, "", to);
       else window.history.pushState({ idx: idx + 1 }, "", to);
-      setLocation(readLocation());
-      window.scrollTo(0, 0);
+      show(options.direction ?? (options.replace ? null : "forward"), () => window.scrollTo(0, 0));
     },
-    [mayLeave],
+    [mayLeave, show, beforePush],
   );
 
   const back = useCallback(
-    (fallback: string) => {
+    (fallback: string, options: BackOptions = {}) => {
       // 从底部面板里退出本页（撤回了这张照片、拒收了这个人）：连面板垫的那条一起退掉，不只是关面板。
       const overlay = overlayKey();
       const steps = overlay ? 2 : 1;
       if (historyIndex() - (steps - 1) <= 0) {
-        navigate(fallback, { replace: true });
+        navigate(fallback, { replace: true, direction: "back", confirmed: options.confirmed ?? false });
         return;
       }
-      if (!mayLeave()) return;
+      if (!options.confirmed && !mayLeave()) return;
       confirmedPop.current = true;
       leavingOverlay = overlay;
       window.history.go(-steps);
@@ -134,7 +212,10 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const value = useMemo(() => ({ location, navigate, back, guard }), [location, navigate, back, guard]);
+  const value = useMemo(
+    () => ({ location, navigate, back, guard, mayLeave }),
+    [location, navigate, back, guard, mayLeave],
+  );
   return <RouterContext value={value}>{children}</RouterContext>;
 }
 
