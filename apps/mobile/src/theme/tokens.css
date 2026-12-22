@@ -1,78 +1,151 @@
 /*
- * 设计变量：全站颜色、字号、间距、圆角和布局尺寸只在这里定义，页面和组件只引用变量。
- * 只有深色主题，不跟随系统切换（项目记忆 ui/theme-dark-only）。
- * --color-bg 必须和 theme.ts 的 THEME_BACKGROUND 一致。
+ * 设计变量（鼠尾草浅色，FEY-C-70 规范第 2 版）：全站颜色、字号、间距、圆角、层次、尺寸和动效只在这里定义，页面和组件只引用变量。
+ * 只有浅色主题，不跟随系统切换（项目记忆 ui/theme-dark-only）。--color-bg 必须和 theme.ts 的 THEME_BACKGROUND 一致。
+ * 每个变量的用途见 docs/design/ui-guidelines.md 第 3～5、8 节。
  */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
   /* 颜色 */
-  --color-bg: #0f1115;
-  --color-surface: #181b21;
-  --color-surface-raised: #22262e;
-  --color-surface-pressed: #2a2f38;
-  --color-border: #2c313a;
-  --color-text: #eceef2;
-  --color-text-secondary: #a1a8b3;
-  --color-text-tertiary: #8a919d;
-  --color-accent: #8cadff;
-  --color-accent-soft: rgba(140, 173, 255, 0.16);
-  --color-on-accent: #0f1115;
-  --color-danger: #ff8a7a;
-  --color-ok: #5dd88a;
-  --color-privacy: #ffa45c;
-  --color-image-a: #1d2128;
-  --color-image-b: #252a33;
-  --color-overlay: rgba(15, 17, 21, 0.86);
-  /* 底部面板弹出时压暗后面的页面 */
-  --color-scrim: rgba(0, 0, 0, 0.6);
-  /* 自己发的消息气泡：和 accent-soft 叠在 bg 上的颜色相同，但不透明，表情动效的粒子从气泡后面经过时看不到（FEY-C-26） */
-  --color-accent-soft-opaque: #232a3a;
-
-  /* 超级回应：次数气泡、盖章字、次数点（FEY-C-16 设计说明 v2 第 4、6、7 节） */
-  --color-super: #ffd23f;
+  /* 页面底、浏览器外壳主题色（theme.ts 的 THEME_BACKGROUND 同步） */
+  --color-bg: #ffffff;
+  /* 列表组、卡片、别人的气泡、回应胶囊、次按钮、切换条底 */
+  --color-surface: #f4f4f6;
+  /* 浮起来的白面：切换条当前段、长按卡片、底部面板、新照片提示；一定配阴影 */
+  --color-surface-raised: #ffffff;
+  /* 按下态（白底和浅灰底上都用它） */
+  --color-surface-pressed: #eeeef1;
+  /* 细分隔线（0.5px）、悬浮栏和卡片的描边 */
+  --color-border: #e7e7ea;
+  /* 表单输入框边框（对白底 3.24，满足非文字 ≥3） */
+  --color-border-strong: #8e8e98;
+  /* 正文、标题 */
+  --color-text: #111114;
+  /* 说明行、作者名、数值 */
+  --color-text-secondary: #55555f;
+  /* 时间、占位、未选中的入口、箭头图标 */
+  --color-text-tertiary: #6b6b75;
+  /* 只做“面”和图形：自己的气泡、主按钮、长按细圈、超级回应描边、开关开 */
+  --color-accent: #3a7d5f;
+  /* 主色的字和线条图标：当前入口、文字按钮、选中胶囊字、暗号字 */
+  --color-accent-text: #336f54;
+  /* 主按钮、自己的气泡按下 */
+  --color-accent-pressed: #2f6a50;
+  /* 浅主色：自己点过的回应、暗号底、选中胶囊底（改为不透明） */
+  --color-accent-soft: #eff8f4;
+  /* 主色面上的字 */
+  --color-on-accent: #ffffff;
+  /* 自己的气泡（不透明，粒子从后面经过时看不到，FEY-C-26） */
+  --color-bubble-mine: #3a7d5f;
+  /* “我”的头像底（跟随主色，白字 4.91）；关于我页、名单里的自己 */
+  --color-avatar-me: #3a7d5f;
+  /* 成员头像底 · 莓粉（白字 5.22） */
+  --color-avatar-1: #b3466f;
+  /* 成员头像底 · 可可棕（白字 5.81） */
+  --color-avatar-2: #7a6050;
+  /* 成员头像底 · 姜黄（白字 5.24） */
+  --color-avatar-3: #8f6418;
+  /* 成员头像底 · 橄榄绿（白字 5.64） */
+  --color-avatar-4: #5c6e2c;
+  /* 成员头像底 · 石灰（白字 5.46） */
+  --color-avatar-5: #6b6a5e;
+  /* 举报、撤回、退群、移除、[草稿]、连不上 */
+  --color-danger: #d1242f;
+  /* 红色确认按钮按下 */
+  --color-danger-pressed: #b01e28;
+  /* 出错提示条底 */
+  --color-danger-soft: #fdeced;
+  /* 出错提示条描边 */
+  --color-danger-border: #f2b8bc;
+  /* 正常状态（服务器“正常”） */
+  --color-ok: #336f54;
+  /* 可见范围提示（谁能看到） */
+  --color-privacy: #9a520b;
+  /* 照片占位斜纹（浅） */
+  --color-image-a: #efeff2;
+  /* 照片占位斜纹（深） */
+  --color-image-b: #e6e6ea;
+  /* 玻璃栏：导航栏、底部入口栏、输入栏（加 --blur-bar） */
+  --color-overlay: rgba(255, 255, 255, 0.86);
+  /* 底部面板弹出时压暗后面 */
+  --color-scrim: rgba(17, 17, 20, 0.32);
+  /* 长按消息时盖住其余内容的白纱（加 --blur-veil） */
+  --color-veil: rgba(255, 255, 255, 0.72);
+  /* 超级回应：细圈、✦ 角标底、次数点（原金色改主色） */
+  --color-super: #3a7d5f;
+  /* 只给表情粒子用 */
   --color-super-pink: #ff6b9a;
-  --color-super-soft: #231d10;
-  --color-super-border: #6b5418;
-  --color-super-text: #ffe2a0;
-  --color-super-dim: #4a3f22;
-  /* 暗号含义字幕（FEY-C-16 原型 codeTag，FEY-C-38） */
-  --color-codeword-soft: #2b2440;
-  --color-codeword-border: #574a86;
-  --color-codeword-text: #e6dcff;
-  --color-danger-soft: #2a1618;
-  --color-danger-border: #7a2f35;
-  /* 表情动效的粒子和彩纸（只画在气泡下面一层，不放文字） */
+  /* 超级回应胶囊底 */
+  --color-super-soft: #ffffff;
+  /* 超级回应胶囊描边 1.5px */
+  --color-super-border: #3a7d5f;
+  /* 超级回应胶囊字、盖章字 */
+  --color-super-text: #336f54;
+  /* 今天的次数用完后的次数点：1.5px 空心圈（对白底 3.2；没用的点是 super 实心） */
+  --color-super-dim: #6a9a84;
+  /* 暗号底（原紫色改浅主色） */
+  --color-codeword-soft: #eff8f4;
+  /* 暗号字幕描边 */
+  --color-codeword-border: #c5dccf;
+  /* 暗号字、字幕字 */
+  --color-codeword-text: #336f54;
+  /* 表情粒子（只在气泡下面一层，不放文字） */
   --color-fx-sky: #5cc8ff;
+  /* 表情粒子 */
   --color-fx-orange: #ff7a1a;
+  /* 表情粒子 */
   --color-fx-red: #ff3b5c;
-  --color-fx-cream: #fff3b0;
+  /* 表情粒子（浅黄在白底上看不见，加深） */
+  --color-fx-cream: #f2c94c;
+  /* 表情粒子 */
   --color-fx-wood: #d9a066;
-  --color-fx-white: #ffffff;
-  /* 可见范围预览（H2）的整页底色和导航栏，和本人视图区分开 */
-  --color-bg-preview: #1c150e;
-  --color-overlay-preview: rgba(28, 21, 14, 0.86);
+  /* 表情粒子（白色在白底上看不见，改银灰） */
+  --color-fx-white: #c9ccd3;
+  /* 可见范围预览整页底（暖纸色，和本人视图区分） */
+  --color-bg-preview: #f9f6f1;
+  /* 可见范围预览的导航栏 */
+  --color-overlay-preview: rgba(249, 246, 241, 0.86);
 
-  /* 字体与字号 */
+  /* 字体 */
   --font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Noto Sans SC", "Noto Sans CJK SC", sans-serif,
     "Apple Color Emoji", "Noto Color Emoji";
-  --font-size-caption: 11px;
+  /* 底部入口文字 */
+  --font-size-tab: 10px;
+  /* 作者名、导航副标题、时间、回应数字、照片墙卡头时间 */
+  --font-size-caption: 12px;
+  /* 说明行、小标题右侧“全部 ›”、标签、空状态 */
   --font-size-footnote: 13px;
+  /* 正文、气泡、列表标题、按钮 */
   --font-size-body: 15px;
+  /* 输入框（iOS 小于 16 会放大页面） */
+  --font-size-input: 16px;
+  /* 导航标题、区块小标题、面板标题 */
   --font-size-title: 17px;
-  --font-size-large: 22px;
+  /* 主页名字 */
+  --font-size-large: 24px;
+  /* 入口首页大标题（群聊、拍照、关于我）、登录页标题 */
+  --font-size-display: 32px;
   /* 全部表情面板里的表情 */
   --font-size-emoji: 28px;
-  /* iOS 输入框字号小于 16px 时聚焦会放大页面 */
-  --font-size-input: 16px;
+  /* 长按卡片第一行的表情（选中放大到 30） */
+  --font-size-emoji-quick: 24px;
+  /* 标题、单行 */
   --line-height-tight: 1.25;
-  --line-height-body: 1.5;
+  /* 正文、气泡 */
+  --line-height-body: 1.45;
+  /* 正文 */
   --font-weight-regular: 400;
+  /* 作者名、切换条未选段 */
   --font-weight-medium: 500;
+  /* 导航标题、按钮、小标题、回应数字 */
   --font-weight-bold: 600;
+  /* 大标题、主页名字、角标数字 */
+  --font-weight-heavy: 700;
+  /* 32 和 24 号字收一点字距 */
+  --letter-spacing-display: -0.02em;
 
-  /* 间距 */
+  /* 间距：只用 4 的倍数 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -82,23 +155,94 @@
   --space-8: 32px;
 
   /* 圆角 */
-  --radius-s: 6px;
-  --radius-m: 10px;
-  --radius-l: 14px;
+  /* 切换条当前段、小标签、表情格按下底 */
+  --radius-s: 8px;
+  /* 切换条底、表单输入框、照片占位里的小块 */
+  --radius-m: 12px;
+  /* 气泡、照片、卡片、列表组、长按卡片、照片墙照片 */
+  --radius-l: 20px;
+  /* 底部面板顶角 */
+  --radius-xl: 28px;
+  /* 按钮、输入栏、入口栏、胶囊、头像 */
   --radius-full: 999px;
 
-  /* 尺寸与布局 */
-  --tap-min: 44px;
-  --icon-size: 24px;
-  --icon-size-l: 48px;
-  --avatar-size: 40px;
-  --avatar-size-s: 28px;
-  --avatar-size-l: 64px;
-  --badge-size: 16px;
-  --navbar-height: 44px;
-  /* 导航栏标题下面常驻的一行（群聊“聊天 / 照片墙”切换）：切换条 40（段高 32 + 上下各 4）+ 下边距 8 */
+  /* 层次 */
+  /* 贴着底面的小浮起：切换条当前段 */
+  --shadow-1: 0 1px 2px rgba(17, 17, 20, 0.06), 0 1px 6px rgba(17, 17, 20, 0.05);
+  /* 悬浮栏：输入栏、底部入口栏、新照片提示、出错条 */
+  --shadow-2: 0 0 0 0.5px var(--color-border), 0 6px 20px rgba(17, 17, 20, 0.07);
+  /* 弹出层：长按卡片、底部面板、菜单 */
+  --shadow-3: 0 0 0 0.5px var(--color-border), 0 12px 36px rgba(17, 17, 20, 0.13);
+  /* 长按时浮起的那条消息 */
+  --shadow-lift: 0 12px 32px rgba(17, 17, 20, 0.14);
+  --z-bar: 40;
+  --z-veil: 60;
+  --z-lift: 70;
+  --z-sheet: 80;
+  --z-toast: 90;
+
+  /* 尺寸 */
+  /* 导航栏内容高（另加顶部安全区） */
+  --navbar-height: 52px;
+  /* 入口首页大标题行高 */
+  --navbar-large-height: 56px;
+  /* 切换条 36 + 上 2 + 下 10 */
   --navbar-toolbar-height: 48px;
-  --tabbar-height: 56px;
+  /* “聊天 / 照片墙”切换条高（内边距 3） */
+  --segmented-height: 36px;
+  /* 悬浮入口栏胶囊高 */
+  --tabbar-height: 60px;
+  /* 入口栏左右离屏边 */
+  --bar-inset: 24px;
+  /* 悬浮输入栏胶囊高，左右离屏边 12 */
+  --composer-height: 52px;
+  /* 悬浮栏离底的最小距离；有底部横条时取 max(12, 安全区 − 6) */
+  --float-gap: 12px;
+  /* 最小可点区 */
+  --tap-min: 44px;
+  /* 导航、入口栏图标 */
+  --icon-size: 24px;
+  /* 列表行、长按卡片、按钮里的图标 */
+  --icon-size-s: 20px;
+  /* 空状态图标 */
+  --icon-size-l: 48px;
+  /* 群聊列表头像 */
+  --avatar-size: 44px;
+  /* 消息头像 */
+  --avatar-size-s: 32px;
+  /* 署名行、导航栏成员叠放（24） */
+  --avatar-size-xs: 20px;
+  /* 主页头像 */
+  --avatar-size-l: 64px;
+  /* 角标高和最小宽 */
+  --badge-size: 20px;
+  /* 回应胶囊、标签高（点按区由 tap-target 补到 44） */
+  --chip-height: 28px;
+  /* 和回应胶囊同高 */
+  --fx-pill-height: 28px;
+  /* 长按卡片表情格 44×44 */
+  --quick-key-height: 44px;
+  /* 长按卡片、菜单面板的操作行 */
+  --sheet-row-height: 48px;
+  /* 分隔线、栏描边 */
+  --hairline: 0.5px;
+  /* 输入框边框 */
+  --border-width: 1px;
+  /* 键盘焦点环（主色，离元素 2px） */
+  --focus-ring-width: 2px;
+  /* 玻璃栏模糊 */
+  --blur-bar: 18px;
+  /* 长按白纱模糊 */
+  --blur-veil: 10px;
+  /* 禁用 */
+  --opacity-disabled: 0.4;
+  /* 按住消息、卡片、按钮缩一下 */
+  --press-scale: 0.97;
+  /*
+   * 过渡：长按消息时其余内容调淡。规范改为盖 --color-veil 白纱（第 6.9 节），
+   * 由“消息、回应和长按卡片”那张实现卡换掉后删除本变量。
+   */
+  --opacity-dimmed: 0.35;
   --content-max-width: 600px;
   --photo-aspect: 4 / 3;
   --viewfinder-aspect: 3 / 4;
@@ -115,32 +259,39 @@
   /* 全部表情面板：初始约为消息区的 84%，搜索或往上拖时几乎全屏 */
   --sheet-tall-height: 84dvh;
   --sheet-full-height: calc(100dvh - var(--safe-top) - var(--space-4));
-  /* 长按面板顶部快捷表情方块的高度 */
-  --quick-key-height: 58px;
-  --border-width: 1px;
-  --focus-ring-width: 2px;
-  --blur-bar: 12px;
-  --opacity-disabled: 0.45;
-  /* 长按消息时其余内容调淡 */
-  --opacity-dimmed: 0.35;
-  /* 按住消息 0.15 秒起缩一下 */
-  --press-scale: 0.97;
-
-  /* 动效时长 */
-  --duration-press: 150ms;
-  --duration-sheet: 240ms;
-  --duration-fade: 200ms;
-  --duration-pop: 600ms;
 
   /* 表情动效（FEY-C-26） */
   --fx-big-size: 64px;
   --fx-big-font-size: 52px;
   --fx-ring-width: 3px;
-  --fx-pill-height: 26px;
   --fx-dot-size: 6px;
   /* 表情面板次数行右侧给以后商业化留的空位（FEY-C-16 设计说明 v2 第 7 节） */
   --quota-slot-width: 72px;
   --quota-slot-height: 28px;
+
+  /* 动效 */
+  /* 胶囊选中、开关、表情格放大 */
+  --duration-fast: 120ms;
+  /* 按下缩放、按下底色 */
+  --duration-press: 150ms;
+  /* 淡入淡出、白纱 */
+  --duration-fade: 200ms;
+  /* 长按卡片出现 */
+  --duration-card: 220ms;
+  /* 底部面板滑入（滑出 200） */
+  --duration-sheet: 280ms;
+  /* 页面前进后退 */
+  --duration-page: 300ms;
+  /* 回应放大一下、炸场（FEY-C-26） */
+  --duration-pop: 600ms;
+  /* 位置和大小变化的默认曲线 */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  /* 进入：面板、卡片、页面推入 */
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  /* 离开：收起、页面推出 */
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* 小回弹：新回应、选中表情、角标出现 */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   /* 刘海和底部安全区（需要 viewport-fit=cover） */
   --safe-top: env(safe-area-inset-top, 0px);

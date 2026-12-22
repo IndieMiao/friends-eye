@@ -82,7 +82,7 @@ test("子页能返回：应用内退回上一页，深链接退到上级页面",
   await expect(page).toHaveURL(/\/groups\/g1$/);
 });
 
-test("各页面能打开、深色背景、没有横向滚动条", async ({ page }) => {
+test("各页面能打开、浅色背景、没有横向滚动条", async ({ page }) => {
   for (const path of PAGES) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 }), path).not.toHaveText("没有这个页面");
@@ -92,7 +92,7 @@ test("各页面能打开、深色背景、没有横向滚动条", async ({ page 
       scheme: getComputedStyle(document.documentElement).colorScheme,
     }));
     expect(metrics.scrollWidth, path).toBeLessThanOrEqual(metrics.clientWidth);
-    expect(metrics.scheme, path).toBe("dark");
+    expect(metrics.scheme, path).toBe("light");
   }
 });
 

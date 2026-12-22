@@ -238,7 +238,7 @@ html:has(.page[data-tone="preview"]) body {
 }
 
 .tabbar__item[aria-current="page"] {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-weight: var(--font-weight-medium);
 }
 
@@ -374,11 +374,11 @@ a.row:active {
 }
 
 .row[data-tone="accent"] .row__title {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .row[data-selected="true"] .row__title {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .row__leading {
@@ -423,7 +423,7 @@ a.row:active {
   border: 0;
   border-radius: var(--radius-m);
   background: none;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font: inherit;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-medium);
@@ -538,7 +538,7 @@ label.row[data-disabled] {
 }
 
 .selected {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .emoji {
@@ -563,8 +563,9 @@ label.row[data-disabled] {
   width: var(--avatar-size);
   height: var(--avatar-size);
   border-radius: var(--radius-full);
-  background: var(--color-surface-raised);
-  color: var(--color-text-secondary);
+  /* 过渡：先统一用中性的成员色；按成员编号分色、“我”用 avatar-me 留给头像组件换形时做（规范第 6.3 节） */
+  background: var(--color-avatar-5);
+  color: var(--color-on-accent);
   font-size: var(--font-size-footnote);
   font-weight: var(--font-weight-bold);
 }
@@ -620,7 +621,7 @@ label.row[data-disabled] {
   height: auto;
   object-fit: cover;
   border-radius: var(--radius-m);
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
 }
 
 .photo:not([data-fit]) {
@@ -657,7 +658,7 @@ label.row[data-disabled] {
   min-height: calc(var(--tap-min) - var(--space-3));
   padding: 0 var(--space-3);
   border-radius: var(--radius-full);
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   color: var(--color-text);
   font-size: var(--font-size-footnote);
   text-decoration: none;
@@ -676,15 +677,15 @@ button.chip {
   row-gap: var(--space-3);
 }
 
-.chip[data-selected="true"] {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+/* 卡片是浅灰面，卡片里的胶囊用白面才分得开 */
+.card .chip {
+  background: var(--color-surface-raised);
 }
 
-/* 消息和评论下的回应条直接放在页面底色上：选中底色换成看起来一样的不透明色，表情动效的粒子从后面经过时看不到 */
-.message .chip[data-selected="true"],
-.comment .chip[data-selected="true"] {
-  background: var(--color-accent-soft-opaque);
+/* 选中底色 accent-soft 不透明，表情动效的粒子从回应条后面经过时看不到 */
+.chip[data-selected="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
 }
 
 /*
@@ -737,7 +738,7 @@ button.chip {
 }
 
 .button[data-variant="secondary"] {
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   color: var(--color-text);
 }
 
@@ -994,7 +995,7 @@ button.message__body {
   padding: 0 var(--space-2);
   border-radius: var(--radius-s);
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
@@ -1146,7 +1147,7 @@ button.message__body {
 }
 
 .super-replay__mark {
-  color: var(--color-super);
+  color: var(--color-super-text);
 }
 
 /* 表情动效的两层：粒子层在页面内容下面，大表情、盖章字和次数气泡在内容上面、导航栏和输入条下面；都不挡点击 */
@@ -1227,8 +1228,9 @@ button.message__body {
 .fx-stamp {
   padding: 0 var(--space-2);
   border-radius: var(--radius-m);
-  background: linear-gradient(135deg, var(--color-super), var(--color-super-pink));
-  color: var(--color-on-accent);
+  border: var(--border-width) solid var(--color-super-border);
+  background: var(--color-super-soft);
+  color: var(--color-super-text);
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-body);
@@ -1566,7 +1568,7 @@ button.message__body {
 }
 
 .emoji-tab[aria-current="true"] {
-  background: var(--color-surface-raised);
+  background: var(--color-accent-soft);
 }
 
 /* 搜索框：左边放大镜 */
@@ -1648,9 +1650,10 @@ button.message__body {
   align-items: flex-end;
 }
 
-/* 和 accent-soft 看起来一样，但不透明：表情动效的粒子从气泡后面经过时看不到 */
+/* 自己的气泡：实心主色、白字；不透明，表情动效的粒子从气泡后面经过时看不到（FEY-C-26） */
 .message[data-mine] .message__body {
-  background: var(--color-accent-soft-opaque);
+  background: var(--color-bubble-mine);
+  color: var(--color-on-accent);
 }
 
 /*
@@ -1712,7 +1715,7 @@ button.message__body {
 }
 
 .comment__reply-to {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .comment__time {
@@ -1746,7 +1749,7 @@ button.message__body {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font: inherit;
   font-size: var(--font-size-footnote);
   font-weight: var(--font-weight-medium);
@@ -1766,7 +1769,7 @@ button.message__body {
   padding: var(--space-1);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-m);
-  background: var(--color-bg);
+  background: var(--color-surface);
 }
 
 .segmented__item {
@@ -1785,6 +1788,7 @@ button.message__body {
 
 .segmented__item[aria-pressed="true"] {
   background: var(--color-surface-raised);
+  box-shadow: var(--shadow-1);
   color: var(--color-text);
   font-weight: var(--font-weight-bold);
 }
@@ -1828,7 +1832,7 @@ button.message__body {
 }
 
 .wall__fresh .chip {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   box-shadow: 0 0 0 var(--border-width) var(--color-accent);
 }
 
@@ -1873,7 +1877,7 @@ button.message__body {
 }
 
 .wall-comments__more {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .wall-comments__line {
@@ -1943,7 +1947,7 @@ button.message__body {
   border: 0;
   border-radius: var(--radius-m);
   background: none;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font: inherit;
   font-weight: var(--font-weight-bold);
   cursor: pointer;
