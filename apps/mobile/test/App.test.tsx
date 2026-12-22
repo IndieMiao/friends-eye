@@ -208,7 +208,7 @@ describe("版本号（设置页）", () => {
   it("关于里显示当前版本号", () => {
     openAt("/me/settings");
     expect(screen.getByText("版本").closest("li")?.textContent).toBe(`版本${APP_VERSION}`);
-    expect(APP_VERSION).toBe("0.2.1");
+    expect(APP_VERSION).toBe("0.3.0");
   });
 });
 
