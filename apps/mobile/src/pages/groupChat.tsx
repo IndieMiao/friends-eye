@@ -602,7 +602,12 @@ export function PhotoPage() {
 
   if (discussion.state === "error")
     return <UnavailablePage title="照片" failure={discussion.failure} retry={reload} missing="没有这张照片" />;
-  if (discussion.state === "loading") return <Page title="照片">{null}</Page>;
+  if (discussion.state === "loading")
+    return (
+      <Page title="照片">
+        <Skeleton variant="cards" rows={1} />
+      </Page>
+    );
 
   const data = applyWithdrawn(discussion.data, withdrawnComments);
   const { photo } = data;

@@ -297,9 +297,23 @@ describe("打开邀请链接（A4–A6）", () => {
     fakeServer({
       "POST /api/invites/preview": { status: 410, body: { error: "invite_expired", message: "这个邀请已过期" } },
     });
-    openAt("/i/tok123");
+    const { container } = openAt("/i/tok123");
     expect(await screen.findByText("这个邀请已过期")).toBeTruthy();
     expect(screen.queryByLabelText("内测码")).toBeNull();
+    // 整页出错同空状态（规范第 6.12 节）：圆底图标加一句事实，不带按钮。
+    expect(container.querySelector(".empty .empty__icon svg")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+  });
+
+  it("网络连不上时整页写“网络连不上”，重试按钮放在空状态里，点了重读", async () => {
+    const server = fakeServer({ "POST /api/invites/preview": ["network", PREVIEW], "GET /api/me": SIGNED_OUT });
+    const { container } = openAt("/i/tok123");
+    expect(await screen.findByText("网络连不上")).toBeTruthy();
+    const retry = button("重试");
+    expect(container.querySelector(".empty")?.contains(retry)).toBe(true);
+    fireEvent.click(retry);
+    expect(await screen.findByLabelText("内测码")).toBeTruthy();
+    expect(server.calls.filter((call) => call.key === "POST /api/invites/preview")).toHaveLength(2);
   });
 
   it("中途离开再打开同一链接，从头开始、不保留已输入的码和密码", async () => {

@@ -133,14 +133,18 @@ export function PullPage() {
       <UnavailablePage title="拉好友进群" failure={candidates.failure} retry={reloadCandidates} missing="没有这个群" />
     );
   if (group.state === "loading" || candidates.state === "loading" || friends.state === "loading")
-    return <Page title="拉好友进群">{null}</Page>;
+    return (
+      <Page title="拉好友进群">
+        <Skeleton leading="avatar-s" lines={1} rows={4} />
+      </Page>
+    );
 
   const title = `拉进 ${group.data.name}`;
   const sections = candidateSections(groupId, friends.state === "ok" ? friends.data : null, candidates.data);
   if (!sections.length) {
     return (
       <Page title={title}>
-        <Empty>没有可拉的好友</Empty>
+        <Empty icon="me">没有可拉的好友</Empty>
       </Page>
     );
   }

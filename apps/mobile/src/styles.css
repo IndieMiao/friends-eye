@@ -569,11 +569,11 @@ a.row:active {
   color: var(--color-text-secondary);
 }
 
-/* 行尾数值：15 号，二级色（三级色在按下底上不够 4.5） */
+/* 行尾数值：15 号，三级色（规范第 6.10 节；按下底上 4.55） */
 .row__trailing {
   flex: none;
   font-size: var(--font-size-body);
-  color: var(--color-text-secondary);
+  color: var(--color-text-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2252,6 +2252,11 @@ button.message__body {
   width: var(--avatar-size);
   height: var(--avatar-size);
   border-radius: var(--radius-full);
+}
+
+.skeleton__avatar[data-size="s"] {
+  width: var(--avatar-size-s);
+  height: var(--avatar-size-s);
 }
 
 .skeleton__lines {

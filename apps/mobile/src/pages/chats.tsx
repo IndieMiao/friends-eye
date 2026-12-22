@@ -25,7 +25,19 @@ import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import { draftKeys, useDraft, writeDraft } from "../state/drafts.js";
-import { Avatar, Button, ButtonLink, Chip, Empty, ErrorText, FailableAction, Field, Quote } from "../ui/atoms.js";
+import {
+  Avatar,
+  Button,
+  ButtonLink,
+  Chip,
+  Empty,
+  ErrorText,
+  FailableAction,
+  Field,
+  Quote,
+  Skeleton,
+} from "../ui/atoms.js";
+import { Icon } from "../ui/Icon.js";
 import { List, RadioRow, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
@@ -63,7 +75,12 @@ export function GroupSettingsPage() {
   const [leaving, setLeaving] = useState(false);
   if (group.state === "error")
     return <UnavailablePage title="群设置" failure={group.failure} retry={reload} missing={NO_GROUP} />;
-  if (group.state === "loading") return <Page title="群设置">{null}</Page>;
+  if (group.state === "loading")
+    return (
+      <Page title="群设置">
+        <Skeleton leading="none" lines={1} rows={4} />
+      </Page>
+    );
   const setting = privacy.state === "ok" ? privacy.data.groups.find((item) => item.group.id === groupId) : undefined;
   return (
     <Page title={group.data.name} subtitle="群设置">
@@ -150,7 +167,12 @@ export function GroupMembersPage() {
   const [me] = useLoad(fetchMe, "me");
   if (group.state === "error")
     return <UnavailablePage title="成员" failure={group.failure} retry={reload} missing={NO_GROUP} />;
-  if (group.state === "loading") return <Page title="成员">{null}</Page>;
+  if (group.state === "loading")
+    return (
+      <Page title="成员">
+        <Skeleton leading="avatar-s" lines={1} rows={5} />
+      </Page>
+    );
   const meId = me.state === "ok" ? me.data.id : null;
   return (
     <Page title="成员" subtitle={group.data.name}>
@@ -184,7 +206,12 @@ export function MemberProfilePage() {
   const [sheet, setSheet] = useState<"menu" | "block" | null>(null);
   if (group.state === "error")
     return <UnavailablePage title="成员" failure={group.failure} retry={reload} missing={NO_GROUP} />;
-  if (group.state === "loading") return <Page title="成员">{null}</Page>;
+  if (group.state === "loading")
+    return (
+      <Page title="成员">
+        <Skeleton variant="cards" rows={2} />
+      </Page>
+    );
   const member = group.data.members.find((candidate) => candidate.id === memberId);
   if (!member)
     return (
@@ -207,7 +234,7 @@ export function MemberProfilePage() {
     >
       <ProfileHead name={member.nickname} id={member.id} />
       {blocked ? (
-        <Empty>已屏蔽</Empty>
+        <Empty icon="me">已屏蔽</Empty>
       ) : (
         <>
           {self || me.state !== "ok" ? null : (
@@ -339,7 +366,12 @@ export function ContributePage() {
     return (
       <UnavailablePage title="写进谁的主页" failure={recipients.failure} retry={reloadRecipients} missing={NO_GROUP} />
     );
-  if (group.state === "loading" || recipients.state === "loading") return <Page title="写进谁的主页">{null}</Page>;
+  if (group.state === "loading" || recipients.state === "loading")
+    return (
+      <Page title="写进谁的主页">
+        <Skeleton leading="avatar-s" lines={1} rows={5} />
+      </Page>
+    );
   const { members } = recipients.data;
   const next = () => {
     if (!picked) return;
@@ -363,7 +395,7 @@ export function ContributePage() {
           ))}
         </List>
       ) : (
-        <Empty>群里没有别人</Empty>
+        <Empty icon="me">群里没有别人</Empty>
       )}
       <div className="actions">
         <Button disabled={!picked} onClick={next}>
@@ -639,7 +671,10 @@ function ContributeForm({
           />
         ) : null}
       </Section>
-      <p className="scope">🔒 {name} 收下前，只有你们两人能看到</p>
+      <p className="scope">
+        <Icon name="eye" />
+        {name} 收下前，只有你们两人能看到
+      </p>
       <div className="actions">
         <FailableAction error={error}>
           <Button disabled={!ready || sending} onClick={() => void send()}>
