@@ -532,6 +532,7 @@ describe("关于我 › 好友（F1–F4）", () => {
     const { container } = openAt("/me/friends");
     expect(await screen.findByText("没有好友")).toBeTruthy();
     expect(container.querySelector(".page")?.textContent).toBe("没有好友");
+    expect(container.querySelector(".empty .empty__icon svg")).toBeTruthy();
   });
 });
 

@@ -6,10 +6,12 @@ import type { ApiFailure } from "../api/client.js";
 import { fetchMemberProfile } from "../api/profile.js";
 import { useLoad } from "../api/useLoad.js";
 import { Link } from "../router/Router.js";
-import { Avatar, Button, Chip, Empty, PhotoImage } from "../ui/atoms.js";
+import { Avatar, Chip, Empty, PhotoImage } from "../ui/atoms.js";
+import { Icon } from "../ui/Icon.js";
 import { NavAction } from "../ui/NavBar.js";
 import { Section } from "../ui/Section.js";
 import { postTime, shortDate } from "./chatText.js";
+import { LoadFailed } from "./parts.js";
 import { reportPath } from "./reportTarget.js";
 
 /*
@@ -240,7 +242,7 @@ export function VisitorView({
       {shown.length ? (
         <ProfileSections entries={shown} pronoun={pronoun} moreFor={moreFor} />
       ) : (
-        <Empty>主页上没有内容</Empty>
+        <Empty icon="inbox">主页上没有内容</Empty>
       )}
       {hiddenText ? <p className="muted">{hiddenText}</p> : null}
     </>
@@ -248,24 +250,16 @@ export function VisitorView({
 }
 
 export function UnavailableBody({ failure, retry }: { failure: ApiFailure; retry: () => void }) {
-  const network = failure.error.error === "network";
   return (
-    <>
-      <Empty>{network ? "网络连不上" : "没有读到"}</Empty>
-      {network ? (
-        <div className="actions">
-          <Button variant="secondary" onClick={retry}>
-            重试
-          </Button>
-        </div>
-      ) : null}
-    </>
+    <LoadFailed network={failure.error.error === "network"} retry={retry}>
+      没有读到
+    </LoadFailed>
   );
 }
 
 /**
  * 可见范围（交互稿 v2 A5、G2）：就是投稿来源群，不能扩大。
- * “👁 深夜食堂 的 6 人可见 · 404 宿舍、周三羽毛球看不到”；A5 只写“👁 收下后 深夜食堂 的 6 人可见”。
+ * 👁 图标加“深夜食堂 的 6 人可见 · 404 宿舍、周三羽毛球看不到”；A5 只写“收下后 深夜食堂 的 6 人可见”。
  */
 export function ScopeLine({
   groupId,
@@ -283,6 +277,11 @@ export function ScopeLine({
     others && mine.state === "ok"
       ? mine.data.groups.filter((candidate) => candidate.id !== groupId).map((candidate) => candidate.name)
       : [];
-  const head = `👁 ${prefix}${group.data.name} 的 ${group.data.members.length} 人可见`;
-  return <p className="scope">{elsewhere.length ? `${head} · ${elsewhere.join("、")}看不到` : head}</p>;
+  const head = `${prefix}${group.data.name} 的 ${group.data.members.length} 人可见`;
+  return (
+    <p className="scope">
+      <Icon name="eye" />
+      {elsewhere.length ? `${head} · ${elsewhere.join("、")}看不到` : head}
+    </p>
+  );
 }

@@ -60,7 +60,7 @@ import { AccountSection, SignInForm } from "./account.js";
 import { PhotoPost } from "./chatParts.js";
 import { excerpt, shortDate } from "./chatText.js";
 import { MessageActionsProvider } from "./messageRow.js";
-import { LoadFailed, UnavailablePage } from "./parts.js";
+import { LoadFailed, MissingPage, UnavailablePage } from "./parts.js";
 import {
   EntryCard,
   ProfileHead,
@@ -75,17 +75,18 @@ import { REPORT_KIND_LABELS, REPORT_REASON_LABELS, reportPath } from "./reportTa
 
 const entryPath = (entry: ProfileEntry) => pathTo("entry", { entryId: entry.id });
 
-/** 读接口时的整页状态：读取中只显示标题，失败按 UnavailablePage 显示。 */
+/** 读接口时的整页状态：读取中显示和内容同形的骨架（条目卡片或列表行），失败按 UnavailablePage 显示。 */
 function loadingOr(
   title: string,
   loaded: { state: "loading" } | { state: "error"; failure: ApiFailure } | { state: "ok" },
   retry: () => void,
   missing: string,
+  skeleton: "cards" | "list" = "cards",
 ): ReactNode | null {
   if (loaded.state === "loading")
     return (
       <Page title={title}>
-        <Skeleton variant="cards" rows={2} />
+        <Skeleton variant={skeleton} rows={skeleton === "list" ? 3 : 2} />
       </Page>
     );
   if (loaded.state === "error")
@@ -213,7 +214,7 @@ export function InboxItemPage() {
   const early = loadingOr("预览", inbox, reload, "没有这条内容");
   if (early || inbox.state !== "ok") return early;
   const entry = inbox.data.entries.find((candidate) => candidate.id === itemId);
-  if (!entry) return <UnavailablePageMissing title="预览">没有这条内容</UnavailablePageMissing>;
+  if (!entry) return <MissingPage title="预览">没有这条内容</MissingPage>;
 
   const decide = async (action: Decision) => {
     if (busy) return;
@@ -327,14 +328,6 @@ function InboxMoreSheet({
   );
 }
 
-function UnavailablePageMissing({ title, children }: { title: string; children: string }) {
-  return (
-    <Page title={title}>
-      <Empty>{children}</Empty>
-    </Page>
-  );
-}
-
 type EntryAction = "hide" | "unhide" | "remove";
 const ACTION_TEXT: Record<EntryAction, string> = { hide: "隐藏", unhide: "恢复", remove: "移除" };
 
@@ -352,7 +345,7 @@ export function EntryPage() {
   if (early || profile.state !== "ok") return early;
   const loaded = profile.data.entries.find((candidate) => candidate.id === entryId);
   const entry = changed?.id === entryId ? changed : loaded;
-  if (!entry) return <UnavailablePageMissing title="条目">没有这个条目</UnavailablePageMissing>;
+  if (!entry) return <MissingPage title="条目">没有这个条目</MissingPage>;
 
   const run = async (action: EntryAction) => {
     if (busy) return;
@@ -459,7 +452,7 @@ export function HiddenPage() {
       {hidden.length ? (
         hidden.map((entry) => <EntryCard key={entry.id} entry={entry} to={entryPath(entry)} />)
       ) : (
-        <Empty>没有隐藏的条目</Empty>
+        <Empty icon="eye">没有隐藏的条目</Empty>
       )}
     </Page>
   );
@@ -505,7 +498,12 @@ export function PostsPage() {
     return (
       <UnavailablePage title="我发过的" failure={me.failure} retry={() => setRound((r) => r + 1)} missing="没有读到" />
     );
-  if (posts.state === "loading") return <Page title="我发过的">{null}</Page>;
+  if (posts.state === "loading")
+    return (
+      <Page title="我发过的">
+        <Skeleton variant="cards" rows={2} />
+      </Page>
+    );
   if (posts.state === "error")
     return (
       <UnavailablePage
@@ -547,7 +545,7 @@ export function PostsPage() {
           <PhotoPost key={photo.id} photo={photo} group={photo.group} mine />
         ))}
       </MessageActionsProvider>
-      {posts.photos.length === 0 && !posts.next ? <Empty>没有照片</Empty> : null}
+      {posts.photos.length === 0 && !posts.next ? <Empty icon="image">没有照片</Empty> : null}
       {posts.next ? (
         <div className="actions">
           <Button variant="secondary" disabled={posts.loadingMore} onClick={() => void loadMore()}>
@@ -580,7 +578,12 @@ export function PreviewPage() {
     loadingOr("可见范围预览", me, reloadMe, "没有读到") ?? loadingOr("可见范围预览", groups, reloadGroups, "没有读到");
   if (early || me.state !== "ok" || groups.state !== "ok") return early;
   const group = groups.data.groups.find((candidate) => candidate.id === picked) ?? groups.data.groups[0];
-  if (!group) return <UnavailablePageMissing title="可见范围预览">没有群聊</UnavailablePageMissing>;
+  if (!group)
+    return (
+      <Page title="可见范围预览">
+        <Empty icon="chats">没有群聊</Empty>
+      </Page>
+    );
 
   // 别的群里收下的条目在这个群看不到：按群数出来，只在预览里提示。
   const elsewhere = new Map<string, { name: string; count: number }>();
@@ -636,7 +639,7 @@ export function SentPage() {
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; text: string } | null>(null);
-  const early = loadingOr("我送出的", sent, reload, "没有读到");
+  const early = loadingOr("我送出的", sent, reload, "没有读到", "list");
   if (early || sent.state !== "ok") return early;
   const entries = sent.data.entries.filter((entry) => !gone.has(entry.id));
 
@@ -674,7 +677,7 @@ export function SentPage() {
           ))}
         </List>
       ) : (
-        <Empty>没有送出的内容</Empty>
+        <Empty icon="send">没有送出的内容</Empty>
       )}
     </Page>
   );
@@ -776,7 +779,7 @@ function PeoplePage({
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; text: string } | null>(null);
-  const early = loadingOr(title, privacy, reload, "没有读到");
+  const early = loadingOr(title, privacy, reload, "没有读到", "list");
   if (early || privacy.state !== "ok") return early;
   const people = pick(privacy.data).filter((person) => !gone.has(person.id));
 
@@ -809,7 +812,7 @@ function PeoplePage({
           ))}
         </List>
       ) : (
-        <Empty>{empty}</Empty>
+        <Empty icon="me">{empty}</Empty>
       )}
     </Page>
   );
@@ -844,7 +847,7 @@ export function BlockedPage() {
 /** 我的举报：举报了什么、原因、在哪个群、哪天，处理进度（首版只有“已收到”）。被举报的人看不到。 */
 export function MyReportsPage() {
   const [reports, reload] = useLoad(fetchMyReports, "reports");
-  const early = loadingOr("我的举报", reports, reload, "没有读到");
+  const early = loadingOr("我的举报", reports, reload, "没有读到", "list");
   if (early || reports.state !== "ok") return early;
   const list = reports.data.reports;
   return (
@@ -865,7 +868,7 @@ export function MyReportsPage() {
           ))}
         </List>
       ) : (
-        <Empty>没有举报</Empty>
+        <Empty icon="flag">没有举报</Empty>
       )}
     </Page>
   );
