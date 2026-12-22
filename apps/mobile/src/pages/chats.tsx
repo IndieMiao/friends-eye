@@ -440,7 +440,7 @@ interface ContributeTarget {
 function SourcedForm({ target, source }: { target: ContributeTarget; source: ContributeSource }) {
   const [original, reload] = useLoad(
     () => findSource(target.groupId, source, target.me.id),
-    `${target.groupId}/${contributeSourceKey(source)}`,
+    `source/${target.groupId}/${contributeSourceKey(source)}`,
   );
   const title = `写给 ${target.recipient.nickname}`;
   if (original.state === "error")

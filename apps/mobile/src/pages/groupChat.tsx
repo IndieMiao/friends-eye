@@ -84,8 +84,8 @@ export { CHAT_POLL_MS } from "./timelineData.js";
 
 /** B1 群聊列表：我所在的群；有没发出去的消息或评论时显示 [草稿]。别人拉我进群的卡片在最上面（FEY-C-30 L4）。 */
 export function ChatsPage() {
-  const [loaded, reload] = useLoad(fetchMyGroups, "groups");
-  // 下拉刷新重读时先留着上一次读到的，不闪成骨架。
+  const [loaded, reload, refresh] = useLoad(fetchMyGroups, "groups");
+  // 重读时先留着上一次读到的，不闪成骨架。
   const groups = useLatest(loaded);
   const actions = <NavAction icon="plus" label="新建群" to={pathTo("groupNew")} />;
   let body: ReactNode = <Skeleton />;
@@ -130,7 +130,7 @@ export function ChatsPage() {
     );
   }
   return (
-    <Page title="群聊" actions={actions} onRefresh={groups.state === "ok" ? reload : undefined}>
+    <Page title="群聊" actions={actions} onRefresh={groups.state === "ok" ? refresh : undefined}>
       <IncomingPulls />
       {body}
     </Page>
@@ -581,7 +581,7 @@ function discussionLines(data: PhotoDiscussionResponse, entries: readonly Outbox
 export function PhotoPage() {
   const groupId = useParam("groupId") ?? "";
   const photoId = useParam("photoId") ?? "";
-  const [discussion, reload] = useLoad(() => fetchDiscussion(groupId, photoId), `${groupId}/${photoId}`);
+  const [discussion, reload] = useLoad(() => fetchDiscussion(groupId, photoId), `discussion/${groupId}/${photoId}`);
   const [me] = useLoad(fetchMe, "me");
   // 自己的评论送到了谁的主页、对方收没收（交互稿 v2 F4，只有作者自己看得到）。以服务器为准，进页面时重读。
   const [sent] = useLoad(fetchSentEntries, `sent/${groupId}/${photoId}`);

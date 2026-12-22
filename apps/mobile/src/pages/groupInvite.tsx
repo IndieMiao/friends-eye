@@ -149,7 +149,8 @@ const PROMPTS = [
 ] as const;
 
 function useGroupDetail(groupId: string): [Loaded<GroupDetail>, () => void] {
-  return useLoad(() => fetchGroup(groupId), groupId);
+  const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
+  return [group, reload];
 }
 
 /** A2 生成一份邀请链接：可以先写一句印象，生成一次性链接和内测码。 */
@@ -278,7 +279,7 @@ export function GroupInvitePage() {
   const groupId = useParam("groupId") ?? "";
   const [group, reloadGroup] = useGroupDetail(groupId);
   const [me] = useLoad(fetchMe, "me");
-  const [list, reloadList] = useLoad(() => listInvites(groupId), groupId);
+  const [list, reloadList] = useLoad(() => listInvites(groupId), `invites/${groupId}`);
   // 撤销后用服务器返回的那条替换列表里的旧状态。
   const [updated, setUpdated] = useState<Readonly<Record<string, InviteSummary>>>({});
   const [now] = useState(() => new Date());
