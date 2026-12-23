@@ -12,6 +12,7 @@ import type { ApiResult } from "../api/client.js";
 import { react, sendSuperReaction, withdrawReaction } from "../api/reactions.js";
 import { TAGLINE_MS } from "../ui/fx.js";
 import type { PressProps } from "../ui/press.js";
+import { onSessionChange } from "./session.js";
 
 /**
  * 一条内容的回应条：点了就提交，界面先按点的意思变（数字、高亮），以服务器返回为准；
@@ -85,9 +86,39 @@ export function superFailureText(result: Extract<ApiResult<unknown>, { ok: false
   return { text: `超级回应没发出去，${result.error.message}`, retryable: false };
 }
 
+/** 最多记住多少条内容的回应条（够来回十几页）。 */
+const SETTLED_LIMIT = 200;
+
+/**
+ * 每条内容最近一次从服务器拿到的回应条（点、撤回、超级回应、面板里重读），记下当时页面给的是哪一份（from）。
+ * 回到读过的页面时（FEY-C-79 先显示上次读到的），页面给的还是离开前那同一份：先用这里更新的，后台重读到了再以它为准；
+ * 页面重新读过（不是同一份）就以页面的为准。
+ */
+const settled = new Map<string, { from: ReactionSummary; to: ReactionSummary }>();
+
+onSessionChange(() => settled.clear());
+
+const settledKey = (groupId: string, target: ReactionTarget) => `${groupId}/${target.type}/${target.id}`;
+
+function settledFor(key: string, summary: ReactionSummary): ReactionSummary {
+  const found = settled.get(key);
+  return found && found.from === summary ? found.to : summary;
+}
+
+function settle(key: string, from: ReactionSummary, to: ReactionSummary): void {
+  settled.delete(key);
+  settled.set(key, { from, to });
+  while (settled.size > SETTLED_LIMIT) {
+    const oldest = settled.keys().next().value;
+    if (oldest === undefined) break;
+    settled.delete(oldest);
+  }
+}
+
 /** 一条内容的回应条状态。summary 是页面从服务器读到的那份；页面重读后换成新的。 */
 export function useReactions(groupId: string, target: ReactionTarget, summary: ReactionSummary) {
-  const [server, setServer] = useState(summary);
+  const key = settledKey(groupId, target);
+  const [server, setServer] = useState(() => settledFor(key, summary));
   const [seen, setSeen] = useState(summary);
   const [failure, setFailure] = useState<ReactionFailure | null>(null);
   const [, redraw] = useReducer((value: number) => value + 1, 0);
@@ -100,6 +131,9 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
   const animations = useRef(new Map<string, Promise<unknown>>());
   const latest = useRef(server);
   latest.current = server;
+  /** 页面给的那份：记下服务器新给的回应条替换的是它（见 settled）。 */
+  const given = useRef(summary);
+  given.current = summary;
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -118,6 +152,16 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
   for (const [emoji, want] of intents.current) shown = applyIntent(shown, emoji, want, codewords.current.get(emoji));
   for (const [emoji, codeword] of supering.current) shown = applyIntent(shown, emoji, true, codeword);
 
+  /** 服务器给的这条内容的回应条：以它为准，也记下来，回到这页时先用它（见 settled）。 */
+  const accept = useCallback(
+    (next: ReactionSummary) => {
+      latest.current = next;
+      setServer(next);
+      settle(key, given.current, next);
+    },
+    [key],
+  );
+
   const submit = useCallback(
     async (emoji: string) => {
       inflight.current.add(emoji);
@@ -131,8 +175,7 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
         const result = want ? await react(groupId, target, emoji) : await withdrawReaction(groupId, target, emoji);
         if (!live.current) return;
         if (result.ok) {
-          latest.current = result.data.reactions;
-          setServer(result.data.reactions);
+          accept(result.data.reactions);
           // 提交期间没再点：以服务器这次返回的为准，不管它有没有按点的意思变，都不再重发。
           if (intents.current.get(emoji) === want) {
             intents.current.delete(emoji);
@@ -156,7 +199,7 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
       inflight.current.delete(emoji);
       redraw();
     },
-    [groupId, target],
+    [groupId, target, accept],
   );
 
   const set = useCallback(
@@ -187,11 +230,13 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
   };
 
   /** 打开面板时重新读到了这条的回应：没有正在提交的点击时以它为准。 */
-  const refresh = useCallback((next: ReactionSummary) => {
-    if (inflight.current.size > 0) return;
-    latest.current = next;
-    setServer(next);
-  }, []);
+  const refresh = useCallback(
+    (next: ReactionSummary) => {
+      if (inflight.current.size > 0) return;
+      accept(next);
+    },
+    [accept],
+  );
 
   /** 记下这个表情正在播的动画。 */
   const noteAnimation = useCallback((emoji: string, done: Promise<unknown>) => {
@@ -215,8 +260,7 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
       const result = await sendSuperReaction(groupId, target, emoji);
       if (!live.current) return result;
       if (result.ok) {
-        latest.current = result.data.reactions;
-        setServer(result.data.reactions);
+        accept(result.data.reactions);
       } else {
         await animations.current.get(emoji);
         if (!live.current) return result;
@@ -228,7 +272,7 @@ export function useReactions(groupId: string, target: ReactionTarget, summary: R
       redraw();
       return result;
     },
-    [groupId, target],
+    [groupId, target, accept],
   );
 
   return { reactions: shown, failure, toggle, add, retry, refresh, sendSuper, noteAnimation };

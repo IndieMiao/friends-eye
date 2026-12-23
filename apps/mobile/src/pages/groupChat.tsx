@@ -78,7 +78,7 @@ import { LoadFailed, UnavailablePage } from "./parts.js";
 import { GroupPhotoWall, WallComposer } from "./photoWall.js";
 import { sentStatusText } from "./profileParts.js";
 import { reportPath } from "./reportTarget.js";
-import { mergeItems, useTimeline } from "./timelineData.js";
+import { mergeItems, useTimeline, withSent } from "./timelineData.js";
 
 export { CHAT_POLL_MS } from "./timelineData.js";
 
@@ -243,7 +243,7 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
   const items = useMemo(() => {
     if (timeline.state !== "ok") return [];
     const sent = mine.flatMap((entry) => (entry.kind !== "comment" && entry.sent ? [entry.sent] : []));
-    return mergeItems(mergeItems(timeline.items, sent), withdrawnItems);
+    return mergeItems(withSent(timeline.items, sent), withdrawnItems);
   }, [timeline, mine, withdrawnItems]);
   const pending = mine.filter((entry) => entry.status !== "sent");
   const meId = me.state === "ok" ? me.data.id : null;

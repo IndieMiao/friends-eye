@@ -24,6 +24,14 @@ export function mergeItems<T extends { id: string; createdAt: string }>(
   return [...map.values()].sort(byTime);
 }
 
+/**
+ * 把本机刚发出的条目并进读到的时间线：同一条以时间线里的为准，只补时间线里还没有的。
+ * 发出时服务器回的那份停在发出那一刻（还没有回应、评论），不能盖掉之后重读到的（FEY-C-84）。
+ */
+export function withSent<T extends { id: string; createdAt: string }>(items: readonly T[], sent: readonly T[]): T[] {
+  return mergeItems(sent, items);
+}
+
 export type TimelineState =
   | { state: "loading" }
   | { state: "error"; failure: ApiFailure }

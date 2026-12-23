@@ -9,9 +9,12 @@ import type {
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
+import { WALL_PAGE_SIZE } from "../src/pages/photoWall.js";
 import { CAPTION_MS } from "../src/pages/reactions.js";
 import { CODEWORD_HINT_VIEWS, noteCodewordSeen } from "../src/state/codewordHints.js";
 import { resetGroupReactions } from "../src/state/groupReactions.js";
+import { saveGroupViewMode } from "../src/state/groupView.js";
+import { queueMessage, queuePhoto, resetOutbox, useOutbox } from "../src/state/outbox.js";
 import { applyIntent, foldCounts } from "../src/state/reactions.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -419,6 +422,120 @@ describe("D1–D3 回应条", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(server.calls.filter((call) => call.key === `POST ${MSG}`)).toHaveLength(1);
     expect(within(bar("我十点半才下班")).queryByRole("alert")).toBeNull();
+  });
+});
+
+/** 假的照片上传：发出就按 reply 成功返回（进度、失败见 chat.test.tsx）。 */
+function instantUpload(reply: TimelineItem) {
+  class InstantXhr {
+    readonly upload = new EventTarget();
+    private readonly events = new EventTarget();
+    status = 0;
+    responseText = "";
+    withCredentials = false;
+    open() {}
+    setRequestHeader() {}
+    addEventListener(type: string, listener: EventListener) {
+      this.events.addEventListener(type, listener);
+    }
+    send() {
+      this.status = 201;
+      this.responseText = JSON.stringify(reply);
+      queueMicrotask(() => this.events.dispatchEvent(new Event("load")));
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", InstantXhr);
+}
+
+/** 本机发出记录现在的样子。 */
+let outboxSeen: ReturnType<typeof useOutbox> = [];
+function OutboxProbe() {
+  outboxSeen = useOutbox();
+  return null;
+}
+
+describe("重新进群时回应条以服务器为准（FEY-C-84）", () => {
+  // 自己刚发的消息和照片，本机留着发出时服务器回的那份（当时还没有回应）；
+  // 之后别人点了回应，退出再进群时重新读到的时间线带着回应，回应条要直接显示，不能被发出时那份盖掉。
+  const mineText = (reactions: ReactionSummary) => text("m1", XIAOMAN, "我先到了", reactions);
+  const minePhoto = photo;
+  const reacted = summary(count("🔥", 2), count("😂", 1));
+
+  beforeEach(() => {
+    resetOutbox();
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  async function sendBoth() {
+    instantUpload(minePhoto(NONE));
+    await act(async () => {
+      queueMessage("g1", "我先到了");
+      queuePhoto("g1", new Blob(["jpg"], { type: "image/jpeg" }), "十点吃面吗？");
+    });
+    // 两条都发出去了（发出时服务器回的那份还没有回应）。
+    const probe = render(<OutboxProbe />);
+    await waitFor(() => expect(outboxSeen.map((entry) => entry.status)).toEqual(["sent", "sent"]));
+    probe.unmount();
+  }
+
+  it("聊天模式：退出再进群，自己发过的照片和消息上别人后来点的回应直接显示", async () => {
+    fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: XIAOMAN },
+      "POST /api/groups/g1/messages": { status: 201, body: mineText(NONE) },
+      "GET /api/groups/g1/messages": [timeline(), timeline(minePhoto(reacted), mineText(reacted))],
+    });
+    openAt("/groups/g1");
+    await screen.findByText("没有消息");
+    await sendBoth();
+    expect(await screen.findByText("我先到了")).toBeTruthy();
+    // 退出群聊，再进来。
+    cleanup();
+    openAt("/groups/g1");
+    await screen.findByText("十点吃面吗？");
+    await waitFor(() => expect(bar("十点吃面吗？")).toBeTruthy());
+    expect(
+      within(bar("十点吃面吗？"))
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["🔥 2", "😂 1", "🙂＋"]);
+    expect(
+      within(bar("我先到了"))
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["🔥 2", "😂 1", "🙂＋"]);
+  });
+
+  it("照片墙：退出再进群也直接显示；关掉 App 再打开（本机发出记录清空）同样显示", async () => {
+    const wall = `GET /api/groups/g1/messages?limit=${WALL_PAGE_SIZE}`;
+    const routes = {
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: XIAOMAN },
+      "POST /api/groups/g1/messages": { status: 201, body: mineText(NONE) },
+      // 照片墙上的照片离屏幕近了才读讨论（读到后以讨论里那份为准）；这里一直读不到，只看时间线那份。
+      "GET /api/groups/g1/photos/p1": () => "network" as const,
+    };
+    saveGroupViewMode("g1", "wall");
+    fakeServer({ ...routes, [wall]: [timeline(), timeline(minePhoto(reacted))] });
+    openAt("/groups/g1");
+    await screen.findByText("还没有照片");
+    await sendBoth();
+    cleanup();
+    openAt("/groups/g1");
+    await screen.findByText("十点吃面吗？");
+    await waitFor(() => expect(bar("十点吃面吗？")).toBeTruthy());
+    expect(within(bar("十点吃面吗？")).getByRole("button", { name: /🔥/ }).textContent).toBe("🔥 2");
+
+    // 关掉 App 再打开：内存里的发出记录没了，照常按服务器读到的显示。
+    cleanup();
+    resetOutbox({ restore: true });
+    resetGroupReactions();
+    fakeServer({ ...routes, [wall]: timeline(minePhoto(reacted)) });
+    openAt("/groups/g1");
+    await screen.findByText("十点吃面吗？");
+    await waitFor(() => expect(bar("十点吃面吗？")).toBeTruthy());
+    expect(within(bar("十点吃面吗？")).getByRole("button", { name: /🔥/ }).textContent).toBe("🔥 2");
   });
 });
 
