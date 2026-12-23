@@ -346,6 +346,35 @@ describe("浅色主题与设计变量", () => {
     expect(body(reduced, ".pull-refresh .spinner")).toContain("display: none");
   });
 
+  it("群聊左右滑切换：弹回 250、滑进来 300 · ease-enter，减少动态效果时不移动、淡入 120（FEY-C-89）", () => {
+    expect(/--view-switch-shift:\s*([^;]+);/.exec(tokens)?.[1]).toBe("30%");
+    const styles = readFileSync(join(srcRoot, "styles.css"), "utf8");
+    const reducedAt = styles.indexOf("@media (prefers-reduced-motion: reduce)");
+    const normal = cssRules(styles.slice(0, reducedAt));
+    const reduced = cssRules(styles.slice(reducedAt).replace(/^@media[^{]*\{/, ""));
+    const body = (rules: typeof normal, selector: string) =>
+      rules.find((rule) => rule.selectors.includes(selector))?.body ?? "";
+    expect(body(normal, ".view-swipe")).toContain("touch-action: pan-y pinch-zoom");
+    expect(body(normal, "html[data-view-swipe] .view-swipe")).toContain("translate: var(--view-swipe-x, 0px) 0");
+    expect(body(normal, 'html[data-view-swipe="cancel"] .view-swipe')).toContain(
+      "translate var(--duration-page-out) var(--ease-enter)",
+    );
+    expect(body(normal, 'html[data-view-swipe="follow"] .segmented::before')).toContain("transition: none");
+    expect(body(normal, '.view-swipe[data-enter="next"]')).toContain(
+      "view-enter-next var(--duration-page) var(--ease-enter)",
+    );
+    expect(body(normal, '.view-swipe[data-enter="prev"]')).toContain(
+      "view-enter-prev var(--duration-page) var(--ease-enter)",
+    );
+    expect(body(reduced, "html[data-view-swipe] .view-swipe")).toContain("translate: none");
+    expect(body(reduced, 'html[data-view-swipe="cancel"] .view-swipe')).toContain("opacity var(--duration-fast)");
+    for (const from of ["next", "prev"])
+      expect(body(reduced, `.view-swipe[data-enter="${from}"]`)).toContain("fade-in var(--duration-fast)");
+    expect(body(reduced, "html[data-view-swipe] .segmented::before")).toContain(
+      "translateX(calc(100% * var(--segment-index)))",
+    );
+  });
+
   it("界面文字不能选中、长按不弹网页菜单；能选的只有输入框、.selectable 和恢复码（FEY-C-85）", () => {
     const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
     const declares = (body: string, property: string, value: string) =>
