@@ -2009,6 +2009,17 @@ button.message__body {
   margin-top: calc(var(--message-gap-follow) - var(--message-gap));
 }
 
+/* 时间行（规范第 6.14 节）：居中，12/500 text-tertiary，上下各 2，和上下消息隔 14 */
+.chat-time {
+  margin: 0;
+  padding: var(--chat-time-padding-y) 0;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+
 .message[data-follow] > .avatar {
   visibility: hidden;
 }

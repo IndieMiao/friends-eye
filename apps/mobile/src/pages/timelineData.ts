@@ -35,16 +35,35 @@ export function withSent<T extends { id: string; createdAt: string }>(items: rea
 export type TimelineState =
   | { state: "loading" }
   | { state: "error"; failure: ApiFailure }
-  | { state: "ok"; items: TimelineItem[]; hasMore: boolean; loadingOlder: boolean; olderError: boolean };
+  | {
+      state: "ok";
+      items: TimelineItem[];
+      hasMore: boolean;
+      loadingOlder: boolean;
+      olderError: boolean;
+      /** 每批（打开时读到的一页、往上翻每次读到的一页）第一条的编号：聊天时间行每批单独算（chatText 的 timeMarks）。 */
+      starts: readonly string[];
+    };
 
-/** 存在 pageCache 里的样子：读到的条目和还有没有更早的。 */
+/** 存在 pageCache 里的样子：读到的条目、还有没有更早的、每批第一条。 */
 interface KeptTimeline {
   items: TimelineItem[];
   hasMore: boolean;
+  starts: readonly string[];
 }
 
-function okState(items: TimelineItem[], hasMore: boolean): TimelineState {
-  return { state: "ok", items, hasMore, loadingOlder: false, olderError: false };
+/** 一批读到的条目里最早那条的编号。 */
+function batchStart(items: readonly TimelineItem[]): string[] {
+  const first = mergeItems([], items)[0];
+  return first ? [first.id] : [];
+}
+
+function okState(
+  items: TimelineItem[],
+  hasMore: boolean,
+  starts: readonly string[] = batchStart(items),
+): TimelineState {
+  return { state: "ok", items, hasMore, loadingOlder: false, olderError: false, starts };
 }
 
 /**
@@ -59,7 +78,7 @@ export function useTimeline(groupId: string, limit?: number) {
   const slot = `timeline/${groupId}/${limit ?? ""}`;
   const [initial] = useState(() => readKept<KeptTimeline>(entry, slot));
   const [timeline, setTimeline] = useState<TimelineState>(() =>
-    initial ? okState(initial.items, initial.hasMore) : { state: "loading" },
+    initial ? okState(initial.items, initial.hasMore, initial.starts) : { state: "loading" },
   );
   const [round, setRound] = useState(0);
   const latest = useRef<TimelineState>(timeline);
@@ -68,7 +87,8 @@ export function useTimeline(groupId: string, limit?: number) {
   const restoredFor = initial ? slot : null;
 
   useEffect(() => {
-    if (timeline.state === "ok") keep(entry, slot, { items: timeline.items, hasMore: timeline.hasMore }, owner);
+    if (timeline.state === "ok")
+      keep(entry, slot, { items: timeline.items, hasMore: timeline.hasMore, starts: timeline.starts }, owner);
   }, [entry, slot, timeline, owner]);
 
   /** 下拉刷新：重读最新一页并入已有的（往上翻过的不丢）；一时失败时留着并提示，还没读到过时整个重读。 */
@@ -159,6 +179,7 @@ export function useTimeline(groupId: string, limit?: number) {
         items: mergeItems(now.items, result.data.items),
         hasMore: result.data.hasMore,
         loadingOlder: false,
+        starts: [...now.starts, ...batchStart(result.data.items)],
       };
     });
   }, [groupId, limit]);
