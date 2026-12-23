@@ -578,7 +578,7 @@ a.row:active {
 }
 
 /* 行尾是一段文字（群设置里的群名）：最多占一行的 60%，放不下截断，标题照常显示 */
-.row__trailing[data-text] {
+.row__trailing[data-truncate] {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 60%;

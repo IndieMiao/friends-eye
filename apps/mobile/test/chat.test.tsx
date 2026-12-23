@@ -765,7 +765,7 @@ describe("群设置 › 群名（FEY-C-88）", () => {
     ]);
   });
 
-  it("保存失败弹出带重试的出错条，输入留着；后端拒绝时写后端的原因；重试成功回到群设置", async () => {
+  it("保存失败弹出出错条，输入留着；连不上时带重试，后端拒绝时只写原因；再保存成功回到群设置", async () => {
     const server = serveRename([
       "network",
       { status: 400, body: { error: "invalid_input", message: "群名里有不能显示的字符" } },
@@ -780,14 +780,18 @@ describe("群设置 › 群名（FEY-C-88）", () => {
     expect(toast.textContent).toContain("网络连不上，没保存");
     expect(nameField().value).toBe("周末爬山");
     expect(window.location.pathname).toBe("/groups/g1/name");
-    fireEvent.click(within(toast).getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("群名里有不能显示的字符"));
-    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("你已经不在这个群里"));
-    expect(nameField().value).toBe("周末爬山");
     // 改了字再点重试，按输入框里现在的字提交。
+    fireEvent.change(nameField(), { target: { value: "周末爬山 " } });
+    fireEvent.click(within(toast).getByRole("button", { name: "重试" }));
+    // 后端说名字不对、不在群里了：只说原因，不给“重试”（重试也没用）。
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("群名里有不能显示的字符"));
+    expect(within(screen.getByRole("alert")).queryByRole("button", { name: "重试" })).toBeNull();
+    fireEvent.click(button("保存"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("你已经不在这个群里"));
+    expect(within(screen.getByRole("alert")).queryByRole("button", { name: "重试" })).toBeNull();
+    expect(nameField().value).toBe("周末爬山 ");
     fireEvent.change(nameField(), { target: { value: "周六爬山" } });
-    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "重试" }));
+    fireEvent.click(button("保存"));
     await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/settings"));
     expect(server.calls.filter((call) => call.key.startsWith("PUT")).map((call) => call.body?.name)).toEqual([
       "周末爬山",

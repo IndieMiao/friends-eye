@@ -9,10 +9,11 @@ import {
   PROFILE_TAG_MAX_LENGTH,
   type ProfileEntrySource,
 } from "@friends-eye/shared";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { fetchGroup, fetchMe, renameGroup } from "../api/account.js";
 import { fetchDiscussion, findTimelineItem, newClientId } from "../api/chat.js";
 import type { ApiFailure, ApiResult } from "../api/client.js";
+import { isTransient } from "../api/pageCache.js";
 import { fetchPrivacy, leaveGroup, privacyFailureText, setBlocked } from "../api/privacy.js";
 import {
   entryFailureText,
@@ -89,7 +90,7 @@ export function GroupSettingsPage() {
   return (
     <Page title={group.data.name} subtitle="群设置">
       <List>
-        <Row title="群名" trailing={group.data.name} to={pathTo("groupName", { groupId })} />
+        <Row title="群名" trailing={group.data.name} truncateTrailing to={pathTo("groupName", { groupId })} />
       </List>
       <List>
         <Row
@@ -184,6 +185,14 @@ function GroupNameForm({ groupId, current }: { groupId: string; current: string 
   const changed = name.trim() !== current;
   // 出错条上的“重试”按点重试时输入框里的字提交。
   const latest = useRef({ name, current, busy });
+  // 保存途中已经离开这一页（返回、右滑）：回来的结果不再带着跳页。
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   latest.current = { name, current, busy };
 
   const save = async () => {
@@ -198,7 +207,14 @@ function GroupNameForm({ groupId, current }: { groupId: string; current: string 
     const result = await renameGroup(groupId, value);
     setBusy(false);
     if (!result.ok) {
-      showToast({ text: renameFailureText(result), tone: "error", onRetry: () => void save() });
+      if (!mounted.current) return;
+      // 连不上、服务器出错时可以重试；名字不对、不在群里了重试也没用，只说原因。
+      const retryable = isTransient(result);
+      showToast({
+        text: renameFailureText(result),
+        tone: "error",
+        onRetry: retryable ? () => void save() : undefined,
+      });
       return;
     }
     const renamed = result.data;
@@ -208,7 +224,7 @@ function GroupNameForm({ groupId, current }: { groupId: string; current: string 
       reviseLoaded<MyGroupsResponse>(key, (data) => ({
         groups: data.groups.map((item) => (item.id === groupId ? { id: item.id, name: renamed.name } : item)),
       }));
-    back(pathTo("groupSettings", { groupId }));
+    if (mounted.current) back(pathTo("groupSettings", { groupId }));
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
