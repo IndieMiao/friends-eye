@@ -53,12 +53,15 @@ function withdrawOwnMessage(
           authorId: messages.authorId,
           photoId: messages.photoId,
           createdAt: messages.createdAt,
+          notice: messages.notice,
         })
         .from(messages)
         .where("messageId" in where ? eq(messages.id, where.messageId) : eq(messages.photoId, where.photoId))
         .get();
       if (!row || row.groupId !== groupId || row.authorId !== user.id) throw forbidden();
       if (!canSeeGroupContent(joinedAt, row.createdAt)) throw forbidden();
+      // 系统提示（改群名）不是消息，撤不回（FEY-C-88）。
+      if (row.notice !== null) throw forbidden();
       markMessageWithdrawn(tx, row.id, user.id, "author", now);
       return { item: getTimelineItem(tx, row.id, user.id), removedPhotoId: row.photoId };
     },

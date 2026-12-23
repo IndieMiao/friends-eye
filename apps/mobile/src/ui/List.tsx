@@ -16,6 +16,8 @@ interface RowProps {
   detail?: ReactNode | undefined;
   leading?: ReactNode | undefined;
   trailing?: ReactNode | undefined;
+  /** 行尾是一段可能很长的文字（群设置里的群名）：最多占一行的 60%，放不下截断。 */
+  truncateTrailing?: boolean;
   /** 有 to 时整行可点，右侧带箭头。 */
   to?: string | undefined;
   /** 有 onClick 时整行是按钮（就地操作，不跳页，如从主页隐藏、移除、展开其余几人）；再传 selected 是切换按钮。和 to 二选一。 */
@@ -34,6 +36,7 @@ export function Row({
   detail,
   leading,
   trailing,
+  truncateTrailing = false,
   to,
   onClick,
   selected,
@@ -48,7 +51,11 @@ export function Row({
         <span className="row__title">{title}</span>
         {detail ? <span className="row__detail">{detail}</span> : null}
       </span>
-      {trailing ? <span className="row__trailing">{trailing}</span> : null}
+      {trailing ? (
+        <span className="row__trailing" data-truncate={truncateTrailing || undefined}>
+          {trailing}
+        </span>
+      ) : null}
       {to ? (
         <span className="row__chevron">
           <Icon name="chevron" />

@@ -299,9 +299,16 @@ export function Card({
   );
 }
 
-/** 居中的一行事实（时间线开头的“某人 拉你进了群”）。 */
-export function Note({ children }: { children: ReactNode }) {
-  return <p className="note">{children}</p>;
+/**
+ * 居中的一行事实（时间线开头的“某人 拉你进了群”、群里的“某某把群名改成了……”）。
+ * 是时间线里的一条时传 itemId（记位置、滚回那条用）。
+ */
+export function Note({ children, itemId }: { children: ReactNode; itemId?: string | undefined }) {
+  return (
+    <p className="note" data-item-id={itemId}>
+      {children}
+    </p>
+  );
 }
 
 /** 失败原因，放在出错的按钮或那一行旁边。 */

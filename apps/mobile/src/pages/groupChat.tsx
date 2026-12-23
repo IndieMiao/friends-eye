@@ -4,6 +4,7 @@ import {
   type GroupWelcomeResponse,
   MESSAGE_MAX_LENGTH,
   type MeResponse,
+  type NoticeTimelineItem,
   type PhotoComment,
   type PhotoDiscussionResponse,
   type PhotoInfo,
@@ -172,7 +173,7 @@ function useLongPressHint(groupId: string, items: readonly TimelineItem[] | null
   useEffect(() => {
     if (!ready || !items || decided.current) return;
     decided.current = true;
-    const target = items.findLast((item) => item.kind !== "withdrawn" && item.author.id !== meId);
+    const target = items.findLast((item) => (item.kind === "text" || item.kind === "photo") && item.author.id !== meId);
     if (!target || !wantsLongPressHint(group)) {
       setHint({ state: "done" });
       return;
@@ -210,17 +211,21 @@ function useLongPressHint(groupId: string, items: readonly TimelineItem[] | null
   return hint.state === "show" || hint.state === "leaving" ? { itemId: hint.itemId, leaving } : null;
 }
 
-/** 群聊展示模式的参数：start 是翻到最早时放在最上面的一行（“某人 拉你进了群”）。 */
+/**
+ * 群聊展示模式的参数：start 是翻到最早时放在最上面的一行（“某人 拉你进了群”）；
+ * onRenamed：开着时有人改了群名（时间线上新出现“某某把群名改成了……”），群聊页重读标题。
+ */
 interface GroupViewProps {
   groupId: string;
   start?: ReactNode;
+  onRenamed?: () => void;
 }
 
 /**
  * B2 群聊时间线：文字和照片混排，照片卡只显示评论数；C3 发送中和失败重试在原位。
  * 进来时停在最新处（最下面）；上次往上翻着离开的，回到那条（每群只存本机，FEY-C-10 M3、M4）。
  */
-function GroupTimeline({ groupId, start }: GroupViewProps) {
+function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
   const [me] = useLoad(fetchMe, "me");
   const { timeline, loadOlder, reload } = useTimeline(groupId);
   const container = useRef<HTMLDivElement>(null);
@@ -249,6 +254,7 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
   const pending = mine.filter((entry) => entry.status !== "sent");
   const meId = me.state === "ok" ? me.data.id : null;
   const hintFor = useLongPressHint(groupId, timeline.state === "ok" ? items : null, meId);
+  useRenameWatch(timeline.state === "ok" ? items : null, onRenamed);
 
   // 第一次读到时滚到最底下；上次停在别处、那条还在这一页里时滚回那条。
   const loaded = timeline.state === "ok";
@@ -338,6 +344,12 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
               </PhotoPost>,
             ];
           }
+          if (item.kind === "notice")
+            return (
+              <Note key={item.id} itemId={item.id}>
+                {noticeText(item, meId)}
+              </Note>
+            );
           return <WithdrawnLine key={item.id} id={item.id} text={withdrawnText(item)} />;
         })}
         {pending.map((entry, index) => {
@@ -362,7 +374,23 @@ function GroupTimeline({ groupId, start }: GroupViewProps) {
   );
 }
 
-/** 时间线里一条的作者（撤回的占位不算，后面的一条重新显示头像和名字）。 */
+/**
+ * 读到时间线以后又出现了新的改群名提示（别人刚改的，补拉到的）：叫群聊页重读一次标题。
+ * 第一次读到的、回到页面时存着的不算，那时群名本来就是一起读的。
+ */
+function useRenameWatch(items: readonly TimelineItem[] | null, onRenamed: (() => void) | undefined) {
+  const last = items ? (items.findLast((item) => item.kind === "notice")?.id ?? null) : undefined;
+  const seen = useRef<string | null | undefined>(undefined);
+  const notify = useRef(onRenamed);
+  notify.current = onRenamed;
+  useEffect(() => {
+    if (last === undefined) return;
+    if (seen.current !== undefined && seen.current !== last) notify.current?.();
+    seen.current = last;
+  }, [last]);
+}
+
+/** 时间线里一条的作者（撤回的占位、系统提示不算，后面的一条重新显示头像和名字）。 */
 function authorOf(item: TimelineItem | undefined): string | null {
   if (item?.kind === "text") return item.author.id;
   if (item?.kind === "photo") return item.photo.author.id;
@@ -426,7 +454,7 @@ function joinedNote(welcome: Loaded<GroupWelcomeResponse>, me: Loaded<MeResponse
  */
 export function GroupPage() {
   const groupId = useParam("groupId") ?? "";
-  const [group, reloadGroup] = useLoad(() => fetchGroup(groupId), groupId);
+  const [group, reloadGroup, refreshGroup] = useLoad(() => fetchGroup(groupId), groupId);
   const [welcome] = useLoad(() => fetchWelcome(groupId), `welcome/${groupId}`);
   const [me] = useLoad(fetchMe, "me");
   const [draft, setDraft] = useDraft<string>(draftKeys.message(groupId), "", isBlank);
@@ -527,7 +555,12 @@ export function GroupPage() {
             count={VIEW_ORDER.length}
             onSwitch={(next) => switchView(VIEW_ORDER[next] ?? view)}
           >
-            <View key={view} groupId={groupId} start={joinedNote(welcome, me, group.data)} />
+            <View
+              key={view}
+              groupId={groupId}
+              start={joinedNote(welcome, me, group.data)}
+              onRenamed={() => void refreshGroup()}
+            />
           </SwipeViews>
         </PhotoRepliesContext>
       </MessageActionsProvider>
@@ -763,6 +796,12 @@ function CommentHead({ name, replyTo, time }: { name: string; replyTo?: string |
       {time ? <span className="comment__time"> {time}</span> : null}
     </span>
   );
+}
+
+/** 系统提示（FEY-C-88）：“阿哲把群名改成了“周末爬山””，自己改的写“你”。 */
+function noticeText(item: NoticeTimelineItem, meId: string | null): string {
+  const who = item.author.id === meId ? "你" : item.author.nickname;
+  return `${who}把群名改成了“${item.name}”`;
 }
 
 /** 撤回了的消息、照片只留一行占位（交互稿 I3）。 */

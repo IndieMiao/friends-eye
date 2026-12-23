@@ -228,6 +228,12 @@ export const messages = sqliteTable(
     withdrawnBy: text("withdrawn_by").references(() => users.id),
     /** author 作者撤回；subject 被拍的人请求移除原图。 */
     withdrawReason: text("withdraw_reason", { enum: ["author", "subject"] }),
+    /**
+     * 系统提示（FEY-C-88）：group_renamed 是“某某把群名改成了……”，作者是改名的人，text 是新群名。
+     * 为了不重建 messages 表（SQLite 改不了 CHECK，重建会连带删掉主页条目），提示的 kind 记成 text；
+     * 读写文字消息的地方（回应、撤回、举报、写进主页）都要先排除 notice 不为空的。
+     */
+    notice: text("notice", { enum: ["group_renamed"] }),
   },
   (t) => [
     index("messages_group_created_idx").on(t.groupId, t.createdAt),

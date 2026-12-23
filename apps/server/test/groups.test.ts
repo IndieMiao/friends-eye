@@ -1,3 +1,4 @@
+import { GROUP_NAME_MAX_LENGTH } from "@friends-eye/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { groupCodes, groups } from "../src/db/schema.js";
@@ -7,8 +8,10 @@ import {
   createInvite,
   join,
   seedGroup,
+  sendText,
   sessionCookie,
   type TestApp,
+  tick,
   wrongCode,
 } from "./helpers.js";
 
@@ -311,5 +314,158 @@ describe("成员只能读到自己所在群的数据", () => {
     const a = await seedGroup(t);
     const response = await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie: a.owner.cookie } });
     expect(response.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("改群名（FEY-C-88）", () => {
+  const rename = (groupId: string, cookie: string | null, name: unknown) =>
+    t.app.inject({
+      method: "PUT",
+      url: `/api/groups/${groupId}/name`,
+      ...(cookie ? { headers: { cookie } } : {}),
+      payload: { name },
+    });
+  const timeline = (groupId: string, cookie: string) =>
+    t.app.inject({ method: "GET", url: `/api/groups/${groupId}/messages`, headers: { cookie } });
+  const myGroups = (cookie: string) => t.app.inject({ method: "GET", url: "/api/groups", headers: { cookie } });
+
+  it("群里任何成员都能改，群名和群聊列表跟着变，群里多一条改名提示", async () => {
+    const { groupId, owner } = await seedGroup(t);
+    const xiaoman = await join(t, groupId, owner.cookie, "小满");
+    tick(t);
+    const response = await rename(groupId, xiaoman.cookie, "  周末爬山  ");
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ id: groupId, name: "周末爬山" });
+    expect(response.json().members).toHaveLength(2);
+
+    const detail = await t.app.inject({
+      method: "GET",
+      url: `/api/groups/${groupId}`,
+      headers: { cookie: owner.cookie },
+    });
+    expect(detail.json().name).toBe("周末爬山");
+    expect((await myGroups(owner.cookie)).json().groups).toEqual([{ id: groupId, name: "周末爬山" }]);
+
+    const items = (await timeline(groupId, owner.cookie)).json().items;
+    expect(items).toEqual([
+      {
+        kind: "notice",
+        id: expect.any(String),
+        groupId,
+        author: { id: xiaoman.userId, nickname: "小满" },
+        createdAt: t.clock.now.toISOString(),
+        notice: "group_renamed",
+        name: "周末爬山",
+      },
+    ]);
+  });
+
+  it("改成和现在一样的名字不算改，不出提示", async () => {
+    const { groupId, owner } = await seedGroup(t, "深夜食堂");
+    const response = await rename(groupId, owner.cookie, " 深夜食堂 ");
+    expect(response.statusCode).toBe(200);
+    expect((await timeline(groupId, owner.cookie)).json().items).toEqual([]);
+  });
+
+  it("空名字、超长、换行和控制字符都拒绝并说明原因，群名不变", async () => {
+    const { groupId, owner } = await seedGroup(t, "深夜食堂");
+    const cases: [unknown, string][] = [
+      ["   ", "群名不能为空"],
+      ["一".repeat(GROUP_NAME_MAX_LENGTH + 1), `群名最多 ${GROUP_NAME_MAX_LENGTH} 个字`],
+      ["第一行\n第二行", "群名不能换行"],
+      ["坏\u0007字", "群名里有不能显示的字符"],
+    ];
+    for (const [name, message] of cases) {
+      const response = await rename(groupId, owner.cookie, name);
+      expect(response.statusCode, String(name)).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_input", message });
+    }
+    // 按字符计：20 个表情（每个两个 UTF-16 单位）可以。
+    expect((await rename(groupId, owner.cookie, "🍜".repeat(GROUP_NAME_MAX_LENGTH))).statusCode).toBe(200);
+    expect(
+      (
+        await t.app.inject({
+          method: "PUT",
+          url: `/api/groups/${groupId}/name`,
+          headers: { cookie: owner.cookie },
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it("不是本群成员的人、退了群的人、不存在的群都改不了（403），没登录 401", async () => {
+    const food = await seedGroup(t, "深夜食堂", "阿哲");
+    const other = await seedGroup(t, "别的群", "老K");
+    const xiaoman = await join(t, food.groupId, food.owner.cookie, "小满");
+
+    expect((await rename(food.groupId, other.owner.cookie, "被改了")).statusCode).toBe(403);
+    expect((await rename("nope", food.owner.cookie, "被改了")).statusCode).toBe(403);
+    expect((await rename(food.groupId, null, "被改了")).statusCode).toBe(401);
+
+    const left = await t.app.inject({
+      method: "POST",
+      url: `/api/groups/${food.groupId}/leave`,
+      headers: { cookie: xiaoman.cookie },
+    });
+    expect(left.statusCode).toBeLessThan(300);
+    expect((await rename(food.groupId, xiaoman.cookie, "被改了")).statusCode).toBe(403);
+
+    const detail = await t.app.inject({
+      method: "GET",
+      url: `/api/groups/${food.groupId}`,
+      headers: { cookie: food.owner.cookie },
+    });
+    expect(detail.json().name).toBe("深夜食堂");
+    expect((await timeline(food.groupId, food.owner.cookie)).json().items).toEqual([]);
+  });
+
+  it("改名提示不能回应、举报、撤回，也不能写进主页", async () => {
+    const { groupId, owner } = await seedGroup(t);
+    const xiaoman = await join(t, groupId, owner.cookie, "小满");
+    tick(t);
+    await rename(groupId, owner.cookie, "周末爬山");
+    const [notice] = (await timeline(groupId, owner.cookie)).json().items;
+    const post = (url: string, cookie: string, payload: Record<string, unknown>) =>
+      t.app.inject({ method: "POST", url, headers: { cookie }, payload });
+
+    const reacted = await post(`/api/groups/${groupId}/reactions/message/${notice.id}`, xiaoman.cookie, {
+      emoji: "👍",
+    });
+    expect(reacted.statusCode).toBe(400);
+    const reported = await post(`/api/groups/${groupId}/reports`, xiaoman.cookie, {
+      target: { kind: "message", id: notice.id },
+      reason: "offensive",
+    });
+    expect(reported.statusCode).toBe(400);
+    const withdrawn = await post(`/api/groups/${groupId}/messages/${notice.id}/withdraw`, owner.cookie, {});
+    expect(withdrawn.statusCode).toBe(403);
+    const contributed = await post(`/api/groups/${groupId}/members/${xiaoman.userId}/profile/entries`, owner.cookie, {
+      source: { kind: "message", id: notice.id },
+    });
+    expect(contributed.statusCode).toBeGreaterThanOrEqual(400);
+
+    const items = (await timeline(groupId, xiaoman.cookie)).json().items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "notice", name: "周末爬山" });
+  });
+
+  it("改名提示和消息一起按时间排，入群前的改名新人看不到", async () => {
+    const { groupId, owner } = await seedGroup(t);
+    await rename(groupId, owner.cookie, "一改");
+    tick(t);
+    const xiaoman = await join(t, groupId, owner.cookie, "小满");
+    tick(t);
+    await sendText(t, groupId, owner.cookie, "大家好");
+    tick(t);
+    await rename(groupId, xiaoman.cookie, "二改");
+    const kinds = (await timeline(groupId, xiaoman.cookie))
+      .json()
+      .items.map((item: { kind: string; name?: string }) =>
+        item.kind === "notice" ? `notice:${item.name}` : item.kind,
+      );
+    expect(kinds).toEqual(["text", "notice:二改"]);
+    const ownerKinds = (await timeline(groupId, owner.cookie)).json().items.map((item: { kind: string }) => item.kind);
+    expect(ownerKinds).toEqual(["notice", "text", "notice"]);
   });
 });

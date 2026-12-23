@@ -649,7 +649,11 @@ describe("作者撤回：表情、评论和主页条目一起下架", () => {
 
     expect(await t.photoStore.read(photoId, "full")).toBeNull();
     expect(await t.photoStore.read(photoId, "thumb")).toBeNull();
-    expect((await photoFile(photoId, xiaoman)).statusCode).toBe(403);
+    for (const variant of ["full", "thumb"] as const) {
+      const file = await photoFile(photoId, xiaoman, variant);
+      expect(file.statusCode).toBe(403);
+      expect(file.headers["cache-control"]).toBe("no-store");
+    }
     expect((await discussion(photoId, xiaoman)).statusCode).toBe(403);
     expect((await get(CHAT_API_PATHS.photoFeed, xiaoman)).json().photos).toEqual([]);
     expect((await roster("photo", photoId, xiaoman)).statusCode).toBe(403);

@@ -127,7 +127,8 @@ describe("发照片", () => {
       const served = await get(`/api/groups/${group.groupId}/photos/${photoId}/image/${variant}`, group.owner.cookie);
       expect(served.statusCode).toBe(200);
       expect(served.headers["content-type"]).toBe("image/jpeg");
-      expect(served.headers["cache-control"]).toBe("private, no-store");
+      // 只许本机私有长期缓存，不许共享缓存存（FEY-C-91）。
+      expect(served.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
       expect(served.rawPayload.equals(stored)).toBe(true);
     }
   });
@@ -250,7 +251,11 @@ describe("读照片的权限", () => {
       const response = await get(url, other.owner.cookie);
       expect(response.statusCode).toBe(403);
       expect(response.json().error).toBe("forbidden");
-      expect((await get(url)).statusCode).toBe(401);
+      // 拒绝的返回不让任何缓存存。
+      expect(response.headers["cache-control"]).toBe("no-store");
+      const anonymous = await get(url);
+      expect(anonymous.statusCode).toBe(401);
+      expect(anonymous.headers["cache-control"]).toBe("no-store");
     }
     expect((await comment(photoId, other.owner.cookie, "路过")).statusCode).toBe(403);
     expect(
