@@ -103,7 +103,7 @@
   --color-fx-wood: #d9a066;
   /* 表情粒子（白色在白底上看不见，改银灰） */
   --color-fx-white: #c9ccd3;
-  /* 照片上的“长图”标签底，白字；叠在纯白照片上最差 4.9（FEY-C-93） */
+  /* 照片上的“长图”标签底，也是一批照片的“N 张”“1/N”和选照片格子上 ✕ 的底（FEY-C-87），白字；叠在纯白照片上最差 4.9（FEY-C-93） */
   --color-photo-tag: rgba(17, 17, 20, 0.62);
   /* 可见范围预览整页底（暖纸色，和本人视图区分） */
   --color-bg-preview: #f9f6f1;
@@ -189,7 +189,7 @@
   --shadow-3: 0 0 0 0.5px var(--color-border), 0 12px 36px rgba(17, 17, 20, 0.13);
   /* 长按时浮起的那条消息 */
   --shadow-lift: 0 12px 32px rgba(17, 17, 20, 0.14);
-  /* 照片相纸：0.5 border 描边 + 轻阴影（FEY-C-93） */
+  /* 照片相纸：0.5 border 描边 + 轻阴影（FEY-C-93）；聊天里一批照片后面叠着的相纸也用它（FEY-C-87） */
   --shadow-paper: 0 0 0 0.5px var(--color-border), 0 4px 16px rgba(17, 17, 20, 0.07);
   /* 照片上的超级回应贴纸投影（filter 用） */
   --shadow-sticker: drop-shadow(0 2px 4px rgba(17, 17, 20, 0.22));
@@ -319,6 +319,14 @@
   --fab-right: 20px;
   --fab-bottom: 34px;
   --fab-clearance: 22px;
+  /*
+   * 一批照片（FEY-C-87，C-86 方案 B）：聊天里叠放，后面的相纸往外露 --photo-stack-offset、转 −4° / 3°；
+   * 照片墙和讨论页里左右滑，右边露出下一张 --photo-batch-peek。
+   */
+  --photo-stack-offset: 6px;
+  --photo-stack-turn-1: -4deg;
+  --photo-stack-turn-2: 3deg;
+  --photo-batch-peek: 40px;
   --sheet-max-height: 80dvh;
   /* 全部表情面板：初始约为消息区的 84%，搜索或往上拖时几乎全屏 */
   --sheet-tall-height: 84dvh;

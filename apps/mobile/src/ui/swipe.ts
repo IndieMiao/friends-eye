@@ -13,7 +13,8 @@ import { DRAG, DragVelocity } from "./gestures.js";
 const LEAVE_FALLBACK_MS = 1000;
 
 /** 不接页面手势的地方。 */
-const OWN_GESTURES = ".sheet, .press-card, [data-press], .chip-strip, input, textarea, select";
+const OWN_GESTURES =
+  ".sheet, .press-card, [data-press], .chip-strip, .photo-carousel__track, .photo-picks, input, textarea, select";
 
 function ownsGesture(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(OWN_GESTURES) !== null;

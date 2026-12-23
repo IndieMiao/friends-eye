@@ -8,7 +8,7 @@ import {
 } from "@friends-eye/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchMe } from "../api/account.js";
-import { photoSrc } from "../api/chat.js";
+import { batchImageSrc, batchImages, photoSrc } from "../api/chat.js";
 import { useLoad } from "../api/useLoad.js";
 import { usePageRefresh } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
@@ -20,9 +20,10 @@ import { Avatar, Button, Chip, Empty, PhotoFailed, SendState, Skeleton } from ".
 import { Composer } from "../ui/Composer.js";
 import { GESTURE, ignoreTaps } from "../ui/gestures.js";
 import { NavAction } from "../ui/NavBar.js";
+import { PhotoCarousel } from "../ui/PhotoBatch.js";
 import { scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
-import { PendingPhotoPost } from "./chatParts.js";
-import { excerpt, postTime } from "./chatText.js";
+import { discussionPath, PendingPhotoPost } from "./chatParts.js";
+import { excerpt, photoLabel, postTime } from "./chatText.js";
 import { useCommentRow } from "./commentRow.js";
 import { MessageActionsProvider, useMessageActions, useMessageRow } from "./messageRow.js";
 import {
@@ -221,7 +222,10 @@ export function GroupPhotoWall({ groupId }: WallProps) {
   );
 }
 
-/** 照片墙的一条：卡头在相纸外面，相纸里是大图、配文、回应条和评论行。消息区只有配文和大图：长按出操作面板（整张卡片高亮），双击快速回应，单击进讨论页（FEY-C-29 v1.2 第 5、7 节）。 */
+/**
+ * 照片墙的一条：卡头在相纸外面，相纸里是大图、配文、回应条和评论行。消息区只有配文和大图：长按出操作面板（整张卡片高亮），双击快速回应，单击进讨论页（FEY-C-29 v1.2 第 5、7 节）。
+ * 一批照片左右滑，右边露出下一张、右上角“1/N”，单击从点的那一张看起（FEY-C-87）。
+ */
 function WallPost({
   itemId,
   photo: listed,
@@ -248,6 +252,8 @@ function WallPost({
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(() => new Set());
   const preview = previewOf(loaded, outbox, photo, withdrawn);
   const to = pathTo("photo", { groupId, photoId: photo.id });
+  // 一批里手指按在、或者滑到了第几张：单击从这一张看起。
+  const shown = useRef(0);
   const message = useMessageRow({
     groupId,
     target: { type: "photo", id: photo.id },
@@ -257,11 +263,12 @@ function WallPost({
     author: photo.author,
     text: photo.caption,
     photo,
-    onTap: () => navigate(to),
+    onTap: () => navigate(discussionPath(groupId, photo.id, shown.current)),
   });
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
-  const label = photo.caption ? `${photo.author.nickname} 的照片：${photo.caption}` : `${photo.author.nickname} 的照片`;
+  const images = batchImages(photo);
+  const label = photoLabel(photo, images.length);
   const name = mine ? `${photo.author.nickname}（我）` : photo.author.nickname;
 
   return (
@@ -273,7 +280,34 @@ function WallPost({
         <NavAction icon="more" label="更多操作" onClick={message.openActions} />
       </div>
       <div className="paper">
-        {failed ? (
+        {images.length > 1 ? (
+          // 一批照片：贴纸贴在当前那张的右上角、“1/N”下面（FEY-C-94）。
+          <div className="photo-batch">
+            <PhotoCarousel
+              slides={images.map((image) => ({
+                key: image.id,
+                src: batchImageSrc(photo, image, "thumb"),
+                width: image.thumb.width,
+                height: image.thumb.height,
+              }))}
+              label={label}
+              onIndex={(index) => {
+                shown.current = index;
+              }}
+              wrap={(content, index) => (
+                <Link
+                  to={discussionPath(groupId, photo.id, index)}
+                  className="card__link"
+                  aria-haspopup="dialog"
+                  {...message.area}
+                >
+                  {content}
+                </Link>
+              )}
+            />
+            {message.stickers}
+          </div>
+        ) : failed ? (
           <PhotoFailed
             label={label}
             onRetry={() => {

@@ -33,7 +33,7 @@ export function stickersOf(counts: readonly ReactionCount[]): Sticker[] {
 const SHIFT_MS = 200;
 
 /**
- * 照片右上角的超级回应贴纸（FEY-C-94，方案 B）：每张是带白边和投影的大表情，常驻显示，2 次以上右下角写“×次数”。
+ * 照片右上角的超级回应贴纸（FEY-C-94，方案 B；一批照片在聊天里贴在第一张上，在照片墙横滑时贴在当前那张的“1/N”下面）：每张是带白边和投影的大表情，常驻显示，2 次以上右下角写“×次数”。
  * 放在照片上面一层，不挡点按（点贴纸等于点照片，长按照片照旧）。只是装饰，读屏不念（回应条上有同样的信息）。
  * 第一张压在最上面：倒着排进 DOM，后画的在上。第一次画出来以后才加上的贴纸带 data-new，淡入出现；
  * 超级回应的动画（ui/fx 的 playBurst）播的时候先藏着它，落位时再出现。旧贴纸被挤到后面时从原处滑过去（减少动态效果时直接换位）。
@@ -69,7 +69,7 @@ export function SuperStickers({ counts }: { counts: readonly ReactionCount[] }) 
     places.current = after;
   }, [order]);
 
-  if (stickers.length === 0) return null;
+  // 没有贴纸时也留着空容器：超级回应的动画靠它找到照片在哪（ui/fx 的 photoFrameOf）。
   return (
     <span className="stickers" aria-hidden="true" ref={box}>
       {stickers

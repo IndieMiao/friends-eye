@@ -1,6 +1,6 @@
 import type { AuthorRef, PhotoInfo, ReactionSummary, ReactionTarget, TimelineItem } from "@friends-eye/shared";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { photoSrc } from "../api/chat.js";
+import { batchImageSrc, batchImages } from "../api/chat.js";
 import { pathTo } from "../app/routes.js";
 import { useRouter } from "../router/Router.js";
 import type { ReplyTarget } from "../state/drafts.js";
@@ -79,28 +79,35 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** 保存原图：能调系统分享的手机走分享（存到相册），否则下载。用户取消分享不算失败。 */
-async function saveImage(photo: PhotoInfo): Promise<"saved" | "cancelled" | "failed"> {
+/**
+ * 保存原图，一批照片整批保存（FEY-C-87）：能调系统分享的手机走分享（存到相册），否则逐张下载。
+ * 用户取消分享不算失败。
+ */
+async function saveImages(photo: PhotoInfo): Promise<"saved" | "cancelled" | "failed"> {
   try {
-    const response = await fetch(photoSrc(photo.groupId, photo.id, "full"), { credentials: "same-origin" });
-    if (!response.ok) return "failed";
-    const blob = await response.blob();
-    const name = `${photo.id}.jpg`;
-    const file = new File([blob], name, { type: blob.type || "image/jpeg" });
-    if (navigator.canShare?.({ files: [file] })) {
+    const files: File[] = [];
+    for (const image of batchImages(photo)) {
+      const response = await fetch(batchImageSrc(photo, image, "full"), { credentials: "same-origin" });
+      if (!response.ok) return "failed";
+      const blob = await response.blob();
+      files.push(new File([blob], `${image.id}.jpg`, { type: blob.type || "image/jpeg" }));
+    }
+    if (navigator.canShare?.({ files })) {
       try {
-        await navigator.share({ files: [file] });
+        await navigator.share({ files });
         return "saved";
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
       }
     }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), TOAST_MS);
+    for (const file of files) {
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), TOAST_MS);
+    }
     return "saved";
   } catch {
     return "failed";
@@ -202,10 +209,10 @@ export function useMessageRow(options: MessageOptions) {
         ? {
             key: "save",
             icon: "download",
-            label: "保存图片",
+            label: batchImages(photo).length > 1 ? "保存这批照片" : "保存图片",
             run: run(
               () =>
-                void saveImage(photo).then((result) => {
+                void saveImages(photo).then((result) => {
                   if (result !== "cancelled")
                     setToast(
                       result === "saved"

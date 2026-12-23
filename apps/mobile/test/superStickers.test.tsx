@@ -49,7 +49,7 @@ const GROUP: Reply = {
   },
 };
 
-function photo(id: string, caption: string, reactions: ReactionSummary): TimelineItem {
+function photo(id: string, caption: string, reactions: ReactionSummary, count = 1): TimelineItem {
   return {
     kind: "photo",
     id: `i-${id}`,
@@ -64,6 +64,11 @@ function photo(id: string, caption: string, reactions: ReactionSummary): Timelin
       createdAt: T0,
       full: { width: 2560, height: 1920 },
       thumb: { width: 480, height: 360 },
+      images: Array.from({ length: count }, (_, index) => ({
+        id: index === 0 ? id : `${id}-${index}`,
+        full: { width: 2560, height: 1920 },
+        thumb: { width: 480, height: 360 },
+      })),
       commentCount: 0,
       reactions,
     },
@@ -181,6 +186,24 @@ describe("FEY-C-94 回应条（方案 B）和照片上的超级回应贴纸", ()
     expect(stickersIn(post("新开的那家，草莓塔！") as HTMLElement)).toEqual(["😂×3", "🔥"]);
     expect(post("周末爬山")?.querySelector(".sticker")).toBeNull();
     expect(post("关了回应")?.querySelector(".sticker")).toBeNull();
+  });
+
+  it("一批照片（FEY-C-87）：聊天里贴在叠放的第一张上；照片墙横滑时贴纸在横滑条外层（“1/N”下面）", async () => {
+    open([photo("p1", "周末爬山", TART, 3)]);
+    const paper = (await screen.findByText("周末爬山")).closest("[data-ui='photo-bubble']") as HTMLElement;
+    expect(stickersIn(paper)).toEqual(["😂×3", "🔥"]);
+    fireEvent.click(await screen.findByRole("button", { name: "照片墙" }));
+    await waitFor(() => expect(screen.getByText("周末爬山").closest("[data-ui='wall-post']")).toBeTruthy());
+    const post = screen.getByText("周末爬山").closest("[data-ui='wall-post']") as HTMLElement;
+    const stickers = post.querySelector(".photo-batch > .stickers") as HTMLElement;
+    expect(stickers).toBeTruthy();
+    expect(
+      [...stickers.querySelectorAll<HTMLElement>(".sticker")]
+        .sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index))
+        .map((sticker) => sticker.textContent),
+    ).toEqual(["😂×3", "🔥"]);
+    // 横滑的每一张上不另贴
+    expect(post.querySelectorAll(".photo-carousel .sticker")).toHaveLength(0);
   });
 
   it("后来才有的贴纸带 data-new（淡入）；一开始就有的不带", async () => {

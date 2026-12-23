@@ -76,3 +76,9 @@ export function excerpt(text: string, length = 20): string {
 export function commentLabel(count: number): string {
   return count > 0 ? `${count} 条评论` : "评论";
 }
+
+/** 读屏念的照片说明：“小满 的照片：配文”；一批几张写“小满 的 3 张照片：配文”（FEY-C-87）。 */
+export function photoLabel(photo: { author: { nickname: string }; caption: string | null }, count = 1): string {
+  const what = count > 1 ? `${photo.author.nickname} 的 ${count} 张照片` : `${photo.author.nickname} 的照片`;
+  return photo.caption ? `${what}：${photo.caption}` : what;
+}

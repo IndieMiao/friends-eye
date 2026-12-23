@@ -1589,9 +1589,12 @@ const STICKER_SLAP_TILT = -6;
 /** 拍上去时大表情的字号占照片短边的比例。 */
 const STICKER_SLAP_SPAN = 0.5;
 
-/** 这条内容里的相纸照片（聊天和照片墙）；文字消息、评论、照片流的照片卡没有，照旧炸场。 */
+/**
+ * 这条内容里放贴纸的照片区（聊天和照片墙的相纸照片、照片墙的一批横滑）：贴纸容器所在的那一层。
+ * 文字消息、评论、照片流和讨论页的照片卡没有贴纸，照旧炸场。
+ */
 function photoFrameOf(parts: BurstHost): HTMLElement | null {
-  return parts.host.querySelector<HTMLElement>(".paper__frame");
+  return parts.host.querySelector<HTMLElement>(".stickers")?.parentElement ?? null;
 }
 
 /** 照片上这个表情的贴纸（表情直接比较，不拼进选择器）。 */
@@ -1621,7 +1624,13 @@ function burstSticker(
   options: BurstOptions,
   art: NotoArt | null,
 ): Promise<void> {
-  const photo = box(frame);
+  const frameBox = box(frame);
+  // 照片墙的一批：右边露出的下一张不算，拍在当前那张的正中。
+  const peek = frame.classList.contains("photo-batch")
+    ? (Number.parseFloat(token("photo-batch-peek")) || 0) + (Number.parseFloat(token("space-2")) || 0)
+    : 0;
+  const photo =
+    peek > 0 ? { ...frameBox, w: frameBox.w - peek, r: frameBox.r - peek, cx: frameBox.cx - peek / 2 } : frameBox;
   const colors = colorsOf(emoji);
   const k = (options.strength ?? 1) * lowEnd();
   const paper = parts.host.querySelector<HTMLElement>(".paper") ?? parts.bubble;

@@ -31,6 +31,7 @@ const NOODLES: PhotoInfo = {
   createdAt: "2026-12-20T13:10:00.000Z",
   full: { width: 2560, height: 1920 },
   thumb: { width: 480, height: 360 },
+  images: [{ id: "p1", full: { width: 2560, height: 1920 }, thumb: { width: 480, height: 360 } }],
   commentCount: 0,
   reactions: NONE,
 };
@@ -262,6 +263,31 @@ describe("群聊左右滑切换聊天 / 照片墙（FEY-C-89，规范第 7 节�
     expect(current()).toBe("聊天");
     drag(screen.getByLabelText("发消息"), [300, 800], [40, 800]);
     expect(current()).toBe("聊天");
+    expect(root.dataset.viewSwipe).toBeUndefined();
+  });
+
+  it("在一批照片的横滑条上、发照片页的照片格子上横着拖：是照片自己左右滑或排顺序，不切换（FEY-C-87）", async () => {
+    const batch: PhotoInfo = {
+      ...NOODLES,
+      images: [...NOODLES.images, { id: "p1-1", full: NOODLES.full, thumb: NOODLES.thumb }],
+    };
+    const items = [TIMELINE[0] as TimelineItem, { ...(TIMELINE[1] as TimelineItem), photo: batch } as TimelineItem];
+    fakeServer({
+      "GET /api/groups": { body: { groups: [{ id: "g1", name: "深夜食堂" }] } },
+      "GET /api/pulls": { body: { pulls: [] } },
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: AZHE },
+      "GET /api/groups/g1/messages": { body: { items, hasMore: false } },
+      [`GET /api/groups/g1/messages?limit=${WALL_PAGE_SIZE}`]: { body: { items, hasMore: false } },
+      "GET /api/groups/g1/photos/p1": {
+        body: { photo: { ...batch, group: { id: "g1", name: "深夜食堂" } }, threads: [] },
+      },
+    });
+    await openChat();
+    fireEvent.click(mode("照片墙"));
+    const track = (await screen.findByText("1/2")).parentElement?.querySelector(".photo-carousel__track");
+    drag(track as Element, [60, 400], [360, 400]);
+    expect(current()).toBe("照片墙");
     expect(root.dataset.viewSwipe).toBeUndefined();
   });
 

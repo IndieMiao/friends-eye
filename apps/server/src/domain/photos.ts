@@ -1,19 +1,23 @@
 import {
   CAPTION_MAX_LENGTH,
+  CHAT_DEFAULTS,
   type PhotoFeedItem,
   type PhotoFeedResponse,
+  type PhotoUploadResponse,
   type PhotoVariant,
+  type SendPhotoBatchRequest,
   type TimelineItem,
 } from "@friends-eye/shared";
-import { and, desc, eq, gte, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
-import { groups, memberships, messages, photos, users } from "../db/schema.js";
+import { groups, memberships, messages, photoImages, photos, users } from "../db/schema.js";
 import type { PhotoStore } from "../storage/photo-store.js";
 import { type ImageLimits, processImage } from "../storage/process-image.js";
 import type { Q, UserRow } from "./accounts.js";
 import { ApiFailure, forbidden, invalidInput } from "./errors.js";
+import { loadBatchImages } from "./photo-batches.js";
 import { isPhotoOnVisibleEntry } from "./profile.js";
-import { loadReactions, type ReactionLookup } from "./reaction-summary.js";
+import { loadReactions } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
 import { type Created, findByClientId, getTimelineItem, photoCommentCount, toPhotoInfo } from "./timeline.js";
@@ -108,6 +112,163 @@ export async function postPhoto(
   return result;
 }
 
+/** 上传编号过了这个时间还没随一批发出，就算过期。 */
+const uploadCutoff = (now: Date) => new Date(now.getTime() - CHAT_DEFAULTS.photoUploadTtlMs);
+
+/**
+ * 清掉过期没发出的上传：先删记录再删文件。删文件失败不影响这次请求，文件留在磁盘上（不会再被读到）。
+ * 返回清掉了几张。
+ */
+export async function removeExpiredUploads(db: Db, store: PhotoStore, now: Date): Promise<number> {
+  const stale = and(isNull(photoImages.photoId), lt(photoImages.createdAt, uploadCutoff(now)));
+  const ids = db
+    .delete(photoImages)
+    .where(stale)
+    .returning({ id: photoImages.id })
+    .all()
+    .map((row) => row.id);
+  await Promise.all(ids.map((id) => store.remove(id).catch(() => undefined)));
+  return ids.length;
+}
+
+/**
+ * 一批照片的第一步（FEY-C-87）：先传上去一张，处理方式和单张一样（转正、去掉全部元数据、缩放），
+ * 记成本人在这个群里的一张还没发出的照片，返回上传编号。顺带清掉过期没发的。
+ * 一个人同时留着的没发出的照片有上限，超过时 429。
+ */
+export async function stagePhotoUpload(
+  db: Db,
+  store: PhotoStore,
+  groupId: string,
+  user: UserRow,
+  image: Buffer,
+  limits: ImageLimits,
+  now: () => Date,
+): Promise<PhotoUploadResponse> {
+  requireJoinedAt(db, groupId, user.id);
+  await removeExpiredUploads(db, store, now());
+  const pending = db
+    .select({ value: count() })
+    .from(photoImages)
+    .where(and(eq(photoImages.uploaderId, user.id), isNull(photoImages.photoId)))
+    .get();
+  if ((pending?.value ?? 0) >= CHAT_DEFAULTS.photoUploadPendingMax) {
+    throw new ApiFailure(429, "rate_limited", "还没发出的照片太多了，请稍后再试");
+  }
+
+  const processed = await processImage(image, limits);
+  const id = randomId();
+  await store.save(id, processed.files);
+  try {
+    db.transaction(
+      (tx) => {
+        // 处理图片期间可能被移出群。
+        requireJoinedAt(tx, groupId, user.id);
+        tx.insert(photoImages)
+          .values({
+            id,
+            groupId,
+            uploaderId: user.id,
+            width: processed.full.width,
+            height: processed.full.height,
+            thumbWidth: processed.thumb.width,
+            thumbHeight: processed.thumb.height,
+            createdAt: now(),
+          })
+          .run();
+      },
+      { behavior: "immediate" },
+    );
+  } catch (error) {
+    await store.remove(id);
+    throw error;
+  }
+  return { id, full: processed.full, thumb: processed.thumb };
+}
+
+/**
+ * 一批照片的第二步：把先传上去的几张按 uploads 的顺序作为一批发出，配文、回应、评论都算在整批上。
+ * 第一张成为照片本身（编号不变），其余几张记上在批里的位置；一个事务里写完，整批要么都发出、要么都不发。
+ * 有上传编号找不到（过期清掉了、不是本人在这个群传的、已经发出过）时 409 photo_upload_missing，带上是哪几个。
+ */
+export function postPhotoBatch(
+  db: Db,
+  groupId: string,
+  user: UserRow,
+  input: SendPhotoBatchRequest,
+  now: Date,
+): Created<TimelineItem> {
+  const caption = cleanCaption(input.caption);
+  const { uploads } = input;
+  if (uploads.length < 1 || uploads.length > CHAT_DEFAULTS.photoBatchMax) {
+    throw invalidInput(`一次最多发 ${CHAT_DEFAULTS.photoBatchMax} 张照片`);
+  }
+  if (new Set(uploads).size !== uploads.length) throw invalidInput("同一张照片放了两次");
+  return db.transaction(
+    (tx) => {
+      requireJoinedAt(tx, groupId, user.id);
+      if (input.clientId !== undefined) {
+        const existing = findByClientId(tx, groupId, user.id, input.clientId);
+        if (existing) return { value: existing, created: false };
+      }
+      const rows = tx
+        .select()
+        .from(photoImages)
+        .where(
+          and(
+            inArray(photoImages.id, uploads),
+            isNull(photoImages.photoId),
+            eq(photoImages.uploaderId, user.id),
+            eq(photoImages.groupId, groupId),
+            gte(photoImages.createdAt, uploadCutoff(now)),
+          ),
+        )
+        .all();
+      const found = new Map(rows.map((row) => [row.id, row]));
+      const missing = uploads.filter((id) => !found.has(id));
+      if (missing.length > 0) {
+        throw new ApiFailure(409, "photo_upload_missing", "有照片要重新上传", { missingUploads: missing });
+      }
+      const [first, ...rest] = uploads.map((id) => found.get(id) as (typeof rows)[number]);
+      if (!first) throw invalidInput("没有照片");
+      tx.delete(photoImages).where(eq(photoImages.id, first.id)).run();
+      tx.insert(photos)
+        .values({
+          id: first.id,
+          groupId,
+          authorId: user.id,
+          caption,
+          width: first.width,
+          height: first.height,
+          thumbWidth: first.thumbWidth,
+          thumbHeight: first.thumbHeight,
+          createdAt: now,
+        })
+        .run();
+      rest.forEach((row, index) => {
+        tx.update(photoImages)
+          .set({ photoId: first.id, position: index + 1 })
+          .where(eq(photoImages.id, row.id))
+          .run();
+      });
+      const messageId = randomId();
+      tx.insert(messages)
+        .values({
+          id: messageId,
+          groupId,
+          authorId: user.id,
+          kind: "photo",
+          photoId: first.id,
+          clientId: input.clientId ?? null,
+          createdAt: now,
+        })
+        .run();
+      return { value: getTimelineItem(tx, messageId, user.id), created: true };
+    },
+    { behavior: "immediate" },
+  );
+}
+
 const feedColumns = {
   photoId: photos.id,
   groupId: photos.groupId,
@@ -138,20 +299,20 @@ const photoNotWithdrawn = isNull(messages.withdrawnAt);
 
 type FeedRow = Awaited<ReturnType<ReturnType<typeof feedSelect>["all"]>>[number];
 
-function toFeedItem(row: FeedRow, reactionsOf: ReactionLookup): PhotoFeedItem {
-  return {
-    ...toPhotoInfo(row, reactionsOf("photo", row.photoId)),
-    group: { id: row.groupId, name: row.groupName },
-  };
-}
-
 function toFeedItems(q: Q, rows: FeedRow[], userId: string): PhotoFeedItem[] {
   const reactionsOf = loadReactions(
     q,
     userId,
     rows.map((row) => ({ type: "photo" as const, id: row.photoId })),
   );
-  return rows.map((row) => toFeedItem(row, reactionsOf));
+  const extrasOf = loadBatchImages(
+    q,
+    rows.map((row) => row.photoId),
+  );
+  return rows.map((row) => ({
+    ...toPhotoInfo(row, reactionsOf("photo", row.photoId), extrasOf(row.photoId)),
+    group: { id: row.groupId, name: row.groupName },
+  }));
 }
 
 /** 照片对当前用户可见的条件：是该群成员、照片发在他入群之后。 */
@@ -216,11 +377,12 @@ export function requireVisiblePhoto(q: Q, groupId: string, photoId: string, user
 /**
  * 读照片文件：每次都先查可见性。在群里看不到的照片，如果是他在主页访客视图里看得到的照片条目
  * （本人放开了入群前的条目，FEY-C-40），也只放行文件本身。
+ * imageId：一批里第二张起的那几张（FEY-C-87），必须属于这一批，否则一律 403；不带就是第一张。
  */
 export async function readPhotoImage(
   db: Db,
   store: PhotoStore,
-  target: { groupId: string; photoId: string },
+  target: { groupId: string; photoId: string; imageId?: string | undefined },
   variant: PhotoVariant,
   userId: string,
 ): Promise<Buffer> {
@@ -230,7 +392,11 @@ export async function readPhotoImage(
   } catch (error) {
     if (!(error instanceof ApiFailure) || !isPhotoOnVisibleEntry(db, groupId, photoId, userId)) throw error;
   }
-  const file = await store.read(photoId, variant);
+  const imageId = target.imageId ?? photoId;
+  if (imageId !== photoId && !loadBatchImages(db, [photoId])(photoId).some((image) => image.id === imageId)) {
+    throw forbidden();
+  }
+  const file = await store.read(imageId, variant);
   // 查完权限到读文件之间照片刚好被撤回、文件已删：和撤回之后一样按无权访问处理。
   if (!file) throw forbidden();
   return file;

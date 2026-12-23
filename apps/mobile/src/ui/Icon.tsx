@@ -28,6 +28,7 @@ export type IconName =
   | "refresh"
   | "eye"
   | "comment"
+  | "stack"
   | "react-add";
 
 const PATHS: Record<IconName, ReactNode> = {
@@ -136,6 +137,12 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   comment: <path d="M4.5 5.5h15v10.5H10l-4.5 3.5V16h-1z" />,
+  stack: (
+    <>
+      <rect x="7.5" y="7.5" width="13" height="12" rx="2" />
+      <path d="M16.5 4.5h-11a2 2 0 0 0-2 2v9" />
+    </>
+  ),
   // 回应条末尾的“添加”：虚线外圈的笑脸，表示“这里还能放一个表情”（FEY-C-94）。和输入栏的实线笑脸表情键区分开。
   "react-add": (
     <>
