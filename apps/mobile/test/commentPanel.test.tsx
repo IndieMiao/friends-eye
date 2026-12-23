@@ -131,7 +131,7 @@ const actionTitles = () =>
 /** 讨论页里一条评论的气泡（长按区）和整行。 */
 const bubble = (text: string) => screen.getByText(text).closest(".message__body") as HTMLElement;
 const line = (text: string) => screen.getByText(text).closest(".comment") as HTMLElement;
-/** 照片墙缩略里的一条（“阿琪：第一个到”）。 */
+/** 照片墙相纸评论行里的最新一条（“阿琪 第一个到”，FEY-C-93）。 */
 const preview = (text: string) => screen.getByText(new RegExp(text)).closest(".wall-comments__text") as HTMLElement;
 
 let pointer = 1;
@@ -340,17 +340,25 @@ describe("讨论页长按评论（v2 F1）", () => {
   });
 });
 
-describe("照片墙评论缩略长按（v2 F1，FEY-C-29 v1.2 第 5.1 节）", () => {
-  async function openWall() {
+describe("照片墙评论行里最新一条长按（v2 F1，FEY-C-29 v1.2 第 5.1 节；FEY-C-93 只留最新一条）", () => {
+  /** 自己的评论是最新一条。 */
+  const MINE_LATEST = {
+    "GET /api/groups/g1/photos/p1": discussion([
+      { ...C1, replies: [] },
+      { ...C2, replies: [] },
+    ]),
+  };
+
+  async function openWall(latest = "还按营业时间分好了组。") {
     saveGroupViewMode("g1", "wall");
     openAt("/groups/g1");
     await screen.findByText("十点吃面吗？这家开到两点。");
-    await screen.findByText(/还按营业时间分好了组。/);
+    await screen.findByText(new RegExp(latest));
   }
 
   it("长按自己的评论：这一行高亮，菜单只有操作项（缩略没有回应条，不放表情）；写进朋友主页带这条评论", async () => {
-    serve();
-    await openWall();
+    serve(MINE_LATEST);
+    await openWall(AZHE_SAYS);
     await longPress(preview(AZHE_SAYS));
     expect(panel().getAttribute("aria-label")).toBe("操作");
     expect(preview(AZHE_SAYS).hasAttribute("data-focused")).toBe(true);
@@ -397,9 +405,10 @@ describe("照片墙评论缩略长按（v2 F1，FEY-C-29 v1.2 第 5.1 节）", (
 
   it("举报别人的评论预选这条；撤回自己的评论确认后从缩略里去掉，重读讨论", async () => {
     const server = serve({
+      ...MINE_LATEST,
       "POST /api/groups/g1/photos/p1/comments/c2/withdraw": { body: { ...C2, text: null, withdrawn: true } },
     });
-    await openWall();
+    await openWall(AZHE_SAYS);
     await longPress(preview(AZHE_SAYS));
     fireEvent.click(within(panel()).getByRole("button", { name: "撤回这条评论" }));
     expect(within(panel()).getByRole("heading").textContent).toBe("撤回这条评论？");
@@ -414,7 +423,8 @@ describe("照片墙评论缩略长按（v2 F1，FEY-C-29 v1.2 第 5.1 节）", (
     await waitFor(() =>
       expect(server.calls.filter((call) => call.key === "GET /api/groups/g1/photos/p1").length).toBeGreaterThan(reads),
     );
-    await waitFor(() => expect(screen.queryByText(/还按营业时间分好了组。/)).toBeNull());
+    // 撤回以后评论行换成再早的一条。
+    await screen.findByText(/第一个到/);
 
     await longPress(preview("第一个到"));
     fireEvent.click(within(panel()).getByRole("button", { name: "举报" }));

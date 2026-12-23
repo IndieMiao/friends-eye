@@ -265,6 +265,18 @@ describe("群聊左右滑切换聊天 / 照片墙（FEY-C-89，规范第 7 节�
     expect(root.dataset.viewSwipe).toBeUndefined();
   });
 
+  it("照片墙里从右下角的发照片按钮上起手横滑：不切换（FEY-C-93 按钮改成 .fab）", async () => {
+    serve();
+    await openChat();
+    fireEvent.click(mode("照片墙"));
+    await screen.findByText("十点吃面吗？");
+    const fab = screen.getByRole("link", { name: "发照片" });
+    expect(fab.classList.contains("fab")).toBe(true);
+    drag(fab, [100, 780], [300, 780]);
+    expect(current()).toBe("照片墙");
+    expect(root.dataset.viewSwipe).toBeUndefined();
+  });
+
   it("长按成立（弹出卡片）以后再横着拖：不切换", async () => {
     serve();
     const message = await openChat();

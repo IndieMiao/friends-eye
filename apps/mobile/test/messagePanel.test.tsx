@@ -658,7 +658,7 @@ describe("回复（第 2.3 节）", () => {
     });
     openAt("/groups/g1");
     await screen.findByText("山顶日出");
-    expect(screen.getByText(/2 条评论/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "2 条评论" })).toBeTruthy();
     await longPress(bubble("山顶日出"));
     fireEvent.click(within(panel()).getByRole("button", { name: "回复" }));
     expect(screen.getByText("回复 阿琪：[照片] 山顶日出")).toBeTruthy();
@@ -669,7 +669,10 @@ describe("回复（第 2.3 节）", () => {
         text: "好美",
       }),
     );
-    expect(await screen.findByText(/3 条评论/)).toBeTruthy();
+    // 刚发出去的那条马上成为评论行里最新的一条（FEY-C-93）。
+    await waitFor(() =>
+      expect(document.querySelector(".card__comments")?.getAttribute("aria-label")).toBe("3 条评论，最新 阿哲：好美"),
+    );
     expect(server.calls.some((call) => call.key === "POST /api/groups/g1/messages")).toBe(false);
   });
 });
