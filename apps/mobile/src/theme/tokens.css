@@ -255,6 +255,8 @@
   /* 消息之间 14；同一人连续几条之间 4 */
   --message-gap: 14px;
   --message-gap-follow: 4px;
+  /* 聊天里的时间行上下各 2（规范第 6.14 节） */
+  --chat-time-padding-y: 2px;
   /* 气泡内边距：上下 9、左右 14 */
   --bubble-padding-y: 9px;
   --bubble-padding-x: 14px;
