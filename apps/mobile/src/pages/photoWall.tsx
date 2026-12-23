@@ -192,7 +192,9 @@ export function GroupPhotoWall({ groupId }: WallProps) {
           </div>
         ) : null}
         {pending.map((entry) =>
-          entry.kind === "photo" ? <PendingPhotoPost key={entry.clientId} entry={entry} nickname={nickname} /> : null,
+          entry.kind === "photo" ? (
+            <PendingPhotoPost key={entry.clientId} entry={entry} nickname={nickname} layout="wall" />
+          ) : null,
         )}
         {photos.length === 0 && pending.length === 0 && !timeline.hasMore ? (
           <Empty icon="image">还没有照片</Empty>
@@ -265,7 +267,7 @@ function WallPost({
   return (
     <article className="card" data-ui="wall-post" data-item-id={itemId} data-photo-id={photo.id} {...message.row}>
       <div className="card__meta">
-        <Avatar name={photo.author.nickname} id={photo.author.id} size="card" />
+        <Avatar name={photo.author.nickname} id={photo.author.id} size="card" me={mine} />
         <span className="card__author">{name}</span>
         <span className="card__time">{postTime(photo.createdAt)}</span>
         <NavAction icon="more" label="更多操作" onClick={message.openActions} />

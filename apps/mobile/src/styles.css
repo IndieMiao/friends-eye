@@ -2204,6 +2204,11 @@ button.message__body {
   display: block;
 }
 
+/* 照片墙里正在发、没发出去的照片：相纸底部原位“上传中 N%”“没发出去 · 重试” */
+.paper__state {
+  padding: var(--space-2) var(--paper-padding) var(--space-1);
+}
+
 /*
  * 评论行：0.5 细线隔开，高 44；评论图标 + 最新一条（谁说的 text-secondary、原话 text，一行放不下截断）+ 条数。
  * 整行点了进讨论页。
@@ -2882,7 +2887,7 @@ button.message__body {
   box-shadow: var(--shadow-3);
 }
 
-.shell[data-swipe] :is(.page-footer, .floating-action) {
+.shell[data-swipe] :is(.page-footer, .fab) {
   translate: var(--swipe-x, 0px) 0;
 }
 
@@ -2904,7 +2909,7 @@ button.message__body {
   transition: left var(--duration-page-out) var(--ease-exit);
 }
 
-.shell[data-swipe="leave"] :is(.page-footer, .floating-action) {
+.shell[data-swipe="leave"] :is(.page-footer, .fab) {
   transition: translate var(--duration-page-out) var(--ease-exit);
 }
 
@@ -2919,7 +2924,7 @@ button.message__body {
   transition: left var(--duration-page-out) var(--ease-enter);
 }
 
-.shell[data-swipe="cancel"] :is(.page-footer, .floating-action) {
+.shell[data-swipe="cancel"] :is(.page-footer, .fab) {
   transition: translate var(--duration-page-out) var(--ease-enter);
 }
 
@@ -3684,7 +3689,7 @@ body:has(.press-veil) .shell .shell__main {
   }
 
   /* 右滑返回：跟手照旧，松手直接到位不回弹（swipe.ts 不等过渡） */
-  .shell[data-swipe] :is(.shell__main, .page-footer, .floating-action),
+  .shell[data-swipe] :is(.shell__main, .page-footer, .fab),
   .swipe-under {
     transition: none;
   }

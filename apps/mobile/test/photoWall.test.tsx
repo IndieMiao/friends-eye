@@ -21,7 +21,7 @@ import {
   saveViewAnchor,
   saveWallSeen,
 } from "../src/state/groupView.js";
-import { resetOutbox } from "../src/state/outbox.js";
+import { queuePhoto, resetOutbox } from "../src/state/outbox.js";
 import { GESTURE } from "../src/ui/gestures.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -371,6 +371,49 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     const noodles = post("十点吃面吗？这家开到两点。");
     expect((within(noodles).getByRole("img") as HTMLImageElement).dataset.top).toBeUndefined();
     expect(within(noodles).queryByText("长图")).toBeNull();
+  });
+
+  it("照片墙里正在发、没发出去的照片也是相纸：卡头在相纸外，照片和配文在相纸里，上传进度和失败重试在相纸底部", async () => {
+    // 上传一直不回：停在“上传中”；再换成马上失败的，看“没发出去”。
+    const requests: { fail: () => void }[] = [];
+    class HangingXhr {
+      readonly upload = new EventTarget();
+      private readonly events = new EventTarget();
+      status = 0;
+      responseText = "";
+      withCredentials = false;
+      open() {}
+      setRequestHeader() {}
+      addEventListener(type: string, listener: EventListener) {
+        this.events.addEventListener(type, listener);
+      }
+      send() {
+        requests.push({ fail: () => this.events.dispatchEvent(new Event("error")) });
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", HangingXhr);
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = vi.fn();
+    serve();
+    await openWall();
+    act(() => {
+      queuePhoto("g1", new Blob(["x"], { type: "image/jpeg" }), "上传中的这张");
+    });
+    const pending = (await screen.findByText("上传中的这张")).closest("[data-ui='wall-post']") as HTMLElement;
+    expect(pending.dataset.state).toBe("sending");
+    const paper = pending.querySelector(".paper") as HTMLElement;
+    expect(paper).toBeTruthy();
+    expect(paper.contains(pending.querySelector(".card__meta"))).toBe(false);
+    expect(within(pending).getByText("阿哲（我）")).toBeTruthy();
+    expect(within(paper).getByRole("img", { name: "上传中的这张" }).getAttribute("src")).toBe("blob:preview");
+    expect(within(paper).getByText("上传中的这张").classList.contains("paper__caption")).toBe(true);
+    expect(within(paper).getByText("上传中 0%")).toBeTruthy();
+    expect(paper.querySelector(".message__progress")).toBeTruthy();
+    await act(async () => {
+      requests[0]?.fail();
+    });
+    expect((await within(paper).findByRole("alert")).textContent).toBe("⚠ 没发出去");
+    expect(within(paper).getByRole("button", { name: "重试" })).toBeTruthy();
   });
 
   it("卡头：头像、名字、时间一行，右边 ⋯ 打开和长按同一个操作面板（FEY-C-10 A1，规范第 6.5 节）", async () => {

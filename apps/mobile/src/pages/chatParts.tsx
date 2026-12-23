@@ -156,20 +156,20 @@ export function PhotoPost({
   );
 }
 
-/** 发出去之前的照片：本机预览、上传进度，失败时在照片下方原位提示（交互稿 v2 C3）。长按只能复制配文。 */
+/** 发出去之前的照片：本机预览、上传进度，失败时原位提示（交互稿 v2 C3）；聊天和照片墙里都是相纸（FEY-C-93）。长按只能复制配文。 */
 export function PendingPhotoPost({
   entry,
   nickname,
   onImageLoad,
-  layout = "card",
+  layout,
   follow = false,
 }: {
   entry: PhotoEntry;
   nickname: string;
   /** 本机预览没有事先知道的宽高，图出来以后页面会变高。 */
   onImageLoad?: (() => void) | undefined;
-  /** paper：群聊的聊天模式，靠右的相纸（FEY-C-93）；照片墙仍是照片卡。 */
-  layout?: "card" | "paper";
+  /** paper：群聊的聊天模式，靠右的相纸；wall：照片墙里的一张相纸，卡头在相纸外（FEY-C-93）。 */
+  layout: "paper" | "wall";
   /** 紧跟在我自己的上一条后面。 */
   follow?: boolean;
 }) {
@@ -224,19 +224,35 @@ export function PendingPhotoPost({
         {entry.caption ? <PhotoCaption text={entry.caption} /> : null}
       </Bubble>
     );
+  // 照片墙：和发出去的那张同样的结构（卡头在相纸外，相纸里照片通栏、配文），上传进度和失败重试在相纸底部（FEY-C-93）。
   return (
-    <article className="card" data-ui="photo-card" data-state={entry.status} {...message.row}>
-      <div className="card__link" {...message.area}>
-        <div className="card__meta">
-          <Avatar name={nickname} size="s" />
-          <span className="card__author">{nickname}</span>
-        </div>
-        {entry.previewUrl ? (
-          <PhotoImage src={entry.previewUrl} alt={entry.caption || "照片"} onLoad={onImageLoad} />
-        ) : null}
-        {entry.caption ? <p className="card__caption">{entry.caption}</p> : null}
+    <article className="card" data-ui="wall-post" data-state={entry.status} {...message.row}>
+      <div className="card__meta">
+        <Avatar name={nickname} size="card" me />
+        <span className="card__author">{`${nickname}（我）`}</span>
       </div>
-      <div className="card__foot">{state}</div>
+      <div className="paper">
+        <div className="card__link" {...message.area}>
+          {entry.previewUrl ? (
+            <PaperPhoto
+              src={entry.previewUrl}
+              size={size}
+              alt={entry.caption || "照片"}
+              fit="wall"
+              onLoad={(loaded) => {
+                setSize(loaded);
+                onImageLoad?.();
+              }}
+            >
+              {entry.status === "sending" ? (
+                <progress className="message__progress" value={entry.progress} max={100} aria-hidden="true" />
+              ) : null}
+            </PaperPhoto>
+          ) : null}
+          {entry.caption ? <p className="paper__caption">{entry.caption}</p> : null}
+        </div>
+        <div className="paper__state">{state}</div>
+      </div>
       {message.overlays}
     </article>
   );
