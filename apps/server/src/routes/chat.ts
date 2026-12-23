@@ -28,6 +28,9 @@ import { requireSession } from "../http/session.js";
 import { photoTooLarge } from "../storage/process-image.js";
 import { type RouteContext, textField } from "./context.js";
 
+/** 照片文件的缓存声明：只许本机私有缓存，按不变内容存一年。 */
+const PHOTO_CACHE_CONTROL = "private, max-age=31536000, immutable";
+
 type GroupParams = { Params: { groupId: string } };
 type PhotoParams = { Params: { groupId: string; photoId: string } };
 
@@ -192,10 +195,11 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const { user } = requireSession(db, request, ctx.now());
       const { groupId, photoId, variant } = request.params;
       const image = await readPhotoImage(db, ctx.photoStore, { groupId, photoId }, variant, user.id);
-      // 照片只在登录后按权限下发：不让共享缓存存，也不留在浏览器缓存里。
+      // 照片只在登录后按权限下发；同一地址的照片内容不会变，只许本机长期缓存（FEY-C-91），不许代理、CDN 等共享缓存存。
+      // 没登录、无权访问时走不到这里，出错的返回仍是 no-store。
       reply
         .header("content-type", "image/jpeg")
-        .header("cache-control", "private, no-store")
+        .header("cache-control", PHOTO_CACHE_CONTROL)
         .header("x-content-type-options", "nosniff");
       return reply.send(image);
     },

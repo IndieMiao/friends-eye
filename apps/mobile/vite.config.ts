@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { PHOTO_CACHE_NAME, PHOTO_URL_PATTERN } from "./src/state/photoCache.js";
 import { THEME_BACKGROUND } from "./src/theme/theme.js";
 
 /** 后端地址，开发和预览时 /api 请求转发到这里。 */
@@ -34,8 +35,22 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // 接口请求一律走网络，不进 Service Worker 缓存，也不回退到首页。
+        // 接口请求不回退到首页；除了下面的照片文件，一律走网络，不进 Service Worker 缓存。
         navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            // 照片文件长期存在本机（FEY-C-91）：有就直接用，不设条数和超期，只在设置里手动清理（src/state/photoCache.ts）。
+            urlPattern: PHOTO_URL_PATTERN,
+            handler: "CacheFirst",
+            options: {
+              cacheName: PHOTO_CACHE_NAME,
+              // 只存成功读到的；没登录、无权访问的返回不存。
+              cacheableResponse: { statuses: [200] },
+              // 下载时绕过浏览器自己的缓存，照片只存在这一处，清理后再看就真的重新下载。
+              fetchOptions: { cache: "no-store" },
+            },
+          },
+        ],
         // Noto 动态表情的播放器按需下载（FEY-C-38），不进离线预缓存；素材 noto/*.json 本来就不在预缓存的类型里。
         globIgnores: ["**/node_modules/**/*", "**/lottie_light_canvas-*.js"],
       },

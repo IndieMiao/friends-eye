@@ -61,6 +61,7 @@ import { PhotoPost } from "./chatParts.js";
 import { excerpt, shortDate } from "./chatText.js";
 import { MessageActionsProvider } from "./messageRow.js";
 import { LoadFailed, MissingPage, UnavailablePage } from "./parts.js";
+import { PhotoCacheSection } from "./photoCache.js";
 import {
   EntryCard,
   ProfileHead,
@@ -743,6 +744,7 @@ export function SettingsPage() {
           <Row title="我的举报" to={pathTo("myReports")} />
         </List>
       </Section>
+      <PhotoCacheSection />
       <Section title="关于">
         <List>
           <Row title="版本" trailing={APP_VERSION} />

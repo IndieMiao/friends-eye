@@ -60,7 +60,7 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   };
 
   // 接口返回里有会话、恢复码、邀请码等，一律不让浏览器和中间代理缓存。
-  // 照片文件自己设了 private, no-store，这里不覆盖。
+  // 照片文件自己设了只许本机私有缓存（routes/chat.ts 的 PHOTO_CACHE_CONTROL），这里不覆盖。
   app.addHook("onSend", async (_request, reply, payload) => {
     if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
     return payload;
