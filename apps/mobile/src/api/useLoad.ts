@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiFailure, ApiResult } from "./client.js";
-import { holdOwner, isTransient, keep, pageEntry, readKept, reportRefreshFailure } from "./pageCache.js";
+import { holdOwner, isTransient, keep, pageEntry, readKept, reportRefreshFailure, reviseKept } from "./pageCache.js";
 
 export type Loaded<T> = { state: "loading" } | { state: "ok"; data: T } | { state: "error"; failure: ApiFailure };
 
@@ -71,6 +71,11 @@ export function useLoad<T>(
   const reload = useCallback(() => reread(false), [reread]);
   const refresh = useCallback(() => reread(true), [reread]);
   return [result, reload, refresh];
+}
+
+/** 本机刚改成功的：各页存着的 key 这一份一起改掉（见 pageCache.reviseKept），已挂着的页面不受影响。 */
+export function reviseLoaded<T>(key: string, revise: (data: T) => T): void {
+  reviseKept(slotName(key), revise);
 }
 
 function restored<T>(entry: string | null, key: string): Loaded<T> {

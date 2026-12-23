@@ -41,6 +41,7 @@ const timelineColumns = {
   createdAt: messages.createdAt,
   withdrawnAt: messages.withdrawnAt,
   withdrawReason: messages.withdrawReason,
+  notice: messages.notice,
   authorId: users.id,
   authorNickname: users.nickname,
   photoId: photos.id,
@@ -100,6 +101,8 @@ function reactionTargetOf(row: TimelineRow) {
 function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): TimelineItem {
   const author: AuthorRef = { id: row.authorId, nickname: row.authorNickname };
   const base = { id: row.id, groupId: row.groupId, author, createdAt: row.createdAt.toISOString() };
+  // 系统提示（FEY-C-88）：改群名的一行，text 是新群名。
+  if (row.notice !== null) return { ...base, kind: "notice", notice: row.notice, name: row.text ?? "" };
   // 撤回了的只留占位：不带原文、照片和回应（FEY-C-23）。
   if (row.withdrawnAt !== null) {
     return { ...base, kind: "withdrawn", was: row.kind, withdrawnBy: row.withdrawReason ?? "author" };
@@ -132,7 +135,11 @@ function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): Timeline
 
 /** 查出若干行并带上回应条；userId 用来标出哪些表情是我点的。 */
 function toTimelineItems(q: Q, rows: TimelineRow[], userId: string): TimelineItem[] {
-  const reactionsOf = loadReactions(q, userId, rows.filter((row) => row.withdrawnAt === null).map(reactionTargetOf));
+  const reactionsOf = loadReactions(
+    q,
+    userId,
+    rows.filter((row) => row.withdrawnAt === null && row.notice === null).map(reactionTargetOf),
+  );
   return rows.map((row) => toTimelineItem(row, reactionsOf));
 }
 

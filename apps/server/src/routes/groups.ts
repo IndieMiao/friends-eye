@@ -13,9 +13,10 @@ import {
   type InviteSummary,
   type MyGroupsResponse,
   NICKNAME_MAX_LENGTH,
+  type RenameGroupRequest,
 } from "@friends-eye/shared";
 import type { FastifyInstance } from "fastify";
-import { createGroup, getGroupDetail, getWelcome, listMyGroups } from "../domain/groups.js";
+import { createGroup, getGroupDetail, getWelcome, listMyGroups, renameGroup } from "../domain/groups.js";
 import { createInvite, listMyInvites, revokeInvite } from "../domain/invites.js";
 import { readNewCredentials } from "../domain/passwords.js";
 import { currentSession, requireSession, setSessionCookie } from "../http/session.js";
@@ -83,6 +84,20 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: RouteContext): vo
     const { user } = requireSession(db, request, ctx.now());
     return getGroupDetail(db, request.params.groupId, user.id);
   });
+
+  app.put<GroupParams & { Body: RenameGroupRequest }>(
+    API_PATHS.groupName(":groupId"),
+    {
+      schema: {
+        body: { type: "object", required: ["name"], properties: { name: textField(GROUP_NAME_MAX_LENGTH) } },
+      },
+    },
+    async (request): Promise<GroupDetail> => {
+      const now = ctx.now();
+      const { user } = requireSession(db, request, now);
+      return renameGroup(db, request.params.groupId, user, request.body.name, now);
+    },
+  );
 
   app.get<GroupParams>(API_PATHS.groupWelcome(":groupId"), async (request): Promise<GroupWelcomeResponse> => {
     const { user } = requireSession(db, request, ctx.now());

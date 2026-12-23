@@ -53,6 +53,7 @@ export function resolveTarget(q: Q, groupId: string, target: ReactionTarget, use
         groupId: messages.groupId,
         authorId: messages.authorId,
         kind: messages.kind,
+        notice: messages.notice,
         createdAt: messages.createdAt,
       })
       .from(messages)
@@ -61,6 +62,8 @@ export function resolveTarget(q: Q, groupId: string, target: ReactionTarget, use
     if (!row || row.groupId !== groupId) throw forbidden();
     if (!canSeeGroupContent(joinedAtOf(q, groupId, userId), row.createdAt)) throw forbidden();
     if (row.kind !== "text") throw invalidInput("照片卡的回应挂在照片上");
+    // 系统提示（改群名）不能回应、举报（FEY-C-88）。
+    if (row.notice !== null) throw invalidInput("系统提示不能回应或举报");
     return { ...target, groupId, authorId: row.authorId };
   }
   const row = q

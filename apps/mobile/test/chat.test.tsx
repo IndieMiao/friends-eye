@@ -695,6 +695,197 @@ describe("I4 群设置", () => {
   });
 });
 
+describe("群设置 › 群名（FEY-C-88）", () => {
+  /** 假后端上的群：改名成功后再读到的是新名字。 */
+  function serveRename(put: Reply[], options: { offlineAfter?: boolean } = {}) {
+    let name = "深夜食堂";
+    let renamed = false;
+    const detail = () => (groupDetail("g1", name, 6) as { body: Record<string, unknown> }).body;
+    return fakeServer({
+      "GET /api/me": ME,
+      // offlineAfter：改好以后再读群就连不上，页面只能显示本机记下的。
+      "GET /api/groups/g1": () => (renamed && options.offlineAfter ? "network" : { body: detail() }),
+      "GET /api/groups": () => ({ body: { groups: [{ id: "g1", name }] } }),
+      "PUT /api/groups/g1/name": (body) => {
+        const reply = put.shift() as Reply;
+        if (reply !== "network" && (reply.status ?? 200) < 300) {
+          name = String(body?.name);
+          renamed = true;
+          return { body: detail() };
+        }
+        return reply;
+      },
+    });
+  }
+  const OK: Reply = { body: null };
+  const nameField = () => screen.getByLabelText("群名") as HTMLInputElement;
+
+  it("群设置最上面是群名，点进去改了点保存才提交，成功回到群设置、标题换成新名字", async () => {
+    const server = serveRename([OK], { offlineAfter: true });
+    window.history.replaceState(null, "", "/groups/g1/settings");
+    render(<App />);
+    const row = await screen.findByRole("link", { name: /群名/ });
+    expect(row.textContent).toContain("深夜食堂");
+    expect(row.getAttribute("href")).toBe("/groups/g1/name");
+    fireEvent.click(row);
+    await waitFor(() => expect(heading().textContent).toBe("群名"));
+    expect(nameField().value).toBe("深夜食堂");
+    // 没改时不能保存；输入框 16 号字由 Field 统一。
+    expect(button("保存").disabled).toBe(true);
+    fireEvent.change(nameField(), { target: { value: "  周末爬山 " } });
+    expect(server.calls.some((call) => call.key.startsWith("PUT"))).toBe(false);
+    fireEvent.click(button("保存"));
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/settings"));
+    expect(server.calls.filter((call) => call.key === "PUT /api/groups/g1/name").map((call) => call.body)).toEqual([
+      { name: "周末爬山" },
+    ]);
+    // 回到群设置时直接是新名字，不先闪旧的（后台重读连不上也一样）。
+    expect(heading().textContent).toBe("周末爬山");
+    expect(screen.getByRole("link", { name: /群名/ }).textContent).toContain("周末爬山");
+  });
+
+  it("空名字、超长名字不提交，在输入框下面说原因；改了字原因就收起", async () => {
+    const server = serveRename([OK]);
+    openAt("/groups/g1/name");
+    await waitFor(() => expect(nameField().value).toBe("深夜食堂"));
+    fireEvent.change(nameField(), { target: { value: "   " } });
+    fireEvent.click(button("保存"));
+    expect(await screen.findByText("群名不能为空")).toBeTruthy();
+    expect(nameField().getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(nameField(), { target: { value: "一".repeat(21) } });
+    expect(screen.queryByText("群名不能为空")).toBeNull();
+    fireEvent.click(button("保存"));
+    expect(await screen.findByText("群名最多 20 个字")).toBeTruthy();
+    // 按字符计：20 个表情可以。
+    fireEvent.change(nameField(), { target: { value: "🍜".repeat(20) } });
+    fireEvent.click(button("保存"));
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/settings"));
+    expect(server.calls.filter((call) => call.key.startsWith("PUT")).map((call) => call.body)).toEqual([
+      { name: "🍜".repeat(20) },
+    ]);
+  });
+
+  it("保存失败弹出出错条，输入留着；连不上时带重试，后端拒绝时只写原因；再保存成功回到群设置", async () => {
+    const server = serveRename([
+      "network",
+      { status: 400, body: { error: "invalid_input", message: "群名里有不能显示的字符" } },
+      { status: 403, body: { error: "forbidden", message: "没有权限" } },
+      OK,
+    ]);
+    openAt("/groups/g1/name");
+    await waitFor(() => expect(nameField().value).toBe("深夜食堂"));
+    fireEvent.change(nameField(), { target: { value: "周末爬山" } });
+    fireEvent.click(button("保存"));
+    const toast = await screen.findByRole("alert");
+    expect(toast.textContent).toContain("网络连不上，没保存");
+    expect(nameField().value).toBe("周末爬山");
+    expect(window.location.pathname).toBe("/groups/g1/name");
+    // 改了字再点重试，按输入框里现在的字提交。
+    fireEvent.change(nameField(), { target: { value: "周末爬山 " } });
+    fireEvent.click(within(toast).getByRole("button", { name: "重试" }));
+    // 后端说名字不对、不在群里了：只说原因，不给“重试”（重试也没用）。
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("群名里有不能显示的字符"));
+    expect(within(screen.getByRole("alert")).queryByRole("button", { name: "重试" })).toBeNull();
+    fireEvent.click(button("保存"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("你已经不在这个群里"));
+    expect(within(screen.getByRole("alert")).queryByRole("button", { name: "重试" })).toBeNull();
+    expect(nameField().value).toBe("周末爬山 ");
+    fireEvent.change(nameField(), { target: { value: "周六爬山" } });
+    fireEvent.click(button("保存"));
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/settings"));
+    expect(server.calls.filter((call) => call.key.startsWith("PUT")).map((call) => call.body?.name)).toEqual([
+      "周末爬山",
+      "周末爬山",
+      "周末爬山",
+      "周六爬山",
+    ]);
+  });
+
+  it("没保存就离开直接丢掉，不问；再进来是原来的名字", async () => {
+    const server = serveRename([OK]);
+    window.history.replaceState(null, "", "/groups/g1/settings");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("link", { name: /群名/ }));
+    await waitFor(() => expect(nameField().value).toBe("深夜食堂"));
+    fireEvent.change(nameField(), { target: { value: "周末爬山" } });
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/settings"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(await screen.findByRole("link", { name: /群名/ }));
+    await waitFor(() => expect(nameField().value).toBe("深夜食堂"));
+    expect(server.calls.some((call) => call.key.startsWith("PUT"))).toBe(false);
+  });
+
+  it("群里显示“某某把群名改成了……”，自己改的写“你”；不能长按回应", async () => {
+    const notice = (id: string, author: typeof XIAOMAN, name: string, createdAt: string): TimelineItem => ({
+      kind: "notice",
+      id,
+      groupId: "g1",
+      author,
+      createdAt,
+      notice: "group_renamed",
+      name,
+    });
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "周末爬山", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": {
+        body: {
+          items: [
+            textItem("i1", AZHE, "改个名吧", "2026-12-20T13:10:00.000Z"),
+            notice("i2", AZHE, "爬山小分队", "2026-12-20T13:11:00.000Z"),
+            notice("i3", XIAOMAN, "周末爬山", "2026-12-20T13:12:00.000Z"),
+          ],
+          hasMore: false,
+        },
+      },
+    });
+    openAt("/groups/g1");
+    const first = await screen.findByText("阿哲把群名改成了“爬山小分队”");
+    const second = screen.getByText("你把群名改成了“周末爬山”");
+    expect(first.className).toBe("note");
+    expect(first.getAttribute("data-item-id")).toBe("i2");
+    expect(second.getAttribute("data-item-id")).toBe("i3");
+    expect(within(first).queryByRole("button")).toBeNull();
+  });
+
+  it("开着群聊时别人改了群名：补拉到改名提示后标题跟着换", async () => {
+    let name = "深夜食堂";
+    fakeServer({
+      "GET /api/groups/g1": () => groupDetail("g1", name, 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": TIMELINE_G1,
+      "GET /api/groups/g1/messages?after=i3": () => {
+        name = "周末爬山";
+        return {
+          body: {
+            items: [
+              {
+                kind: "notice",
+                id: "i4",
+                groupId: "g1",
+                author: AZHE,
+                createdAt: "2026-12-20T13:20:00.000Z",
+                notice: "group_renamed",
+                name: "周末爬山",
+              },
+            ],
+            hasMore: false,
+          },
+        };
+      },
+    });
+    openAt("/groups/g1");
+    await screen.findByText("那就十点半，等你");
+    expect(heading().textContent).toBe("深夜食堂");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText("阿哲把群名改成了“周末爬山”")).toBeTruthy();
+    await waitFor(() => expect(heading().textContent).toBe("周末爬山"));
+  });
+});
+
 describe("postTime", () => {
   const now = new Date(2026, 11, 20, 22, 0);
   it.each([

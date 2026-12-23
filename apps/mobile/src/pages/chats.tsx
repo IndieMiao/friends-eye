@@ -1,15 +1,19 @@
 import {
   type AuthorRef,
+  GROUP_NAME_MAX_LENGTH,
+  type GroupDetail,
+  type MyGroupsResponse,
   type PhotoDiscussionResponse,
   type PhotoFeedItem,
   PROFILE_STORY_MAX_LENGTH,
   PROFILE_TAG_MAX_LENGTH,
   type ProfileEntrySource,
 } from "@friends-eye/shared";
-import { useState } from "react";
-import { fetchGroup, fetchMe } from "../api/account.js";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { fetchGroup, fetchMe, renameGroup } from "../api/account.js";
 import { fetchDiscussion, findTimelineItem, newClientId } from "../api/chat.js";
-import type { ApiResult } from "../api/client.js";
+import type { ApiFailure, ApiResult } from "../api/client.js";
+import { isTransient } from "../api/pageCache.js";
 import { fetchPrivacy, leaveGroup, privacyFailureText, setBlocked } from "../api/privacy.js";
 import {
   entryFailureText,
@@ -19,7 +23,7 @@ import {
   sendEntry,
 } from "../api/profile.js";
 import { fetchCodewords } from "../api/reactions.js";
-import { useLoad } from "../api/useLoad.js";
+import { reviseLoaded, useLoad } from "../api/useLoad.js";
 import { useParam } from "../app/current.js";
 import { Page } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
@@ -36,6 +40,7 @@ import {
   Field,
   Quote,
   Skeleton,
+  useToast,
 } from "../ui/atoms.js";
 import { Icon } from "../ui/Icon.js";
 import { List, RadioRow, Row, RowAction } from "../ui/List.js";
@@ -64,7 +69,7 @@ const GROUP_SWITCHES: readonly { field: GroupSwitchField; title: string }[] = [
 ];
 
 /**
- * I4 群设置：暗号、成员、拉好友进群、邀请朋友、本群的两个开关（点了就保存）、举报这个群、退群（确认后提交）。
+ * I4 群设置：群名（FEY-C-88）、暗号、成员、拉好友进群、邀请朋友、本群的两个开关（点了就保存）、举报这个群、退群（确认后提交）。
  * “拉好友进群”给已注册的人，“邀请朋友”给没注册的人，两行挨着放（FEY-C-30 L1）。
  */
 export function GroupSettingsPage() {
@@ -84,6 +89,9 @@ export function GroupSettingsPage() {
   const setting = privacy.state === "ok" ? privacy.data.groups.find((item) => item.group.id === groupId) : undefined;
   return (
     <Page title={group.data.name} subtitle="群设置">
+      <List>
+        <Row title="群名" trailing={group.data.name} truncateTrailing to={pathTo("groupName", { groupId })} />
+      </List>
       <List>
         <Row
           title="本群暗号"
@@ -123,6 +131,129 @@ export function GroupSettingsPage() {
         <Row title="退出群" tone="danger" onClick={() => setLeaving(true)} />
       </List>
       {leaving ? <LeaveSheet groupId={groupId} name={group.data.name} onClose={() => setLeaving(false)} /> : null}
+    </Page>
+  );
+}
+
+/**
+ * 群设置 › 群名（FEY-C-88，没有交互稿）：本群任何成员都能改，规则同建群（最多 GROUP_NAME_MAX_LENGTH 个字，去掉首尾空白）。
+ * 点保存才提交，成功回到群设置；没保存就离开直接丢掉，不问。空名字、超长在输入框下面说原因；
+ * 保存失败弹出带“重试”的出错条，输入留着。改成功后群聊页标题、群聊列表跟着变，群里多一条“某某把群名改成了……”。
+ */
+export function GroupNamePage() {
+  const groupId = useParam("groupId") ?? "";
+  const [group, reload] = useLoad(() => fetchGroup(groupId), groupId);
+  if (group.state === "error")
+    return <UnavailablePage title="群名" failure={group.failure} retry={reload} missing={NO_GROUP} />;
+  if (group.state === "loading")
+    return (
+      <Page title="群名">
+        <Skeleton leading="none" lines={1} rows={1} />
+      </Page>
+    );
+  // 后台重读到别人刚改的名字时不换掉正在输入的。
+  return <GroupNameForm key={groupId} groupId={groupId} current={group.data.name} />;
+}
+
+/** 本机先查一遍和后端一样的规则（按字符计长度），说得出原因；其余以后端为准。 */
+function groupNameProblem(name: string): string | null {
+  const length = [...name.normalize("NFC")].length;
+  if (length === 0) return "群名不能为空";
+  if (length > GROUP_NAME_MAX_LENGTH) return `群名最多 ${GROUP_NAME_MAX_LENGTH} 个字`;
+  return null;
+}
+
+function renameFailureText(failure: ApiFailure): string {
+  switch (failure.error.error) {
+    case "network":
+      return "网络连不上，没保存";
+    case "forbidden":
+      return "你已经不在这个群里，改不了群名";
+    case "invalid_input":
+      return failure.error.message;
+    default:
+      return "没保存成功";
+  }
+}
+
+function GroupNameForm({ groupId, current }: { groupId: string; current: string }) {
+  const { back } = useRouter();
+  const [name, setName] = useState(current);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, showToast] = useToast();
+  const changed = name.trim() !== current;
+  // 出错条上的“重试”按点重试时输入框里的字提交。
+  const latest = useRef({ name, current, busy });
+  // 保存途中已经离开这一页（返回、右滑）：回来的结果不再带着跳页。
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  latest.current = { name, current, busy };
+
+  const save = async () => {
+    const value = latest.current.name.trim();
+    if (latest.current.busy || value === latest.current.current) return;
+    const local = groupNameProblem(value);
+    if (local) {
+      setProblem(local);
+      return;
+    }
+    setBusy(true);
+    const result = await renameGroup(groupId, value);
+    setBusy(false);
+    if (!result.ok) {
+      if (!mounted.current) return;
+      // 连不上、服务器出错时可以重试；名字不对、不在群里了重试也没用，只说原因。
+      const retryable = isTransient(result);
+      showToast({
+        text: renameFailureText(result),
+        tone: "error",
+        onRetry: retryable ? () => void save() : undefined,
+      });
+      return;
+    }
+    const renamed = result.data;
+    // 返回群设置、群聊页、群聊列表时直接显示新名字（各页照常在后台重读）。
+    reviseLoaded<GroupDetail>(groupId, () => renamed);
+    for (const key of ["groups", "preview/groups"])
+      reviseLoaded<MyGroupsResponse>(key, (data) => ({
+        groups: data.groups.map((item) => (item.id === groupId ? { id: item.id, name: renamed.name } : item)),
+      }));
+    if (mounted.current) back(pathTo("groupSettings", { groupId }));
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void save();
+  };
+
+  return (
+    <Page title="群名">
+      {toast}
+      <form className="form" onSubmit={submit} noValidate>
+        <Field
+          label="群名"
+          hideLabel
+          name="groupName"
+          value={name}
+          onChange={(next) => {
+            setName(next);
+            setProblem(null);
+          }}
+          placeholder="给群起个名字"
+          autoComplete="off"
+          error={problem}
+        />
+        <div className="actions">
+          <Button type="submit" disabled={!changed} busy={busy}>
+            {busy ? "正在保存" : "保存"}
+          </Button>
+        </div>
+      </form>
     </Page>
   );
 }

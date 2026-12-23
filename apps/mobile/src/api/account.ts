@@ -20,6 +20,7 @@ import {
   type RecoverRequest,
   type RecoverResponse,
   type RegenerateRecoveryCodeResponse,
+  type RenameGroupRequest,
 } from "@friends-eye/shared";
 import { type ApiFailure, type ApiResult, api } from "./client.js";
 
@@ -31,6 +32,10 @@ export const createGroup = (body: CreateGroupRequest): Promise<ApiResult<CreateG
   api(API_PATHS.createGroup, { body });
 
 export const fetchGroup = (groupId: string): Promise<ApiResult<GroupDetail>> => api(API_PATHS.group(groupId));
+
+/** 改群名（FEY-C-88）：本群成员都能改，返回改好的群。 */
+export const renameGroup = (groupId: string, name: string): Promise<ApiResult<GroupDetail>> =>
+  api(API_PATHS.groupName(groupId), { method: "PUT", body: { name } satisfies RenameGroupRequest });
 
 export const createInvite = (groupId: string, body: CreateInviteRequest): Promise<ApiResult<CreateInviteResponse>> =>
   api(API_PATHS.groupInvites(groupId), { body });

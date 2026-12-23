@@ -15,6 +15,7 @@ import {
   groups,
   invites,
   memberships,
+  messages,
   profileEntries,
   users,
 } from "../db/schema.js";
@@ -154,6 +155,37 @@ export function getGroupDetail(db: Db, groupId: string, userId: string): GroupDe
     .all()
     .map((m) => ({ id: m.id, nickname: m.nickname, joinedAt: m.joinedAt.toISOString() }));
   return { id: group.id, name: group.name, createdAt: group.createdAt.toISOString(), members };
+}
+
+/**
+ * 改群名（FEY-C-88）：本群任何成员都能改，不是成员（含群不存在）一律 403。名字规则同建群。
+ * 改了就在群时间线上记一条系统提示“某某把群名改成了……”（作者是改名的人，入群后的成员都看得到）；
+ * 改成和现在一样的名字不算改，不记提示。返回改好的群。
+ */
+export function renameGroup(db: Db, groupId: string, user: UserRow, rawName: string, now: Date): GroupDetail {
+  const name = cleanLine(rawName, "群名", GROUP_NAME_MAX_LENGTH);
+  db.transaction(
+    (tx) => {
+      requireMember(tx, groupId, user.id);
+      const group = tx.select({ name: groups.name }).from(groups).where(eq(groups.id, groupId)).get();
+      if (!group) throw forbidden();
+      if (group.name === name) return;
+      tx.update(groups).set({ name }).where(eq(groups.id, groupId)).run();
+      tx.insert(messages)
+        .values({
+          id: randomId(),
+          groupId,
+          authorId: user.id,
+          kind: "text",
+          text: name,
+          notice: "group_renamed",
+          createdAt: now,
+        })
+        .run();
+    },
+    { behavior: "immediate" },
+  );
+  return getGroupDetail(db, groupId, user.id);
 }
 
 /**

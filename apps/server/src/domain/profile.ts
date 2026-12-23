@@ -204,13 +204,14 @@ function messageSource(q: Q, id: string): SourceFacts | null {
       groupId: messages.groupId,
       authorId: messages.authorId,
       kind: messages.kind,
+      notice: messages.notice,
       createdAt: messages.createdAt,
     })
     .from(messages)
     .where(and(eq(messages.id, id), isNull(messages.withdrawnAt)))
     .get();
-  // 照片消息要按照片送（source.kind = photo），这样不会只带出一张没有说明的图。
-  if (row?.kind !== "text") return null;
+  // 照片消息要按照片送（source.kind = photo），这样不会只带出一张没有说明的图；系统提示（改群名）不能送。
+  if (row?.kind !== "text" || row.notice !== null) return null;
   return { groupId: row.groupId, authorId: row.authorId, visibleFrom: row.createdAt };
 }
 
