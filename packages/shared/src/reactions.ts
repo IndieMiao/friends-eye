@@ -93,12 +93,12 @@ export interface SuperSeenResponse {
 
 /** 我今天的超级回应次数。以服务器为准。 */
 export interface SuperReactionQuota {
-  /** 今天一共能发几次。 */
-  limit: number;
-  /** 今天已经用掉几次；撤回不退。 */
+  /** 今天一共能发几次；null 是不限次数（后端配置关了限制）。 */
+  limit: number | null;
+  /** 今天已经用掉几次；撤回不退。不限次数时照样计数。 */
   used: number;
-  /** 今天还剩几次。 */
-  remaining: number;
+  /** 今天还剩几次；不限次数时为 null。 */
+  remaining: number | null;
   /** 算的是哪一天（YYYY-MM-DD，按服务器配置的时区）。 */
   day: string;
   /** 下一次恢复的时间：下一天 0 点。 */

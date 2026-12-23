@@ -298,25 +298,36 @@ export function ReactionSheet({
   );
 }
 
-/** 全部表情面板里“回应”下面一行：今天还剩几次超级回应（以服务器为准，打开面板时重新读）。右边固定留 72×28 的空位（FEY-C-26）。 */
+/**
+ * 全部表情面板里“回应”下面一行：今天还剩几次超级回应（以服务器为准，打开面板时重新读）。右边固定留 72×28 的空位（FEY-C-26）。
+ * 后端关了次数限制时写“∞”（FEY-C-85）。
+ */
 function SuperQuotaRow() {
   const quota = useSuperQuota(true);
+  const limit = quota?.limit;
+  const remaining = quota?.remaining;
   let title: ReactNode = "✦ 超级回应";
-  if (quota && quota.remaining > 0) {
+  if (quota && (limit === null || remaining === null)) {
+    title = (
+      <>
+        ✦ 超级回应 <span data-ui="super-quota">∞</span>
+      </>
+    );
+  } else if (limit != null && remaining != null && remaining > 0) {
     title = (
       <>
         ✦ 超级回应{" "}
         <span className="quota-dots" data-ui="super-quota" aria-hidden="true">
-          {Array.from({ length: quota.limit }, (_, index) => (
+          {Array.from({ length: limit }, (_, index) => (
             <i
               // biome-ignore lint/suspicious/noArrayIndexKey: 次数点只按位置区分。
               key={index}
-              data-used={index >= quota.remaining || undefined}
-              data-next-dot={index === quota.remaining - 1 || undefined}
+              data-used={index >= remaining || undefined}
+              data-next-dot={index === remaining - 1 || undefined}
             />
           ))}
         </span>{" "}
-        剩 {quota.remaining} 次
+        剩 {remaining} 次
       </>
     );
   } else if (quota) {

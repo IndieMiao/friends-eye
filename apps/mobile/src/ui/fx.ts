@@ -1064,7 +1064,12 @@ export function taglineFx(parts: BurstHost | null, anchor: HTMLElement, text: st
     .finished.then(remove, remove);
 }
 
-function dots(element: HTMLElement, limit: number, remaining: number): void {
+/** 次数气泡里的次数：限次数时画次数点，不限时（limit 为 null）写“∞”（FEY-C-85）。 */
+function dots(element: HTMLElement, limit: number | null, remaining: number | null): void {
+  if (limit === null || remaining === null) {
+    element.replaceChildren(`${pillLabel(element)} ∞`);
+    return;
+  }
   const row = document.createElement("span");
   row.className = "fx-pill__dots";
   for (let index = 0; index < limit; index += 1) {
@@ -1139,7 +1144,7 @@ export function chargeFx(
   element: HTMLElement,
   emoji: string,
   parts: BurstHost | null,
-  quota: { limit: number; remaining: number } | null,
+  quota: { limit: number | null; remaining: number | null } | null,
   panelRow: HTMLElement | null,
 ): Charge {
   if (!fxSupported()) return { full: () => haptic(18), stop: () => undefined };
@@ -1229,7 +1234,7 @@ export function chargeFx(
       if (!counter) return;
       if (sent && quota) {
         // 发出后那一格变暗，0.65 秒后气泡淡出。
-        dots(counter.element, quota.limit, Math.max(0, quota.remaining - 1));
+        dots(counter.element, quota.limit, quota.remaining === null ? null : Math.max(0, quota.remaining - 1));
         const used = counter.element.querySelectorAll("i[data-used]")[0];
         if (!reduced) used?.animate([{ transform: "scale(2.2)" }, { transform: "scale(1)" }], { duration: 300 });
         counter.fade(650);

@@ -12,7 +12,7 @@ import {
 } from "./config.js";
 import type { Db } from "./db/index.js";
 import { ApiFailure } from "./domain/errors.js";
-import { fixedAllowance, type SuperReactionAllowance } from "./domain/super-reactions.js";
+import { configuredAllowance, type SuperReactionAllowance } from "./domain/super-reactions.js";
 import { AttemptLimiter } from "./http/rate-limit.js";
 import { registerStaticFiles } from "./http/static.js";
 import { registerAccountRoutes } from "./routes/account.js";
@@ -36,7 +36,7 @@ export interface AppDeps {
   photoStore?: PhotoStore;
   photoSettings?: PhotoSettings;
   reactionSettings?: ReactionSettings;
-  /** 超级回应每天的次数从哪来；不传就人人每天 reactionSettings.superReactionsPerDay 次。 */
+  /** 超级回应每天的次数从哪来；不传就按配置：关了限制不限，打开时人人每天 reactionSettings.superReactionsPerDay 次。 */
   superReactionAllowance?: SuperReactionAllowance;
   /** 当前时间；测试里注入以模拟过期。 */
   now?: () => Date;
@@ -56,7 +56,7 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
     photoStore: deps.photoStore ?? new LocalDiskPhotoStore(DEFAULT_PHOTO_DIR),
     photoSettings: deps.photoSettings ?? DEFAULT_PHOTO_SETTINGS,
     reactionSettings,
-    superReactionAllowance: deps.superReactionAllowance ?? fixedAllowance(reactionSettings.superReactionsPerDay),
+    superReactionAllowance: deps.superReactionAllowance ?? configuredAllowance(reactionSettings),
   };
 
   // 接口返回里有会话、恢复码、邀请码等，一律不让浏览器和中间代理缓存。

@@ -245,12 +245,13 @@ function InviteCreated({ title, groupId, created }: { title: string; groupId: st
       <List>
         <Row
           title="邀请链接"
-          detail={url}
+          // 复制不上时让人长按选中后复制。
+          detail={<span className="selectable">{url}</span>}
           trailing={<RowAction onClick={() => copyLink(url)}>{linkCopy === "copied" ? "已复制" : "复制"}</RowAction>}
         />
         <Row
           title="内测码"
-          detail={created.code}
+          detail={<span className="selectable">{created.code}</span>}
           trailing={
             <RowAction onClick={() => copyCode(created.code)}>{codeCopy === "copied" ? "已复制" : "复制"}</RowAction>
           }

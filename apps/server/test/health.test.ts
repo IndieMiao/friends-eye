@@ -82,6 +82,7 @@ describe("readConfig", () => {
       codewordLimit: 6,
       codewordEditors: "member",
       reactionsPerUserPerTarget: 20,
+      superReactionsLimited: false,
       superReactionsPerDay: 5,
       superReactionTimeZone: "Asia/Shanghai",
       superSeenPerUser: 5000,
@@ -92,6 +93,7 @@ describe("readConfig", () => {
       FEY_CODEWORD_LIMIT: "3",
       FEY_CODEWORD_EDITORS: "creator",
       FEY_REACTIONS_PER_USER_PER_TARGET: "5",
+      FEY_SUPER_REACTIONS_LIMITED: "true",
       FEY_SUPER_REACTIONS_PER_DAY: "2",
       FEY_SUPER_REACTION_TIME_ZONE: "America/New_York",
       FEY_SUPER_SEEN_PER_USER: "200",
@@ -102,6 +104,7 @@ describe("readConfig", () => {
       codewordLimit: 3,
       codewordEditors: "creator",
       reactionsPerUserPerTarget: 5,
+      superReactionsLimited: true,
       superReactionsPerDay: 2,
       superReactionTimeZone: "America/New_York",
       superSeenPerUser: 200,
@@ -110,6 +113,7 @@ describe("readConfig", () => {
     });
     expect(() => readConfig({ FEY_CODEWORD_LIMIT: "0" })).toThrow(/FEY_CODEWORD_LIMIT/);
     expect(() => readConfig({ FEY_CODEWORD_EDITORS: "owner" })).toThrow(/FEY_CODEWORD_EDITORS/);
+    expect(() => readConfig({ FEY_SUPER_REACTIONS_LIMITED: "yes" })).toThrow(/FEY_SUPER_REACTIONS_LIMITED/);
     expect(() => readConfig({ FEY_SUPER_REACTIONS_PER_DAY: "0" })).toThrow(/FEY_SUPER_REACTIONS_PER_DAY/);
     expect(() => readConfig({ FEY_SUPER_REACTION_TIME_ZONE: "Mars/Olympus" })).toThrow(/FEY_SUPER_REACTION_TIME_ZONE/);
     expect(() => readConfig({ FEY_SUPER_SEEN_PER_USER: "0" })).toThrow(/FEY_SUPER_SEEN_PER_USER/);

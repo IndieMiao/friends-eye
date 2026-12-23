@@ -41,9 +41,9 @@ export function setQuota(next: SuperReactionQuota | null): void {
   emit();
 }
 
-/** 发出时先在本地减一，失败时加回来；服务器说用完了就记成 0。 */
+/** 发出时先在本地减一，失败时加回来；服务器说用完了就记成 0。不限次数时不用增减。 */
 export function adjustQuota(change: number | "out"): void {
-  if (!quota) return;
+  if (!quota || quota.limit === null || quota.remaining === null) return;
   const remaining = change === "out" ? 0 : Math.min(quota.limit, Math.max(0, quota.remaining + change));
   quota = { ...quota, remaining, used: quota.limit - remaining };
   emit();

@@ -39,8 +39,9 @@ export function entryByline(entry: ProfileEntry, withSource = false): string {
   return date ? `${entry.author.nickname} · ${where} · ${date}` : `${entry.author.nickname} · ${where}`;
 }
 
-/** 条目里朋友的原话：文字加引号，照片条目是照片和配文。 */
-function EntryBody({ entry }: { entry: ProfileEntry }) {
+/** 条目里朋友的原话：文字加引号，照片条目是照片和配文。整张卡片不是链接时原话能选中复制。 */
+function EntryBody({ entry, selectable }: { entry: ProfileEntry; selectable: boolean }) {
+  const captionClass = selectable ? "card__caption selectable" : "card__caption";
   if (entry.photo) {
     const label = entry.text ? `${entry.author.nickname} 的照片：${entry.text}` : `${entry.author.nickname} 的照片`;
     return (
@@ -51,11 +52,11 @@ function EntryBody({ entry }: { entry: ProfileEntry }) {
           height={entry.photo.thumb.height}
           alt={label}
         />
-        {entry.text ? <p className="card__caption">{entry.text}</p> : null}
+        {entry.text ? <p className={captionClass}>{entry.text}</p> : null}
       </>
     );
   }
-  return <p className="card__caption">“{entry.text}”</p>;
+  return <p className={captionClass}>“{entry.text}”</p>;
 }
 
 interface EntryCardProps {
@@ -81,7 +82,7 @@ export function EntryCard({ entry, to, withSource = false, withTime = false, foo
           <Chip>{entry.tag}</Chip>
         </div>
       ) : null}
-      <EntryBody entry={entry} />
+      <EntryBody entry={entry} selectable={!to} />
       <div className="card__meta">
         <Avatar name={entry.author.nickname} id={entry.author.id} size="xs" />
         <span className="card__author">{entryByline(entry, withSource)}</span>
