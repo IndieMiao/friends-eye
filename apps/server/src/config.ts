@@ -52,7 +52,9 @@ export interface ReactionSettings {
   codewordLimit: number;
   codewordEditors: CodewordEditors;
   reactionsPerUserPerTarget: number;
-  /** 每人每天能发几次超级回应。 */
+  /** 超级回应限不限每天的次数；false 时不限，superReactionsPerDay 不起作用。 */
+  superReactionsLimited: boolean;
+  /** 限次数时每人每天能发几次超级回应。 */
   superReactionsPerDay: number;
   /** 超级回应次数按这个时区的 0 点恢复（IANA 时区名）。 */
   superReactionTimeZone: string;
@@ -103,6 +105,7 @@ export const DEFAULT_REACTION_SETTINGS: ReactionSettings = {
   codewordLimit: REACTION_DEFAULTS.codewordLimit,
   codewordEditors: REACTION_DEFAULTS.codewordEditors,
   reactionsPerUserPerTarget: REACTION_DEFAULTS.reactionsPerUserPerTarget,
+  superReactionsLimited: REACTION_DEFAULTS.superReactionsLimited,
   superReactionsPerDay: REACTION_DEFAULTS.superReactionsPerDay,
   superReactionTimeZone: REACTION_DEFAULTS.superReactionTimeZone,
   superSeenPerUser: REACTION_DEFAULTS.superSeenPerUser,
@@ -216,6 +219,11 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
       env,
       "FEY_REACTIONS_PER_USER_PER_TARGET",
       DEFAULT_REACTION_SETTINGS.reactionsPerUserPerTarget,
+    ),
+    superReactionsLimited: readBoolean(
+      env,
+      "FEY_SUPER_REACTIONS_LIMITED",
+      DEFAULT_REACTION_SETTINGS.superReactionsLimited,
     ),
     superReactionsPerDay: readPositiveInt(
       env,

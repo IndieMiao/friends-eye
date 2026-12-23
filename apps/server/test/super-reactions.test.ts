@@ -22,11 +22,12 @@ let owner: Member;
 let friend: Member;
 let third: Member;
 
+/** 这里的用例默认打开每日次数限制（默认配置不限，FEY-C-85），要测不限时显式传 superReactionsLimited: false。 */
 async function setUp(
   reactionSettings: Partial<ReactionSettings> = {},
   allowance?: SuperReactionAllowance,
 ): Promise<void> {
-  t = buildTestApp({}, ":memory:", {}, reactionSettings, allowance);
+  t = buildTestApp({}, ":memory:", {}, { superReactionsLimited: true, ...reactionSettings }, allowance);
   group = await seedGroup(t);
   owner = group.owner;
   tick(t);
@@ -122,6 +123,27 @@ describe("每日次数", () => {
       resetsAt: "2026-12-21T16:00:00.000Z",
     });
     expect((await superReact(friend.cookie, ids[5] ?? "", "🔥")).statusCode).toBe(201);
+  });
+
+  it("关了次数限制（默认）：一直能发，次数为不限、照样记已用的", async () => {
+    await setUp({ superReactionsLimited: false, superReactionsPerDay: 1 });
+    expect((await quota(friend.cookie)).json()).toEqual({
+      limit: null,
+      used: 0,
+      remaining: null,
+      day: "2026-12-20",
+      resetsAt: RESETS_AT,
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i += 1) ids.push(await textMessage(owner.cookie, `第 ${i + 1} 条`));
+    for (const [index, id] of ids.entries()) {
+      const sent = await superReact(friend.cookie, id, "🔥");
+      expect(sent.statusCode).toBe(201);
+      expect(sent.json().quota).toMatchObject({ limit: null, used: index + 1, remaining: null });
+    }
+    // 同一条再发原样返回，不多记。
+    expect((await superReact(friend.cookie, ids[0] ?? "", "🔥")).statusCode).toBe(200);
+    expect((await quota(friend.cookie)).json()).toMatchObject({ limit: null, used: 7, remaining: null });
   });
 
   it("每天的次数和恢复的时区可配置", async () => {

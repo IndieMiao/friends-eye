@@ -420,7 +420,8 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
     expect(screen.queryByText(`“${AZHE_SAYS}”`)).toBeNull();
     expect(screen.getByText("“大雨那天她带了三把伞。”")).toBeTruthy();
     fireEvent.click(button("全部"));
-    expect(screen.getByText(`“${AZHE_SAYS}”`)).toBeTruthy();
+    // 条目整张是链接：原话不单独选中，点进去管理（FEY-C-85）。
+    expect(screen.getByText(`“${AZHE_SAYS}”`).classList.contains("selectable")).toBe(false);
   });
 
   it("关于我入口的待收角标：数字和待收条数一致，全部处理完后消失", async () => {
@@ -514,7 +515,8 @@ describe("H1–H3 关于我：本人私人视图、预览、同群访客视图",
     openAt("/groups/g1/members/u1");
     await waitFor(() => expect(heading().textContent).toBe("小满"));
     expect(document.querySelector(".navbar")?.textContent).toContain("深夜食堂");
-    expect(await screen.findByText(`“${AZHE_SAYS}”`)).toBeTruthy();
+    // 访客视图的条目不是链接：朋友的原话能选中复制（FEY-C-85）。
+    expect((await screen.findByText(`“${AZHE_SAYS}”`)).classList.contains("selectable")).toBe(true);
     expect(screen.queryByText("“大雨那天她带了三把伞。”")).toBeNull();
     expect(screen.getByText("朋友给TA的标签")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /待收|已隐藏|设置/ })).toBeNull();

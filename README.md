@@ -85,16 +85,17 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 
 表情回应、超级回应、本群暗号和通知（集中在 `packages/shared/src/config.ts`，接口清单见 `docs/plans/C-19.md`、`docs/plans/C-25.md`，“看过没有”见 `docs/plans/C-37.md`，双击表情和新人提示见 `docs/plans/C-35.md`）：
 
-| 环境变量                            | 作用                                                          | 默认值          |
-| ----------------------------------- | ------------------------------------------------------------- | --------------- |
-| `FEY_CODEWORD_LIMIT`                | 每群最多几个暗号，正整数                                      | `6`             |
-| `FEY_CODEWORD_EDITORS`              | 谁能增改删暗号：`member` 群成员都可以，`creator` 只有建群的人 | `member`        |
-| `FEY_REACTIONS_PER_USER_PER_TARGET` | 一个人在同一条内容上最多同时点几种表情，正整数                | `20`            |
-| `FEY_SUPER_REACTIONS_PER_DAY`       | 每人每天能发几次超级回应，正整数                              | `5`             |
-| `FEY_SUPER_REACTION_TIME_ZONE`      | 超级回应次数按哪个时区的 0 点恢复（IANA 时区名）              | `Asia/Shanghai` |
-| `FEY_SUPER_SEEN_PER_USER`           | 每人在服务器上最多留几条“看过的超级回应”，正整数              | `5000`          |
-| `FEY_SUPER_SEEN_DAYS`               | “看过的超级回应”留多少天，正整数                              | `365`           |
-| `FEY_LONG_PRESS_HINT_LIMIT`         | 新人“长按消息可以回应”提示在每个群最多显示几次，正整数        | `2`             |
+| 环境变量                            | 作用                                                                           | 默认值          |
+| ----------------------------------- | ------------------------------------------------------------------------------ | --------------- |
+| `FEY_CODEWORD_LIMIT`                | 每群最多几个暗号，正整数                                                       | `6`             |
+| `FEY_CODEWORD_EDITORS`              | 谁能增改删暗号：`member` 群成员都可以，`creator` 只有建群的人                  | `member`        |
+| `FEY_REACTIONS_PER_USER_PER_TARGET` | 一个人在同一条内容上最多同时点几种表情，正整数                                 | `20`            |
+| `FEY_SUPER_REACTIONS_LIMITED`       | 超级回应限不限每天的次数：`false` 不限（次数显示“∞”），`true` 按下一行的次数限 | `false`         |
+| `FEY_SUPER_REACTIONS_PER_DAY`       | 限次数时每人每天能发几次超级回应，正整数                                       | `5`             |
+| `FEY_SUPER_REACTION_TIME_ZONE`      | 超级回应次数按哪个时区的 0 点恢复（IANA 时区名）                               | `Asia/Shanghai` |
+| `FEY_SUPER_SEEN_PER_USER`           | 每人在服务器上最多留几条“看过的超级回应”，正整数                               | `5000`          |
+| `FEY_SUPER_SEEN_DAYS`               | “看过的超级回应”留多少天，正整数                                               | `365`           |
+| `FEY_LONG_PRESS_HINT_LIMIT`         | 新人“长按消息可以回应”提示在每个群最多显示几次，正整数                         | `2`             |
 
 后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
 

@@ -404,6 +404,7 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
         ? (document.querySelector('[data-ui="super-quota"]')?.closest<HTMLElement>(".row") ?? null)
         : null,
     });
+    // 还没读到、不限次数（remaining 为 null）都不算用完。
     const usedUp = () => (currentQuota()?.remaining ?? 1) <= 0;
     // 按下时次数还没读回来、蓄满松手前才读到今天用完了：不发出，和一开始就用完一样提示。
     let refused = false;
