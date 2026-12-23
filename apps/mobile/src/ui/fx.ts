@@ -466,6 +466,17 @@ function chipsOf(bar: HTMLElement): HTMLElement[] {
 }
 
 /**
+ * 和回应条那一行并排的评论入口（照片卡底行右边的评论数）：落点、次数气泡不越过它。
+ * 相纸的评论行在回应条下面另起一行（FEY-C-93），不挡这一行，不算。
+ */
+function commentsBeside(parts: BurstHost, line: Box): Box | null {
+  const element = parts.host.querySelector<HTMLElement>(".card__comments, .card__count");
+  if (!element) return null;
+  const comments = box(element);
+  return comments.w > 0 && comments.y < line.b && comments.b > line.y ? comments : null;
+}
+
+/**
  * 大表情的落点（设计说明第 2 节第 1 条）：
  * - 气泡旁边留白够宽（文字消息、评论）：落在留白里，别人的在右边，自己的在左边，最多越过气泡外沿 8px；
  * - 不够宽（照片卡占满一行）：落在回应条那一行最后一个表情后面的空处。
@@ -501,8 +512,8 @@ function landing(parts: BurstHost, target: HTMLElement | null): Landing {
   // 回应条那一行：最后一个表情后面，评论数前面。
   const lastChip = chips.at(-1) ?? box(parts.bar);
   const edges = { row: true, left: bubble.x + LABEL_INSET, right: bubble.r - LABEL_INSET, top, bottom };
-  const comments = parts.host.querySelector(".card__comments");
-  const limit = comments ? box(comments).x - 8 : bubble.r - 12;
+  const comments = commentsBeside(parts, lastChip);
+  const limit = comments ? comments.x - 8 : bubble.r - 12;
   const free = limit - lastChip.r - 8;
   const vertical = lastChip.h / 2 + 12;
   if (free >= 40) {
@@ -825,7 +836,7 @@ const EDGE = 6;
 /**
  * 次数气泡、暗号字幕在回应条那一行的位置（左上角）：
  * - 别人的消息、照片卡：放在按下的表情所在那一行最后一个按钮的右边；自己的消息放在第一个按钮的左边。
- * - 照片卡右边是“💬 N 条评论”，浮层不越过它（离它 8px），也不出卡片；放不下时贴着评论入口左边放，
+ * - 照片卡底行右边是评论数（相纸的评论行在下一行，不算），浮层不越过它（离它 8px），也不出卡片；放不下时贴着评论入口左边放，
  *   盖住的是后面几个表情按钮（不是内容），尽量不盖按下的那个（蓄力时它放大到 1.55 倍）。
  */
 function rowSpot(
@@ -845,9 +856,9 @@ function rowSpot(
   const lastChip = line.at(-1) ?? own;
   const card = parts?.host.classList.contains("card") ? box(parts.bubble) : null;
   if (parts?.mine && !card) return { spot: [Math.max(EDGE, first.x - ROW_GAP - width), y], clear: true };
-  const comments = parts?.host.querySelector(".card__comments");
+  const comments = parts ? commentsBeside(parts, own) : null;
   const left = card ? card.x + LABEL_INSET : EDGE;
-  const right = comments ? box(comments).x - ROW_GAP : card ? card.r - LABEL_INSET : viewport - EDGE;
+  const right = comments ? comments.x - ROW_GAP : card ? card.r - LABEL_INSET : viewport - EDGE;
   const after = lastChip.r + ROW_GAP;
   if (after + width <= right) return { spot: [after, y], clear: true };
   // 放不下：先贴着右边界，不盖按下的表情（放大后左右各多出约 0.3 倍宽）；再试按下的表情左边；
@@ -880,7 +891,7 @@ const overlapsY = (a: Box, b: Box) => a.y < b.b && a.b > b.y;
  * 1. 点的表情所在那一行：别人的消息、照片卡放在最后一个按钮右边；自己的消息先试第一个按钮左边，再试最后一个按钮右边；
  * 2. 回应条的其它行（先往下、再往上），同样只放在按钮外面的空处；
  * 3. 都放不下：在回应条下面新起一行（room 是这一行要撑开的高度），别人的、照片卡靠左，自己的靠右。
- * 不越过同一行里回应条后面的东西（照片卡的“💬 N 条评论”、评论的“回复”），照片卡上也不出卡片。
+ * 不越过同一行里回应条后面的东西（照片卡的评论数、评论的“回复”），照片卡上也不出卡片。
  */
 function taglineSpot(
   parts: BurstHost | null,

@@ -12,7 +12,7 @@ import { DRAG } from "./gestures.js";
 import { Icon } from "./Icon.js";
 
 /**
- * 一批照片（FEY-C-87，C-86 方案 B）的三种样子：聊天里叠放的相纸（PhotoStack）、照片墙和讨论页里左右滑（PhotoCarousel）、
+ * 一批照片（FEY-C-87，C-86 方案 B）的三种样子：聊天里叠放的相纸（stackLayers + BatchCount）、照片墙和讨论页里左右滑（PhotoCarousel）、
  * 发照片页上排顺序和去掉某张的格子（PhotoPicks）。只管样子和手势，照片地址由页面给。
  */
 
@@ -23,39 +23,19 @@ export interface BatchSlide {
   height?: number | undefined;
 }
 
-/**
- * 聊天里的一批：只显示第一张，后面露出 1～2 张相纸的边，右下角“N 张”。只有一张时就是那张照片本身。
- * children 叠在照片上（发送中的进度条）。
- */
-export function PhotoStack({
-  src,
-  width,
-  height,
-  alt,
-  count,
-  onLoad,
-  children,
-}: {
-  src: string;
-  width?: number | undefined;
-  height?: number | undefined;
-  alt: string;
-  count: number;
-  onLoad?: (() => void) | undefined;
-  children?: ReactNode;
-}) {
-  const image = <PhotoImage src={src} width={width} height={height} alt={alt} onLoad={onLoad} fit="bubble" />;
-  if (count < 2 && !children) return image;
+/** 聊天里一批照片的相纸后面叠几张（1～2）；只有一张时不叠，为 undefined。挂在相纸的 data-layers 上。 */
+export function stackLayers(count: number | undefined): 1 | 2 | undefined {
+  if (!count || count < 2) return undefined;
+  return count === 2 ? 1 : 2;
+}
+
+/** 聊天里一批照片右下角的“N 张”（压在第一张照片上）；只有一张时不显示。 */
+export function BatchCount({ count }: { count: number }) {
+  if (count < 2) return null;
   return (
-    <span className="photo-stack" data-layers={count < 2 ? undefined : Math.min(count - 1, 2)}>
-      {image}
-      {count < 2 ? null : (
-        <span className="photo-stack__count" aria-hidden="true">
-          <Icon name="stack" />
-          {count} 张
-        </span>
-      )}
-      {children}
+    <span className="photo-count" aria-hidden="true">
+      <Icon name="stack" />
+      {count} 张
     </span>
   );
 }

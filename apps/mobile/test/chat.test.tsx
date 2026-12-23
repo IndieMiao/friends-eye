@@ -225,13 +225,44 @@ describe("B1 群聊列表", () => {
   });
 });
 
-describe("聊天模式照片气泡的占位宽高（FEY-C-58）", () => {
-  it("按原图比例缩到最高 320；样式再按气泡宽度上限缩小，超长竖图到最窄宽度后裁切", () => {
-    expect(chatPhotoBox({ width: 1200, height: 900 })).toEqual({ width: 427, height: 320 });
-    expect(chatPhotoBox({ width: 900, height: 1200 })).toEqual({ width: 240, height: 320 });
-    expect(chatPhotoBox({ width: 600, height: 1800 })).toEqual({ width: 107, height: 320 });
-    // 没有宽高（异常数据）时按方图占位
-    expect(chatPhotoBox({ width: 0, height: 0 })).toEqual({ width: 320, height: 320 });
+describe("聊天里照片的大小（FEY-C-93，规范第 6.13 节）", () => {
+  it("先取照片区宽 260、高按比例；最矮 96、最高 240，缩窄不到 160 宽的长图用 160 × 240 从顶部显示", () => {
+    // 横图 4:3：260 宽，高按比例
+    expect(chatPhotoBox({ width: 1200, height: 900 })).toEqual({ width: 260, height: 195, long: false });
+    // 全景 3:1：比 96 还矮，用 96 高、左右居中裁
+    expect(chatPhotoBox({ width: 1500, height: 500 })).toEqual({ width: 260, height: 96, long: false });
+    // 比 240 还高：先缩窄让高 = 240，不裁
+    expect(chatPhotoBox({ width: 1000, height: 1000 })).toEqual({ width: 240, height: 240, long: false });
+    expect(chatPhotoBox({ width: 900, height: 1200 })).toEqual({ width: 180, height: 240, long: false });
+    // 高宽比正好 1.5：缩到 160 宽，还不算长图
+    expect(chatPhotoBox({ width: 1000, height: 1500 })).toEqual({ width: 160, height: 240, long: false });
+    // 9:16 竖图、手机长截图（9:19.5）：长图
+    expect(chatPhotoBox({ width: 900, height: 1600 })).toEqual({ width: 160, height: 240, long: true });
+    expect(chatPhotoBox({ width: 1170, height: 2532 })).toEqual({ width: 160, height: 240, long: true });
+    // 没有宽高（异常数据、本机预览还没下来）时按 4:3 占位
+    expect(chatPhotoBox({ width: 0, height: 0 })).toEqual({ width: 260, height: 195, long: false });
+  });
+});
+
+describe("聊天里的长图（FEY-C-93）", () => {
+  it("手机长截图按 160 × 240 从顶部显示，左下角“长图”；点开讨论页是不限高的完整原图", async () => {
+    const tall = { ...P1, thumb: { width: 390, height: 844 }, full: { width: 1170, height: 2532 } };
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": { body: { items: [photoItem(tall, "i1", T0)], hasMore: false } },
+      "GET /api/groups/g1/photos/p1": { body: { ...DISCUSSION, photo: { ...DISCUSSION.photo, ...tall } } },
+      "GET /api/me/sent-entries": { body: { entries: [] } },
+    });
+    openAt("/groups/g1");
+    const image = (await screen.findByRole("img", { name: /小满 的照片/ })) as HTMLImageElement;
+    expect([image.getAttribute("width"), image.getAttribute("height")]).toEqual(["160", "240"]);
+    expect(image.dataset.top).toBe("true");
+    expect(within(image.closest(".paper__frame") as HTMLElement).getByText("长图")).toBeTruthy();
+    fireEvent.click(image.closest(".message__photo") as HTMLElement);
+    const full = (await screen.findByRole("img", { name: /小满 的照片/ })) as HTMLImageElement;
+    await waitFor(() => expect(full.getAttribute("src")).toBe("/api/groups/g1/photos/p1/image/full"));
+    expect(full.dataset.fit).toBe("full");
   });
 });
 
@@ -241,6 +272,7 @@ describe("B2 群聊时间线", () => {
       "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
       "GET /api/me": ME,
       "GET /api/groups/g1/messages": TIMELINE_G1,
+      "GET /api/groups/g1/photos/p1": { body: DISCUSSION },
     });
     openAt("/groups/g1");
     await screen.findByText("我十点半才下班 😭");
@@ -251,18 +283,28 @@ describe("B2 群聊时间线", () => {
     expect(image.getAttribute("src")).toBe("/api/groups/g1/photos/p1/image/thumb");
     expect(image.alt).toBe("小满 的照片：十点吃面吗？这家开到两点。");
     expect(within(card).getByText("十点吃面吗？这家开到两点。")).toBeTruthy();
-    const comments = within(card).getByRole("link", { name: "💬 2 条评论" });
+    // 相纸底部一行评论：评论图标 + 最新一条 + 条数，整行进讨论页（FEY-C-93）
+    const comments = await within(card).findByRole("link", {
+      name: "2 条评论，最新 小鹿：还按营业时间分好了组。",
+    });
     expect(comments.getAttribute("href")).toBe("/groups/g1/photos/p1");
+    expect(comments.querySelector(".card__comments-latest")?.textContent).toBe(
+      "小鹿 回复 阿哲：还按营业时间分好了组。",
+    );
+    expect(comments.querySelector(".card__comments-count")?.textContent).toBe("2");
     expect(within(card).queryByText(/她每次都说/)).toBeNull();
-    // 聊天模式里照片是气泡（FEY-C-58）：自己发的靠右、不带名字；照片按原图比例缩到最高 320 占位，配文在图下方。
+    // 聊天里照片是一张相纸（FEY-C-93）：自己发的靠右、不带名字；照片按 chatPhotoBox 定宽高，配文是相纸里的正文。
     expect(card.classList.contains("message")).toBe(true);
     expect(card.hasAttribute("data-mine")).toBe(true);
     expect(card.querySelector(".message__author")).toBeNull();
-    expect(image.dataset.fit).toBe("bubble");
-    expect([image.getAttribute("width"), image.getAttribute("height")]).toEqual(["427", "320"]);
+    expect(image.dataset.fit).toBe("chat");
+    expect([image.getAttribute("width"), image.getAttribute("height")]).toEqual(["260", "195"]);
+    const paper = image.closest(".paper") as HTMLElement;
+    expect(paper.contains(comments)).toBe(true);
     const photoBubble = image.closest(".message__photo") as HTMLElement;
     expect(photoBubble.getAttribute("href")).toBe("/groups/g1/photos/p1");
-    expect(within(photoBubble).getByText("十点吃面吗？这家开到两点。")).toBeTruthy();
+    const caption = within(photoBubble).getByText("十点吃面吗？这家开到两点。");
+    expect(caption.classList.contains("paper__caption")).toBe(true);
     expect(photoBubble.contains(comments)).toBe(false);
     // 自己发的靠右、不带名字；别人的带名字。没有回应的内容下面什么都没有，不显示 🙂＋（FEY-C-27）。
     expect(screen.getByText("那就十点半，等你").closest(".message")?.hasAttribute("data-mine")).toBe(true);
@@ -294,7 +336,9 @@ describe("B2 群聊时间线", () => {
     expect(await screen.findByText("我也去")).toBeTruthy();
     // 新消息超过一页时接着拉完。
     expect(await screen.findByText("我晚点到")).toBeTruthy();
-    expect(server.calls.slice(-2).map((call) => call.url)).toEqual([
+    // 照片的评论行回到前台时也重读讨论，这里只看时间线的补拉。
+    const pulls = server.calls.filter((call) => call.url.startsWith("/api/groups/g1/messages"));
+    expect(pulls.slice(-2).map((call) => call.url)).toEqual([
       "/api/groups/g1/messages?after=i3",
       "/api/groups/g1/messages?after=i4",
     ]);
@@ -616,7 +660,7 @@ describe("C 拍照、配文、选群发送", () => {
     // 发出去以后仍是自己的照片气泡，靠右
     expect(card.dataset.ui).toBe("photo-bubble");
     expect(card.hasAttribute("data-mine")).toBe(true);
-    expect(within(card).getByRole("link", { name: "💬 评论" })).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "评论" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     // 配文草稿发出去以后就清掉了。
     expect(window.localStorage.getItem(`fey.draft.${draftKeys.compose}`)).toBeNull();
@@ -831,7 +875,7 @@ describe("一次发几张照片（FEY-C-87）", () => {
     expect(within(card).getByText("3 张")).toBeTruthy();
     const image = within(card).getByRole("img");
     expect(image.getAttribute("src")).toBe("/api/groups/g1/photos/u-a/image/thumb");
-    expect(image.closest(".photo-stack")?.getAttribute("data-layers")).toBe("2");
+    expect(image.closest(".paper-stack")?.getAttribute("data-layers")).toBe("2");
     expect(screen.queryByRole("list", { name: "这批照片" })).toBeNull();
   });
 

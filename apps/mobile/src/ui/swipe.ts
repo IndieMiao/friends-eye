@@ -244,7 +244,7 @@ export function useSwipeBack(back: { mayLeave: () => boolean; leave: () => void 
 // ---------- 左右滑切换（群聊的聊天 / 照片墙） ----------
 
 /** 左右滑切换不在这些地方起手：导航栏（切换条自己能点）、入口栏、底部输入条、右下角的主操作。 */
-const SWITCH_OUTSIDE = "[data-shell='navbar'], [data-shell='tabbar'], .page-footer, .floating-action";
+const SWITCH_OUTSIDE = "[data-shell='navbar'], [data-shell='tabbar'], .page-footer, .fab";
 
 /** 别的跟手手势正在走（右滑返回、下拉刷新）。 */
 function otherDragActive(): boolean {

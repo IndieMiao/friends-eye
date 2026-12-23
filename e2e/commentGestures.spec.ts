@@ -195,9 +195,9 @@ test("评论气泡和照片墙评论缩略关掉系统选字和长按菜单", as
   expect(await computed(theirs)).toEqual(expected);
   await page.keyboard.press("Escape");
   await settleAfterClose(page, before);
-  // 缩略整块（链接）关掉系统菜单；touch-action 不继承，但浏览器按祖先的取交集，所以量在整块上。
+  // 相纸评论行整行（链接，FEY-C-93）关掉系统菜单；touch-action 不继承，但浏览器按祖先的取交集，所以量在整行上。
   const { line } = await openWall(page);
-  const list = page.locator(".wall-comments__list", { has: line });
+  const list = page.locator(".card__comments", { has: line });
   expect({ ...(await computed(list)), prevented: true }).toEqual(expected);
   await page.keyboard.press("Escape");
   expect((await computed(line)).prevented).toBe(true);

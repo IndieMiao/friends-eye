@@ -326,7 +326,13 @@ test("照片上蓄力：次数气泡不盖住评论入口；自己发暗号时�
   await page.waitForTimeout(700);
   const [pill, link] = await Promise.all([page.locator(".fx-pill").boundingBox(), comments.boundingBox()]);
   if (!pill || !link) throw new Error("没有次数气泡或评论入口");
-  expect(pill.x + pill.width).toBeLessThanOrEqual(link.x);
+  // 相纸的评论行在回应条下面另起一行（FEY-C-93）：次数气泡和它不相交
+  const apart =
+    pill.x + pill.width <= link.x ||
+    link.x + link.width <= pill.x ||
+    pill.y + pill.height <= link.y ||
+    link.y + link.height <= pill.y;
+  expect(apart).toBe(true);
   await page.mouse.move(fireBox.x + 120, fireBox.y - 120, { steps: 4 });
   await page.mouse.up();
   await expect(page.locator(".fx-pill")).toHaveCount(0);

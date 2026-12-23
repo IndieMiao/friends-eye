@@ -6,7 +6,14 @@
 export const THEME_BACKGROUND = "#ffffff";
 
 /**
- * 聊天模式里照片的最高高度（px）：照片按原图比例缩到这个高度来占位，再由样式按气泡宽度上限缩小（FEY-C-58）。
- * 必须和 tokens.css 里的 --chat-photo-max-height 一致（有单测核对）。
+ * 聊天里照片的尺寸（px，规范第 6.13 节，FEY-C-93）：相纸宽、相纸内边距（照片区宽 = 相纸宽 − 2 × 内边距），
+ * 照片最高、最矮，长图（缩窄到不足这个宽度时）的宽。页面按这些值算出每张照片的宽高（chatPhotoBox）。
+ * 必须和 tokens.css 里的 --photo-card-width、--paper-padding、--photo-chat-* 一致（有单测核对）。
  */
-export const CHAT_PHOTO_MAX_HEIGHT = 320;
+export const CHAT_PHOTO = {
+  cardWidth: 272,
+  padding: 6,
+  maxHeight: 240,
+  minHeight: 96,
+  longWidth: 160,
+} as const;

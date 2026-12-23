@@ -73,8 +73,6 @@
   --color-veil: rgba(255, 255, 255, 0.72);
   /* 照片上传进度条的轨（白 60%，进度用主色） */
   --color-progress-track: rgba(255, 255, 255, 0.6);
-  /* 压在照片上的小标签底：一批照片的“N 张”“1/N”（FEY-C-87），白字 */
-  --color-photo-tag: rgba(17, 17, 20, 0.62);
   /* 超级回应：细圈、✦ 角标底、次数点（原金色改主色） */
   --color-super: #3a7d5f;
   /* 只给表情粒子用 */
@@ -105,6 +103,8 @@
   --color-fx-wood: #d9a066;
   /* 表情粒子（白色在白底上看不见，改银灰） */
   --color-fx-white: #c9ccd3;
+  /* 照片上的“长图”标签底，也是一批照片的“N 张”“1/N”和选照片格子上 ✕ 的底（FEY-C-87），白字；叠在纯白照片上最差 4.9（FEY-C-93） */
+  --color-photo-tag: rgba(17, 17, 20, 0.62);
   /* 可见范围预览整页底（暖纸色，和本人视图区分） */
   --color-bg-preview: #f9f6f1;
   /* 可见范围预览的导航栏 */
@@ -182,7 +182,7 @@
   --shadow-3: 0 0 0 0.5px var(--color-border), 0 12px 36px rgba(17, 17, 20, 0.13);
   /* 长按时浮起的那条消息 */
   --shadow-lift: 0 12px 32px rgba(17, 17, 20, 0.14);
-  /* 叠放的相纸（聊天里一批照片后面那几张）、拖动中的照片 */
+  /* 照片相纸：0.5 border 描边 + 轻阴影（FEY-C-93）；聊天里一批照片后面叠着的相纸也用它（FEY-C-87） */
   --shadow-paper: 0 0 0 0.5px var(--color-border), 0 4px 16px rgba(17, 17, 20, 0.07);
   --z-bar: 40;
   --z-veil: 60;
@@ -279,13 +279,23 @@
   --viewfinder-aspect: 3 / 4;
   --photo-max-height: 480px;
   /*
-   * 聊天模式的照片气泡（FEY-C-58）：气泡最宽占内容区的比例和上限，照片最高多少；
-   * 照片按原图比例缩小，超长的竖图缩到最窄宽度后上下居中裁切。改最高值时同步 theme.ts 的 CHAT_PHOTO_MAX_HEIGHT。
+   * 照片相纸（规范第 6.13 节，FEY-C-93 方案 B）：相纸最宽 272、内边距 6（照片区宽 260），照片圆角 14。
+   * 聊天里照片高按原图比例，最矮 96（左右居中裁）、最高 240；先缩窄让高 = 240，缩到不足 160 宽的（高宽比 > 1.5，
+   * 长图）用 160 × 240，从顶部显示。改这几个值时同步 theme.ts 的 CHAT_PHOTO（有单测核对）。
    */
-  --chat-photo-max-share: 0.65;
-  --chat-photo-max-width: 260px;
-  --chat-photo-max-height: 320px;
-  --chat-photo-min-width: 128px;
+  --photo-card-width: 272px;
+  --paper-padding: 6px;
+  --radius-photo: 14px;
+  --photo-chat-max-height: 240px;
+  --photo-chat-min-height: 96px;
+  --photo-chat-long-width: 160px;
+  /* 照片墙右下角的发照片圆钮 56（往下滚时缩成 44），线条相机 26；离右 20、离底 34；列表底部再多留 22 */
+  --fab-size: 56px;
+  --fab-size-compact: 44px;
+  --fab-icon-size: 26px;
+  --fab-right: 20px;
+  --fab-bottom: 34px;
+  --fab-clearance: 22px;
   /*
    * 一批照片（FEY-C-87，C-86 方案 B）：聊天里叠放，后面的相纸往外露 --photo-stack-offset、转 −4° / 3°；
    * 照片墙和讨论页里左右滑，右边露出下一张 --photo-batch-peek。

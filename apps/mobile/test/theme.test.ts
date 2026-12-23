@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CHAT_PHOTO_MAX_HEIGHT, THEME_BACKGROUND } from "../src/theme/theme.js";
+import { CHAT_PHOTO, THEME_BACKGROUND } from "../src/theme/theme.js";
 import { DRAG } from "../src/ui/gestures.js";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -111,8 +111,13 @@ describe("浅色主题与设计变量", () => {
     expect(html).toContain("%FEY_THEME_BACKGROUND%");
   });
 
-  it("聊天模式照片的最高高度和 theme.ts 一致（FEY-C-58）", () => {
-    expect(/--chat-photo-max-height:\s*([^;]+);/.exec(tokens)?.[1]).toBe(`${CHAT_PHOTO_MAX_HEIGHT}px`);
+  it("聊天照片相纸的尺寸和 theme.ts 一致（FEY-C-93）", () => {
+    const value = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(tokens)?.[1];
+    expect(value("photo-card-width")).toBe(`${CHAT_PHOTO.cardWidth}px`);
+    expect(value("paper-padding")).toBe(`${CHAT_PHOTO.padding}px`);
+    expect(value("photo-chat-max-height")).toBe(`${CHAT_PHOTO.maxHeight}px`);
+    expect(value("photo-chat-min-height")).toBe(`${CHAT_PHOTO.minHeight}px`);
+    expect(value("photo-chat-long-width")).toBe(`${CHAT_PHOTO.longWidth}px`);
   });
 
   it("页面和组件样式都从 styles.css 引入设计变量", () => {
@@ -184,6 +189,8 @@ describe("浅色主题与设计变量", () => {
       ["color-on-accent", "color-danger-pressed"],
       // 超级回应的角标底
       ["color-on-accent", "color-super"],
+      // 照片上的“长图”标签（半透明底按叠在纯白照片上算，FEY-C-93）
+      ["color-on-accent", "color-photo-tag"],
       // 没有照片的头像：白色首字
       ["color-on-accent", "color-avatar-me"],
       ["color-on-accent", "color-avatar-1"],

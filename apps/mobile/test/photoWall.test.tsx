@@ -21,7 +21,7 @@ import {
   saveViewAnchor,
   saveWallSeen,
 } from "../src/state/groupView.js";
-import { resetOutbox } from "../src/state/outbox.js";
+import { queuePhotos, resetOutbox } from "../src/state/outbox.js";
 import { GESTURE } from "../src/ui/gestures.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -155,6 +155,22 @@ async function openWall() {
   return screen.findByText("十点吃面吗？这家开到两点。");
 }
 
+/** 相纸底部的评论行（FEY-C-93）：整行是去讨论页的链接。 */
+const commentRow = (card: HTMLElement) => card.querySelector(".card__comments") as HTMLAnchorElement;
+
+/** 卡头 ⋯ 打开操作面板点“回复”：照片墙底部弹出这张照片的评论输入条。 */
+async function writeComment(card: HTMLElement) {
+  fireEvent.click(within(card).getByRole("button", { name: "更多操作" }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "操作" })).getByRole("button", { name: /回复/ }));
+  return screen.findByLabelText("写评论");
+}
+
+const NO_ROSTER = (id: string) => ({
+  [`GET /api/groups/g1/reactions/photo/${id}`]: {
+    body: { target: { type: "photo", id }, closed: false, removedEmojis: [], canManage: false, groups: [] },
+  },
+});
+
 beforeEach(() => {
   window.scrollTo = vi.fn();
   window.scrollBy = vi.fn();
@@ -207,7 +223,12 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(posts.map((node) => node.dataset.photoId)).toEqual(["p1", "p2"]);
     // 照片墙平时不放输入框，右下角“发照片”进发照片，已选好本群。
     expect(screen.queryByLabelText("发消息")).toBeNull();
-    expect(screen.getByRole("link", { name: "📷 发照片" }).getAttribute("href")).toBe("/camera/compose?group=g1");
+    // 右下角 56 的圆形主色按钮，只有线条相机图标，读屏念“发照片”，没有 emoji（FEY-C-93）。
+    const fab = screen.getByRole("link", { name: "发照片" });
+    expect(fab.getAttribute("href")).toBe("/camera/compose?group=g1");
+    expect(fab.classList.contains("fab")).toBe(true);
+    expect(fab.textContent).toBe("");
+    expect(fab.querySelector("svg.icon")).toBeTruthy();
     expect(server.calls.some((call) => call.url === WALL)).toBe(true);
     // 再进群回到照片墙；没切换过的群仍是聊天。
     cleanup();
@@ -220,7 +241,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(screen.getByLabelText("发消息")).toBeTruthy();
   });
 
-  it("每条有发布人、时间、配文、大图、回应条和最新两条评论；超过两条写“共 N 条评论 ›”；没有回应的不显示 🙂＋", async () => {
+  it("每条是卡头和一张相纸：大图、配文、回应条、评论行（评论图标 + 最新一条 + 条数）；没有单独的“写评论”，没有回应的不显示 🙂＋", async () => {
     serve();
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
@@ -229,33 +250,40 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     const image = within(noodles).getByRole("img") as HTMLImageElement;
     expect(image.getAttribute("src")).toBe("/api/groups/g1/photos/p1/image/thumb");
     expect(image.alt).toBe("小满 的照片：十点吃面吗？这家开到两点。");
-    const strip = noodles.querySelector(".reactions") as HTMLElement;
+    // 卡头在相纸外面，照片、配文、回应条、评论行在相纸里（FEY-C-93 方案 B）。
+    const paper = noodles.querySelector(".paper") as HTMLElement;
+    expect(paper.contains(noodles.querySelector(".card__meta"))).toBe(false);
+    expect(paper.contains(image)).toBe(true);
+    expect(within(paper).getByText("十点吃面吗？这家开到两点。").classList.contains("paper__caption")).toBe(true);
+    const strip = paper.querySelector(".reactions") as HTMLElement;
     expect(
       within(strip)
         .getAllByRole("button")
         .map((chip) => chip.textContent),
     ).toEqual(["🥢 3", "🔥 2", "🙂＋"]);
-    const list = await within(noodles).findByRole("link", { name: /共 3 条评论/ });
-    expect(list.getAttribute("href")).toBe("/groups/g1/photos/p1");
-    // 最新两条，按时间从早到晚；回复写明回谁。
-    expect(Array.from(list.querySelectorAll(".wall-comments__text")).map((line) => line.textContent)).toEqual([
-      "阿哲：她每次都说随便吃，收藏夹里有 47 家面馆。",
-      "小鹿 回复 阿哲：还按营业时间分好了组。",
-    ]);
-    expect(within(noodles).queryByText(/第一个到/)).toBeNull();
+    // 评论行：最新一条（回复写明回谁）和条数，整行去讨论页。
+    const row = await within(paper).findByRole("link", { name: "3 条评论，最新 小鹿：还按营业时间分好了组。" });
+    expect(row).toBe(commentRow(noodles));
+    expect(row.getAttribute("href")).toBe("/groups/g1/photos/p1");
+    expect(row.querySelector(".card__comments-latest")?.textContent).toBe("小鹿 回复 阿哲：还按营业时间分好了组。");
+    expect(row.querySelector(".card__comments-count")?.textContent).toBe("3");
+    expect(within(noodles).queryByText(/第一个到|她每次都说/)).toBeNull();
+    expect(within(noodles).queryByText(/写评论/)).toBeNull();
     const skewers = post("老板说明天不出摊");
     expect(within(skewers).getByText("阿哲（我）")).toBeTruthy();
     expect(skewers.querySelector(".reactions")).toBeNull();
     expect(within(skewers).queryByText("🙂＋")).toBeNull();
-    expect(within(skewers).queryByText(/条评论/)).toBeNull();
-    expect(within(skewers).getByRole("button", { name: "写评论…" })).toBeTruthy();
+    // 没有评论：只写“评论”，不写条数。
+    expect(commentRow(skewers).getAttribute("aria-label")).toBe("评论");
+    expect(commentRow(skewers).textContent).toBe("评论");
+    expect(within(skewers).queryByText(/写评论/)).toBeNull();
   });
 
   it("单击配文或大图进同一个讨论页；评论缩略是去讨论页的链接，不响应双击", async () => {
     const server = serve();
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
-    const list = await within(noodles).findByRole("link", { name: /共 3 条评论/ });
+    const list = await within(noodles).findByRole("link", { name: /^3 条评论/ });
     expect(list.hasAttribute("data-pressing")).toBe(false);
     expect(list.onpointerdown).toBeNull();
     // 双击评论缩略不快速回应。
@@ -276,7 +304,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     const server = serve();
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
-    fireEvent.click(await within(noodles).findByRole("link", { name: /共 3 条评论/ }));
+    fireEvent.click(await within(noodles).findByRole("link", { name: /^3 条评论，最新/ }));
     expect(window.location.pathname).toBe("/groups/g1/photos/p1");
     const first = (await screen.findByText("第一个到")).closest(".comment") as HTMLElement;
     const reply = within(first).getByRole("button", { name: "回复" });
@@ -290,22 +318,105 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(quoted()).toBe("回复 阿琪：第一个到");
   });
 
-  it("评论缩略还没读到：评论不超过两条的不写“共 N 条评论 ›”，超过两条的照写", async () => {
-    const two = { ...SKEWERS, commentCount: 2 };
+  it("评论行的最新一条还没读到：先写“评论”和条数，读到以后换成最新一条", async () => {
     serve({
-      [`GET ${WALL}`]: { body: { items: [photoItem(two), photoItem(NOODLES)], hasMore: false } },
       "GET /api/groups/g1/photos/p1": "network",
       "GET /api/groups/g1/photos/p2": "network",
     });
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
-    expect(within(noodles).getByRole("link", { name: "共 3 条评论 ›" }).getAttribute("href")).toBe(
-      "/groups/g1/photos/p1",
+    const row = within(noodles).getByRole("link", { name: "3 条评论" });
+    expect(row.getAttribute("href")).toBe("/groups/g1/photos/p1");
+    expect(row.textContent).toBe("评论3");
+    expect(commentRow(post("老板说明天不出摊")).textContent).toBe("评论");
+  });
+
+  it("发照片按钮往下滚时缩小（data-compact），往上滚、回到顶部恢复；手指抖一下不变", async () => {
+    serve();
+    await openWall();
+    const fab = screen.getByRole("link", { name: "发照片" });
+    let y = 0;
+    const scrollY = vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+    const scrollTo = (next: number) => {
+      y = next;
+      fireEvent.scroll(window);
+    };
+    scrollTo(4);
+    expect(fab.hasAttribute("data-compact")).toBe(false);
+    scrollTo(200);
+    expect(fab.hasAttribute("data-compact")).toBe(true);
+    scrollTo(196);
+    expect(fab.hasAttribute("data-compact")).toBe(true);
+    scrollTo(120);
+    expect(fab.hasAttribute("data-compact")).toBe(false);
+    scrollTo(400);
+    expect(fab.hasAttribute("data-compact")).toBe(true);
+    scrollTo(0);
+    expect(fab.hasAttribute("data-compact")).toBe(false);
+    scrollY.mockRestore();
+  });
+
+  it("长图（高宽比 > 1.5）在照片墙从顶部显示，左下角写“长图”；普通照片没有", async () => {
+    const tall = info("p5", XIAOLU, "这关终于过了", "2026-12-20T14:00:00.000Z", {
+      thumb: { width: 390, height: 844 },
+      full: { width: 1170, height: 2532 },
+    });
+    serve({
+      [`GET ${WALL}`]: { body: { items: [...TIMELINE, photoItem(tall)], hasMore: false } },
+      "GET /api/groups/g1/photos/p5": discussion(tall, []),
+    });
+    await openWall();
+    const shot = post("这关终于过了");
+    expect((within(shot).getByRole("img") as HTMLImageElement).dataset.top).toBe("true");
+    expect(within(shot).getByText("长图")).toBeTruthy();
+    const noodles = post("十点吃面吗？这家开到两点。");
+    expect((within(noodles).getByRole("img") as HTMLImageElement).dataset.top).toBeUndefined();
+    expect(within(noodles).queryByText("长图")).toBeNull();
+  });
+
+  it("照片墙里正在发、没发出去的照片也是相纸：卡头在相纸外，照片和配文在相纸里，上传进度和失败重试在相纸底部", async () => {
+    // 上传一直不回：停在“上传中”；再换成马上失败的，看“没发出去”。
+    const requests: { fail: () => void }[] = [];
+    class HangingXhr {
+      readonly upload = new EventTarget();
+      private readonly events = new EventTarget();
+      status = 0;
+      responseText = "";
+      withCredentials = false;
+      open() {}
+      setRequestHeader() {}
+      addEventListener(type: string, listener: EventListener) {
+        this.events.addEventListener(type, listener);
+      }
+      send() {
+        requests.push({ fail: () => this.events.dispatchEvent(new Event("error")) });
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", HangingXhr);
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = vi.fn();
+    serve();
+    await openWall();
+    act(() => {
+      queuePhotos("g1", [new Blob(["x"], { type: "image/jpeg" })], "上传中的这张");
+    });
+    const pending = (await screen.findByText("上传中的这张")).closest("[data-ui='wall-post']") as HTMLElement;
+    expect(pending.dataset.state).toBe("sending");
+    const paper = pending.querySelector(".paper") as HTMLElement;
+    expect(paper).toBeTruthy();
+    expect(paper.contains(pending.querySelector(".card__meta"))).toBe(false);
+    expect(within(pending).getByText("阿哲（我）")).toBeTruthy();
+    expect(within(paper).getByRole("img", { name: "阿哲 的照片：上传中的这张" }).getAttribute("src")).toBe(
+      "blob:preview",
     );
-    const skewers = post("老板说明天不出摊");
-    expect(within(skewers).queryByText(/条评论/)).toBeNull();
-    expect(skewers.querySelector(".wall-comments__list")).toBeNull();
-    expect(within(skewers).getByRole("button", { name: "写评论…" })).toBeTruthy();
+    expect(within(paper).getByText("上传中的这张").classList.contains("paper__caption")).toBe(true);
+    expect(within(paper).getByText("上传中 0%")).toBeTruthy();
+    expect(paper.querySelector(".message__progress")).toBeTruthy();
+    await act(async () => {
+      requests[0]?.fail();
+    });
+    expect((await within(paper).findByRole("alert")).textContent).toBe("⚠ 没发出去");
+    expect(within(paper).getByRole("button", { name: "重试" })).toBeTruthy();
   });
 
   it("卡头：头像、名字、时间一行，右边 ⋯ 打开和长按同一个操作面板（FEY-C-10 A1，规范第 6.5 节）", async () => {
@@ -359,55 +470,52 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it("“写评论…”在底部弹出输入条，草稿和讨论页同一份；发出去马上出现在缩略里，评论数加一，不离开照片墙", async () => {
+  it("面板里“回复”在底部弹出输入条，草稿和讨论页同一份；发出去马上成为评论行里最新一条，评论数加一，不离开照片墙", async () => {
     const mine = comment("c9", AZHE, "我也去", "2026-12-20T13:20:00.000Z");
-    const server = serve({ "POST /api/groups/g1/photos/p1/comments": { status: 201, body: mine } });
+    const server = serve({ "POST /api/groups/g1/photos/p1/comments": { status: 201, body: mine }, ...NO_ROSTER("p1") });
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
-    await within(noodles).findByRole("link", { name: /共 3 条评论/ });
-    fireEvent.click(within(noodles).getByRole("button", { name: "写评论…" }));
-    expect(screen.queryByRole("link", { name: "📷 发照片" })).toBeNull();
-    fireEvent.change(screen.getByLabelText("写评论"), { target: { value: "我也去" } });
+    await within(noodles).findByRole("link", { name: /^3 条评论，最新/ });
+    const input = await writeComment(noodles);
+    expect(screen.queryByRole("link", { name: "发照片" })).toBeNull();
+    fireEvent.change(input, { target: { value: "我也去" } });
     expect(readDraft(draftKeys.comment("g1", "p1"))).toEqual({ text: "我也去", replyTo: null });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     // 发出后输入条收起，发照片回来；草稿清掉。
     expect(screen.queryByLabelText("写评论")).toBeNull();
-    expect(screen.getByRole("link", { name: "📷 发照片" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "发照片" })).toBeTruthy();
     expect(readDraft(draftKeys.comment("g1", "p1"))).toBeNull();
-    const list = await within(noodles).findByRole("link", { name: /共 4 条评论/ });
-    expect(Array.from(list.querySelectorAll(".wall-comments__text")).map((line) => line.textContent)).toEqual([
-      "小鹿 回复 阿哲：还按营业时间分好了组。",
-      "阿哲：我也去",
-    ]);
+    const row = await within(noodles).findByRole("link", { name: "4 条评论，最新 阿哲：我也去" });
+    expect(row.querySelector(".wall-comments__text")?.textContent).toBe("阿哲 我也去");
     const post_ = server.calls.find((call) => call.key === "POST /api/groups/g1/photos/p1/comments");
     expect(post_?.body).toMatchObject({ text: "我也去" });
     expect(post_?.body?.replyTo).toBeUndefined();
     expect(window.location.pathname).toBe("/groups/g1");
   });
 
-  it("发评论失败：那条留在缩略里原位“没发出去 重试”；✕ 收起输入条，没发出的字留作草稿", async () => {
+  it("发评论失败：那条在评论行下面原位“没发出去 重试”；✕ 收起输入条，没发出的字留作草稿", async () => {
     const mine = comment("c9", AZHE, "我也去", "2026-12-20T13:20:00.000Z");
-    serve({ "POST /api/groups/g1/photos/p2/comments": ["network", { status: 201, body: { ...mine, photoId: "p2" } }] });
+    serve({
+      "POST /api/groups/g1/photos/p2/comments": ["network", { status: 201, body: { ...mine, photoId: "p2" } }],
+      ...NO_ROSTER("p2"),
+    });
     await openWall();
     const skewers = post("老板说明天不出摊");
-    fireEvent.click(within(skewers).getByRole("button", { name: "写评论…" }));
-    fireEvent.change(screen.getByLabelText("写评论"), { target: { value: "我也去" } });
+    fireEvent.change(await writeComment(skewers), { target: { value: "我也去" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     const failed = await within(skewers).findByRole("alert");
     expect(failed.textContent).toBe("⚠ 没发出去");
     const line = failed.closest(".wall-comments__line") as HTMLElement;
-    expect(line.querySelector(".wall-comments__text")?.textContent).toBe("阿哲：我也去");
+    expect(line.querySelector(".wall-comments__text")?.textContent).toBe("阿哲 我也去");
     fireEvent.click(within(line).getByRole("button", { name: "重试" }));
     await waitFor(() => expect(within(skewers).queryByRole("alert")).toBeNull());
     const sent = within(skewers).getByRole("link", { name: /我也去/ });
-    expect(sent.querySelector(".wall-comments__text")?.textContent).toBe("阿哲：我也去");
+    expect(sent.querySelector(".wall-comments__text")?.textContent).toBe("阿哲 我也去");
     // ✕ 收起：没发的字留着，下次打开还在。
-    fireEvent.click(within(skewers).getByRole("button", { name: "写评论…" }));
-    fireEvent.change(screen.getByLabelText("写评论"), { target: { value: "明天呢" } });
+    fireEvent.change(await writeComment(skewers), { target: { value: "明天呢" } });
     fireEvent.click(screen.getByRole("button", { name: "收起评论" }));
     expect(screen.queryByLabelText("写评论")).toBeNull();
-    fireEvent.click(within(skewers).getByRole("button", { name: "写评论…" }));
-    expect((screen.getByLabelText("写评论") as HTMLInputElement).value).toBe("明天呢");
+    expect(((await writeComment(skewers)) as HTMLInputElement).value).toBe("明天呢");
   });
 
   it("切回聊天模式：同一张照片的评论数以服务器为准，和照片墙里一样", async () => {
@@ -415,19 +523,28 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     const after = TIMELINE.map((item) =>
       item.kind === "photo" && item.photo.id === "p1" ? { ...item, photo: { ...item.photo, commentCount: 4 } } : item,
     );
+    const threads = [
+      { ...C1, replies: [] },
+      { ...C2, replies: [C3] },
+    ];
     serve({
       "POST /api/groups/g1/photos/p1/comments": { status: 201, body: mine },
       "GET /api/groups/g1/messages": { body: { items: after, hasMore: false } },
+      // 第一次读讨论在照片墙里，发出去以后聊天里再读到的已经带上这一条。
+      "GET /api/groups/g1/photos/p1": [
+        discussion(NOODLES, threads),
+        discussion({ ...NOODLES, commentCount: 4 }, [...threads, { ...mine, replies: [] }]),
+      ],
+      ...NO_ROSTER("p1"),
     });
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
-    await within(noodles).findByRole("link", { name: /共 3 条评论/ });
-    fireEvent.click(within(noodles).getByRole("button", { name: "写评论…" }));
-    fireEvent.change(screen.getByLabelText("写评论"), { target: { value: "我也去" } });
+    await within(noodles).findByRole("link", { name: /^3 条评论/ });
+    fireEvent.change(await writeComment(noodles), { target: { value: "我也去" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
-    await within(noodles).findByRole("link", { name: /共 4 条评论/ });
+    await within(noodles).findByRole("link", { name: /^4 条评论/ });
     fireEvent.click(mode("聊天"));
-    expect(await screen.findByRole("link", { name: "💬 4 条评论" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "4 条评论，最新 阿哲：我也去" })).toBeTruthy();
   });
 
   it("照片加载失败：只在那张图位“图片没加载出来 ↻ 重试”，点了只重载这一张；配文、回应照常", async () => {
@@ -467,7 +584,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     openAt("/groups/g1");
     expect(await screen.findByText("还没有照片")).toBeTruthy();
     expect(server.calls.some((call) => call.url.includes("before=m5"))).toBe(true);
-    expect(screen.getByRole("link", { name: "📷 发照片" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "发照片" })).toBeTruthy();
     expect(mode("聊天")).toBeTruthy();
   });
 
