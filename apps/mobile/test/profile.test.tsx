@@ -52,6 +52,7 @@ const P1: PhotoInfo = {
   createdAt: T0,
   full: { width: 2560, height: 1920 },
   thumb: { width: 480, height: 360 },
+  images: [{ id: "p1", full: { width: 2560, height: 1920 }, thumb: { width: 480, height: 360 } }],
   commentCount: 2,
   reactions: NO_REACTIONS,
 };

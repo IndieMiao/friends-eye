@@ -11,9 +11,11 @@ import {
   type PhotoDiscussionResponse,
   type PhotoFeedQuery,
   type PhotoFeedResponse,
+  type PhotoUploadResponse,
   type PhotoVariant,
   REACTION_DEFAULTS,
   type SendMessageRequest,
+  type SendPhotoBatchRequest,
   type TimelineItem,
   type TimelineQuery,
   type TimelineResponse,
@@ -21,7 +23,14 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { addPhotoComment, getPhotoDiscussion } from "../domain/comments.js";
 import { invalidInput } from "../domain/errors.js";
-import { listPhotoFeed, type PhotoUpload, postPhoto, readPhotoImage } from "../domain/photos.js";
+import {
+  listPhotoFeed,
+  type PhotoUpload,
+  postPhoto,
+  postPhotoBatch,
+  readPhotoImage,
+  stagePhotoUpload,
+} from "../domain/photos.js";
 import { listTimeline, sendTextMessage } from "../domain/timeline.js";
 import { requireJoinedAt } from "../domain/visibility.js";
 import { requireSession } from "../http/session.js";
@@ -46,6 +55,18 @@ const mentionsField = {
   maxItems: REACTION_DEFAULTS.mentionsPerContent,
 } as const;
 
+/**
+ * 照片只在登录后按权限下发；同一地址的照片内容不会变，只许本机长期缓存（FEY-C-91），不许代理、CDN 等共享缓存存。
+ * 没登录、无权访问时走不到这里，出错的返回仍是 no-store。
+ */
+function sendPhotoFile(reply: FastifyReply, image: Buffer) {
+  reply
+    .header("content-type", "image/jpeg")
+    .header("cache-control", PHOTO_CACHE_CONTROL)
+    .header("x-content-type-options", "nosniff");
+  return reply.send(image);
+}
+
 /** 新发出的返回 201，按 clientId 认出是重发的返回 200。 */
 function respondCreated<T>(reply: FastifyReply, result: { value: T; created: boolean }): T {
   reply.code(result.created ? 201 : 200);
@@ -62,15 +83,19 @@ const MULTIPART_BAD_SHAPE = new Set([
   "FST_INVALID_MULTIPART_CONTENT_TYPE",
 ]);
 
-/** 读出上传表单：一个文件字段 photo，可选的 caption、clientId，别的字段一律不收。 */
-async function readPhotoUpload(request: FastifyRequest, maxBytes: number): Promise<PhotoUpload> {
+/**
+ * 读出上传表单：一个文件字段 photo，可选的 caption、clientId，别的字段一律不收。
+ * withFields=false（一批照片先传的那一张）只收文件。
+ */
+async function readPhotoUpload(request: FastifyRequest, maxBytes: number, withFields = true): Promise<PhotoUpload> {
   if (!request.isMultipart()) throw invalidInput("请用 multipart/form-data 上传照片");
   let image: Buffer | undefined;
   let caption: string | undefined;
   let clientId: string | undefined;
+  const fields = withFields ? 2 : 0;
   try {
     const parts = request.parts({
-      limits: { fileSize: maxBytes, files: 1, fields: 2, parts: 3, fieldSize: CAPTION_MAX_LENGTH * 4 },
+      limits: { fileSize: maxBytes, files: 1, fields, parts: fields + 1, fieldSize: CAPTION_MAX_LENGTH * 4 },
     });
     for await (const part of parts) {
       if (part.type === "file") {
@@ -151,6 +176,49 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
     return respondCreated(reply, result);
   });
 
+  app.post<GroupParams>(
+    CHAT_API_PATHS.photoUploads(":groupId"),
+    async (request, reply): Promise<PhotoUploadResponse> => {
+      const { user } = requireSession(db, request, ctx.now());
+      requireJoinedAt(db, request.params.groupId, user.id);
+      const upload = await readPhotoUpload(request, ctx.photoSettings.maxBytes, false);
+      const staged = await stagePhotoUpload(
+        db,
+        ctx.photoStore,
+        request.params.groupId,
+        user,
+        upload.image,
+        ctx.photoSettings,
+        ctx.now,
+      );
+      reply.code(201);
+      return staged;
+    },
+  );
+
+  app.post<GroupParams & { Body: SendPhotoBatchRequest }>(
+    CHAT_API_PATHS.photoBatches(":groupId"),
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["uploads"],
+          properties: {
+            uploads: { type: "array", items: cursorField, minItems: 1, maxItems: CHAT_DEFAULTS.photoBatchMax },
+            caption: textField(CAPTION_MAX_LENGTH),
+            clientId: clientIdField,
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    async (request, reply): Promise<TimelineItem> => {
+      const now = ctx.now();
+      const { user } = requireSession(db, request, now);
+      return respondCreated(reply, postPhotoBatch(db, request.params.groupId, user, request.body, now));
+    },
+  );
+
   app.get<{ Querystring: PhotoFeedQuery }>(
     CHAT_API_PATHS.photoFeed,
     {
@@ -194,14 +262,30 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
     async (request, reply) => {
       const { user } = requireSession(db, request, ctx.now());
       const { groupId, photoId, variant } = request.params;
-      const image = await readPhotoImage(db, ctx.photoStore, { groupId, photoId }, variant, user.id);
-      // 照片只在登录后按权限下发；同一地址的照片内容不会变，只许本机长期缓存（FEY-C-91），不许代理、CDN 等共享缓存存。
-      // 没登录、无权访问时走不到这里，出错的返回仍是 no-store。
-      reply
-        .header("content-type", "image/jpeg")
-        .header("cache-control", PHOTO_CACHE_CONTROL)
-        .header("x-content-type-options", "nosniff");
-      return reply.send(image);
+      return sendPhotoFile(reply, await readPhotoImage(db, ctx.photoStore, { groupId, photoId }, variant, user.id));
+    },
+  );
+
+  app.get<{ Params: { groupId: string; photoId: string; imageId: string; variant: PhotoVariant } }>(
+    CHAT_API_PATHS.photoBatchImage(":groupId", ":photoId", ":imageId", ":variant" as PhotoVariant),
+    {
+      schema: {
+        params: {
+          type: "object",
+          properties: {
+            groupId: { type: "string" },
+            photoId: { type: "string" },
+            imageId: { type: "string" },
+            variant: { type: "string", enum: [...PHOTO_VARIANTS] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { user } = requireSession(db, request, ctx.now());
+      const { groupId, photoId, imageId, variant } = request.params;
+      const image = await readPhotoImage(db, ctx.photoStore, { groupId, photoId, imageId }, variant, user.id);
+      return sendPhotoFile(reply, image);
     },
   );
 

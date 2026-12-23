@@ -2263,13 +2263,7 @@ button.message__body {
   color: var(--color-text-secondary);
 }
 
-/* 正在发的照片：底部 4 高的进度条（白 60% 轨、主色进度） */
-.message__frame {
-  position: relative;
-  display: flex;
-  min-width: 0;
-}
-
+/* 正在发的照片：底部 4 高的进度条（白 60% 轨、主色进度），压在照片（.paper__frame）上 */
 .message__progress {
   position: absolute;
   right: var(--space-3);
@@ -2295,6 +2289,287 @@ button.message__body {
 
 .message__progress::-moz-progress-bar {
   background: var(--color-accent);
+}
+
+/*
+ * 发照片页上选好的一批（FEY-C-87）：三列方格、间距 8、圆角 12；按住拖到别的格子上调换顺序，拖着的那张浮起、描主色；
+ * 右上角 20 的深色圆 ✕（点按区 44）；不到 9 张时末尾一格浅灰“＋”接着选。
+ */
+.photo-picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-picks__item,
+.photo-picks__add {
+  position: relative;
+  aspect-ratio: 1;
+  min-width: 0;
+}
+
+.photo-picks__item {
+  border-radius: var(--radius-m);
+  cursor: grab;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.photo-picks__item .photo {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: var(--radius-m);
+  -webkit-user-drag: none;
+}
+
+.photo-picks__item[data-dragging] {
+  z-index: 1;
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  box-shadow: var(--shadow-lift);
+  cursor: grabbing;
+}
+
+.photo-picks__remove {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--badge-size);
+  height: var(--badge-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-photo-tag);
+  color: var(--color-on-accent);
+}
+
+.photo-picks__remove .icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.button[data-shape="tile"] {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-m);
+  color: var(--color-text-secondary);
+}
+
+/*
+ * 一批照片在聊天里（FEY-C-87，C-86 方案 B）：相纸后面再叠 1～2 张白相纸（同 --shadow-paper），转 −4° / 3°、缩 0.97 露出边；
+ * 第一张照片右下角“N 张”标签（深色半透明底、白字 12/600）。上下留出相纸转出去的边，不压到上下的内容。
+ */
+.paper-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  margin-block: var(--photo-stack-offset);
+  isolation: isolate;
+}
+
+.paper-stack::before,
+.paper-stack[data-layers="2"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-paper);
+}
+
+.paper-stack::before {
+  transform: rotate(var(--photo-stack-turn-1)) scale(var(--press-scale));
+}
+
+.paper-stack[data-layers="2"]::after {
+  transform: rotate(var(--photo-stack-turn-2)) scale(var(--press-scale));
+}
+
+.photo-count,
+.photo-carousel__page {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--badge-size);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-photo-tag);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.photo-count {
+  right: var(--space-2);
+  bottom: var(--space-2);
+}
+
+/* 一批正在发：“N 张”挪到进度条上面 */
+.paper__frame:has(> .message__progress) > .photo-count {
+  bottom: calc(var(--space-3) + var(--progress-height) + var(--space-2));
+}
+
+.photo-count .icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+/*
+ * 一批照片在照片墙、讨论页里：一次一张左右滑，右边露出下一张 40；右上角“1/N”。
+ * 高度按第一张的比例（最高 --photo-max-height），后面几张放在同样大的框里：照片墙裁满，讨论页完整显示。
+ * 末尾多留 40 + 8，最后一张也能停在最左边。
+ */
+.photo-carousel {
+  position: relative;
+  min-width: 0;
+}
+
+.photo-carousel__track {
+  display: flex;
+  gap: var(--space-2);
+  padding-inline-end: calc(var(--photo-batch-peek) + var(--space-2));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.photo-carousel__track::-webkit-scrollbar {
+  display: none;
+}
+
+.photo-carousel__slide {
+  position: relative;
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.photo-carousel__slide > :is(.photo, .photo-box, .card__link) {
+  height: 100%;
+}
+
+.photo-carousel__slide--rest > :is(.photo, .photo-box, .card__link) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+
+.photo-carousel__slide--rest .photo {
+  height: 100%;
+  max-height: none;
+}
+
+/* 讨论页完整显示每一张：放不满的地方留白底，在浅灰卡片上也看得出右边还有下一张 */
+.photo-carousel--contain .photo-carousel__slide {
+  background: var(--color-surface-raised);
+}
+
+.photo-carousel--contain .photo {
+  object-fit: contain;
+  background: var(--color-surface-raised);
+}
+
+/* 相纸里的横滑条：每张和单张照片一样圆角 14 */
+.paper .photo-carousel__slide {
+  border-radius: var(--radius-photo);
+}
+
+.photo-carousel__page {
+  top: var(--space-2);
+  right: calc(var(--photo-batch-peek) + var(--space-2) * 2);
+}
+
+/*
+ * 一批里有几张没传上（FEY-C-87）：发送状态上面一排 44 的小方图，没传上的描红、压一个 ⚠；
+ * 右上角 20 的深色圆 ✕ 去掉那一张（点按区 44）。
+ */
+.pending-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending-images__item {
+  position: relative;
+  width: var(--tap-min);
+  height: var(--tap-min);
+}
+
+.pending-images__item .photo {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: var(--radius-s);
+}
+
+.pending-images__item[data-failed] .photo {
+  opacity: var(--opacity-sending);
+  outline: var(--focus-ring-width) solid var(--color-danger);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.pending-images__mark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-danger);
+  pointer-events: none;
+}
+
+.pending-images__mark .icon {
+  width: var(--icon-size-s);
+  height: var(--icon-size-s);
+}
+
+.pending-images__remove {
+  position: absolute;
+  top: calc(var(--space-1) * -1.5);
+  right: calc(var(--space-1) * -1.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--badge-size);
+  height: var(--badge-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-photo-tag);
+  color: var(--color-on-accent);
+}
+
+.pending-images__remove .icon {
+  width: var(--space-3);
+  height: var(--space-3);
 }
 
 .message[data-ui="photo-bubble"] .message__stack {
@@ -3092,37 +3367,6 @@ html[data-view-swipe="follow"] .segmented::before {
   width: var(--tab-item-height);
   height: var(--tab-item-height);
   padding: 0;
-}
-
-/* 发照片：左边 96×128 的照片缩略图，右边配文 */
-.compose-head {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-3);
-}
-
-.compose-head__photo {
-  flex: none;
-  width: calc(var(--space-8) * 3);
-  height: calc(var(--space-8) * 4);
-  overflow: hidden;
-  border-radius: var(--radius-m);
-}
-
-.compose-head__photo .photo:not([data-fit]) {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  border-radius: 0;
-}
-
-.compose-head > .field {
-  flex: 1;
-  min-width: 0;
-}
-
-.compose-head textarea.field__input {
-  height: 100%;
 }
 
 /* 可见范围提示：privacy 色一行字加 👁 图标，不加底 */

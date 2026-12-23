@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/index.js";
 import { defaultMigrationsFolder, runMigrations } from "../src/db/migrate.js";
+import { listTimeline } from "../src/domain/timeline.js";
 
 const dirs: string[] = [];
 function tempDbPath(): string {
@@ -31,6 +32,7 @@ const TABLES = [
   "messages",
   "notifications",
   "photo_comments",
+  "photo_images",
   "photos",
   "profile_entries",
   "reaction_closures",
@@ -565,6 +567,57 @@ describe("邮箱和密码的迁移", () => {
     );
     insert.run("v", "h2");
     expect(() => insert.run("w", "h3")).toThrow(/UNIQUE/);
+    check.close();
+  });
+});
+
+describe("一批照片的迁移（FEY-C-87）", () => {
+  it("在 0.3.0 的库上升级：已有的单张照片和评论不动，读出来是一批一张；批里的位置从 1 起、和所属照片一起记", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0011_group_rename_notice"));
+    old.close();
+    expect(tableNames(path)).not.toContain("photo_images");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1);
+      insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1);
+      insert into memberships (group_id, user_id, joined_at) values ('g1','u1',1);
+      insert into photos (id, group_id, author_id, caption, width, height, thumb_width, thumb_height, created_at)
+        values ('p1','g1','u1','老照片',4,3,4,3,2);
+      insert into messages (id, group_id, author_id, kind, photo_id, created_at) values ('m1','g1','u1','photo','p1',2);
+      insert into photo_comments (id, photo_id, author_id, text, created_at) values ('c1','p1','u1','好看',3);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    const { items } = listTimeline(upgraded.db, "g1", "u1", { limit: 10 });
+    expect(items).toMatchObject([
+      {
+        kind: "photo",
+        photo: {
+          id: "p1",
+          caption: "老照片",
+          commentCount: 1,
+          images: [{ id: "p1", full: { width: 4, height: 3 }, thumb: { width: 4, height: 3 } }],
+        },
+      },
+    ]);
+    upgraded.close();
+
+    const check = new Database(path);
+    const insert = check.prepare(
+      "insert into photo_images (id, group_id, uploader_id, photo_id, position, width, height, thumb_width, thumb_height, created_at) values (?,'g1','u1',?,?,1,1,1,1,4)",
+    );
+    insert.run("i0", null, null);
+    insert.run("i1", "p1", 1);
+    expect(() => insert.run("i2", "p1", null)).toThrow(/CHECK/);
+    expect(() => insert.run("i3", null, 2)).toThrow(/CHECK/);
+    expect(() => insert.run("i4", "p1", 0)).toThrow(/CHECK/);
+    expect(() => insert.run("i5", "p1", 1)).toThrow(/UNIQUE/);
+    expect(check.prepare("select count(*) as n from photo_images").get()).toEqual({ n: 2 });
     check.close();
   });
 });

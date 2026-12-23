@@ -9,8 +9,12 @@ import {
   type PhotoDiscussionResponse,
   type PhotoFeedQuery,
   type PhotoFeedResponse,
+  type PhotoImageInfo,
+  type PhotoSize,
+  type PhotoUploadResponse,
   type PhotoVariant,
   type SendMessageRequest,
+  type SendPhotoBatchRequest,
   type TimelineItem,
   type TimelineQuery,
   type TimelineResponse,
@@ -75,6 +79,28 @@ export const sendComment = (
 export const photoSrc = (groupId: string, photoId: string, variant: PhotoVariant): string =>
   CHAT_API_PATHS.photoImage(groupId, photoId, variant);
 
+/**
+ * 一批照片按顺序的几张（FEY-C-87）。升级前的单张照片、本机存着的旧数据没有 images，就是照片本身一张。
+ */
+export function batchImages(photo: {
+  id: string;
+  full: PhotoSize;
+  thumb: PhotoSize;
+  images?: PhotoImageInfo[] | undefined;
+}): PhotoImageInfo[] {
+  return photo.images?.length ? photo.images : [{ id: photo.id, full: photo.full, thumb: photo.thumb }];
+}
+
+/** 一批里某一张的地址：第一张就是照片本身，沿用原来的地址（本机缓存照旧命中）。 */
+export const batchImageSrc = (
+  photo: { groupId: string; id: string },
+  image: PhotoImageInfo,
+  variant: PhotoVariant,
+): string =>
+  image.id === photo.id
+    ? CHAT_API_PATHS.photoImage(photo.groupId, photo.id, variant)
+    : CHAT_API_PATHS.photoBatchImage(photo.groupId, photo.id, image.id, variant);
+
 export interface PhotoUpload {
   file: Blob;
   caption?: string | undefined;
@@ -82,22 +108,14 @@ export interface PhotoUpload {
 }
 
 /**
- * 发照片。用 XMLHttpRequest 是为了拿到上传进度（fetch 拿不到）；
+ * 发一个上传表单。用 XMLHttpRequest 是为了拿到上传进度（fetch 拿不到）；
  * 返回的结果和 api() 一样，失败带后端错误码或 network。
  */
-export function uploadPhoto(
-  groupId: string,
-  upload: PhotoUpload,
-  onProgress?: (percent: number) => void,
-): Promise<ApiResult<TimelineItem>> {
-  const form = new FormData();
-  if (upload.caption) form.append(PHOTO_UPLOAD_FIELDS.caption, upload.caption);
-  form.append(PHOTO_UPLOAD_FIELDS.clientId, upload.clientId);
-  form.append(PHOTO_UPLOAD_FIELDS.file, upload.file, "photo");
-  const network: ApiResult<TimelineItem> = { ok: false, status: 0, error: { error: "network", message: "网络连不上" } };
+function postForm<T>(url: string, form: FormData, onProgress?: (percent: number) => void): Promise<ApiResult<T>> {
+  const network: ApiResult<T> = { ok: false, status: 0, error: { error: "network", message: "网络连不上" } };
   return new Promise((resolve) => {
     const request = new XMLHttpRequest();
-    request.open("POST", CHAT_API_PATHS.groupPhotos(groupId));
+    request.open("POST", url);
     request.setRequestHeader("accept", "application/json");
     request.withCredentials = true;
     request.upload.addEventListener("progress", (event) => {
@@ -111,7 +129,7 @@ export function uploadPhoto(
         body = undefined;
       }
       const ok = request.status >= 200 && request.status < 300;
-      if (ok && body !== undefined) resolve({ ok: true, data: body as TimelineItem });
+      if (ok && body !== undefined) resolve({ ok: true, data: body as T });
       else if (!ok && body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string")
         resolve({ ok: false, status: request.status, error: body as ApiFailure["error"] });
       else resolve({ ...network, status: request.status });
@@ -121,6 +139,33 @@ export function uploadPhoto(
     request.send(form);
   });
 }
+
+/** 发一张照片（带配文和 clientId，一次发出）。 */
+export function uploadPhoto(
+  groupId: string,
+  upload: PhotoUpload,
+  onProgress?: (percent: number) => void,
+): Promise<ApiResult<TimelineItem>> {
+  const form = new FormData();
+  if (upload.caption) form.append(PHOTO_UPLOAD_FIELDS.caption, upload.caption);
+  form.append(PHOTO_UPLOAD_FIELDS.clientId, upload.clientId);
+  form.append(PHOTO_UPLOAD_FIELDS.file, upload.file, "photo");
+  return postForm(CHAT_API_PATHS.groupPhotos(groupId), form, onProgress);
+}
+
+/** 一批照片先传上去一张（FEY-C-87），拿到上传编号；全部传完再用 sendPhotoBatch 一起发出。 */
+export function stagePhoto(
+  groupId: string,
+  file: Blob,
+  onProgress?: (percent: number) => void,
+): Promise<ApiResult<PhotoUploadResponse>> {
+  const form = new FormData();
+  form.append(PHOTO_UPLOAD_FIELDS.file, file, "photo");
+  return postForm(CHAT_API_PATHS.photoUploads(groupId), form, onProgress);
+}
+
+export const sendPhotoBatch = (groupId: string, body: SendPhotoBatchRequest): Promise<ApiResult<TimelineItem>> =>
+  api(CHAT_API_PATHS.photoBatches(groupId), { body });
 
 /** 每次发送生成一个编号；重试带同一个，后端不会重复发出。 */
 export function newClientId(): string {

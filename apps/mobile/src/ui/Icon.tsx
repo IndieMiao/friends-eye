@@ -27,7 +27,8 @@ export type IconName =
   | "check"
   | "refresh"
   | "eye"
-  | "comment";
+  | "comment"
+  | "stack";
 
 const PATHS: Record<IconName, ReactNode> = {
   photos: (
@@ -135,6 +136,12 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   comment: <path d="M4.5 5.5h15v10.5H10l-4.5 3.5V16h-1z" />,
+  stack: (
+    <>
+      <rect x="7.5" y="7.5" width="13" height="12" rx="2" />
+      <path d="M16.5 4.5h-11a2 2 0 0 0-2 2v9" />
+    </>
+  ),
 };
 
 /** 线条图标，颜色跟随文字颜色。只做装饰，含义由外层按钮或文字说明。 */

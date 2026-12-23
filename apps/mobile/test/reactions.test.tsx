@@ -14,7 +14,7 @@ import { CAPTION_MS } from "../src/pages/reactions.js";
 import { CODEWORD_HINT_VIEWS, noteCodewordSeen } from "../src/state/codewordHints.js";
 import { resetGroupReactions } from "../src/state/groupReactions.js";
 import { saveGroupViewMode } from "../src/state/groupView.js";
-import { queueMessage, queuePhoto, resetOutbox, useOutbox } from "../src/state/outbox.js";
+import { queueMessage, queuePhotos, resetOutbox, useOutbox } from "../src/state/outbox.js";
 import { applyIntent, foldCounts } from "../src/state/reactions.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -84,6 +84,7 @@ function photo(reactions: ReactionSummary): TimelineItem {
       createdAt: T0,
       full: { width: 2560, height: 1920 },
       thumb: { width: 480, height: 360 },
+      images: [{ id: "p1", full: { width: 2560, height: 1920 }, thumb: { width: 480, height: 360 } }],
       commentCount: 0,
       reactions,
     },
@@ -471,7 +472,7 @@ describe("重新进群时回应条以服务器为准（FEY-C-84）", () => {
     instantUpload(minePhoto(NONE));
     await act(async () => {
       queueMessage("g1", "我先到了");
-      queuePhoto("g1", new Blob(["jpg"], { type: "image/jpeg" }), "十点吃面吗？");
+      queuePhotos("g1", [new Blob(["jpg"], { type: "image/jpeg" })], "十点吃面吗？");
     });
     // 两条都发出去了（发出时服务器回的那份还没有回应）。
     const probe = render(<OutboxProbe />);

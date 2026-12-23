@@ -1,13 +1,14 @@
 import type { GroupSummary, PhotoInfo, TextTimelineItem } from "@friends-eye/shared";
-import { type ReactNode, useState } from "react";
-import { photoSrc } from "../api/chat.js";
+import { type ReactNode, useRef, useState } from "react";
+import { batchImageSrc, batchImages, photoSrc } from "../api/chat.js";
 import { pathTo } from "../app/routes.js";
 import { Link, useRouter } from "../router/Router.js";
 import type { MessageEntry, PhotoEntry } from "../state/outbox.js";
-import { discardSend, retrySend, useOutbox } from "../state/outbox.js";
+import { discardSend, dropPendingImage, retrySend, useOutbox } from "../state/outbox.js";
 import { Avatar, PhotoImage, SendState } from "../ui/atoms.js";
 import { Icon } from "../ui/Icon.js";
-import { commentLabel, postTime } from "./chatText.js";
+import { BatchCount, type BatchSlide, PhotoCarousel, stackLayers } from "../ui/PhotoBatch.js";
+import { commentLabel, photoLabel, postTime } from "./chatText.js";
 import { useMessageRow } from "./messageRow.js";
 import {
   CommentRow,
@@ -45,11 +46,20 @@ interface PhotoPostProps {
   layout?: "card" | "paper";
   /** 群聊里紧跟在同一个人上一条后面：不再显示头像和名字，和上一条只隔 4（规范第 5 节）。 */
   follow?: boolean;
+  /** 一批照片一开始停在第几张（讨论页从点的那一张看起）。 */
+  start?: number;
+}
+
+/** 讨论页地址；index 是从一批里第几张看起（第一张不带）。 */
+export function discussionPath(groupId: string, photoId: string, index = 0): string {
+  const path = pathTo("photo", { groupId, photoId });
+  return index > 0 ? `${path}?image=${index}` : path;
 }
 
 /**
- * 时间线、照片流、讨论页里的一张照片：作者、时间、照片、配文、回应条和评论数。
+ * 时间线、照片流、讨论页里的一张照片或一批照片（FEY-C-87）：作者、时间、照片、配文、回应条和评论数。
  * 照片卡整块是消息区：长按出操作面板，双击快速回应，单击（等 0.28 秒确认不是双击）进讨论页（FEY-C-29 v1.2 第 5 节）。
+ * 一批照片在聊天里相纸叠放、标“N 张”，点了从第一张看起；在照片卡里左右滑、标“1/N”，点了从点的那一张看起。
  */
 export function PhotoPost({
   photo,
@@ -61,9 +71,13 @@ export function PhotoPost({
   itemId,
   layout = "card",
   follow = false,
+  start = 0,
 }: PhotoPostProps) {
   const { navigate } = useRouter();
-  const discussion = pathTo("photo", { groupId: photo.groupId, photoId: photo.id });
+  const images = batchImages(photo);
+  // 一批里手指按在、或者滑到了第几张：单击从这一张看起。
+  const shown = useRef(start);
+  const discussion = discussionPath(photo.groupId, photo.id);
   const message = useMessageRow({
     groupId: photo.groupId,
     target: { type: "photo", id: photo.id },
@@ -73,10 +87,11 @@ export function PhotoPost({
     author: photo.author,
     text: photo.caption,
     photo,
-    onTap: linked ? () => navigate(discussion) : undefined,
+    onTap: linked ? () => navigate(discussionPath(photo.groupId, photo.id, shown.current)) : undefined,
   });
-  const size = linked ? photo.thumb : photo.full;
-  const label = photo.caption ? `${photo.author.nickname} 的照片：${photo.caption}` : `${photo.author.nickname} 的照片`;
+  const variant = linked ? "thumb" : "full";
+  const size = photo[variant];
+  const label = photoLabel(photo, images.length);
   if (layout === "paper")
     return (
       <Bubble
@@ -95,13 +110,11 @@ export function PhotoPost({
           </>
         }
         after={children}
+        stack={images.length}
       >
-        <PaperPhoto
-          src={photoSrc(photo.groupId, photo.id, linked ? "thumb" : "full")}
-          size={size}
-          alt={label}
-          fit="chat"
-        />
+        <PaperPhoto src={photoSrc(photo.groupId, photo.id, variant)} size={size} alt={label} fit="chat">
+          <BatchCount count={images.length} />
+        </PaperPhoto>
         {photo.caption ? <PhotoCaption text={photo.caption} /> : null}
       </Bubble>
     );
@@ -111,27 +124,71 @@ export function PhotoPost({
       {commentLabel(photo.commentCount)}
     </Link>
   ) : null;
+  const meta = (
+    <div className="card__meta">
+      {group ? <span className="card__group">{group.name}</span> : null}
+      <Avatar name={photo.author.nickname} id={photo.author.id} size="s" />
+      <span className="card__author">{photo.author.nickname}</span>
+      <span className="card__time">{postTime(photo.createdAt)}</span>
+    </div>
+  );
+  const caption = photo.caption ? <p className="card__caption">{photo.caption}</p> : null;
+  const slides: BatchSlide[] = images.map((image) => ({
+    key: image.id,
+    src: batchImageSrc(photo, image, variant),
+    width: image[variant].width,
+    height: image[variant].height,
+  }));
+  const onIndex = (index: number) => {
+    shown.current = index;
+  };
   const body = (
     <>
-      <div className="card__meta">
-        {group ? <span className="card__group">{group.name}</span> : null}
-        <Avatar name={photo.author.nickname} id={photo.author.id} size="s" />
-        <span className="card__author">{photo.author.nickname}</span>
-        <span className="card__time">{postTime(photo.createdAt)}</span>
-      </div>
-      <PhotoImage
-        src={photoSrc(photo.groupId, photo.id, linked ? "thumb" : "full")}
-        width={size.width}
-        height={size.height}
-        alt={label}
-        fit={linked ? "fill" : "full"}
-      />
-      {photo.caption ? <p className="card__caption">{photo.caption}</p> : null}
+      {meta}
+      {images.length > 1 ? (
+        <PhotoCarousel slides={slides} label={label} start={start} fit="contain" />
+      ) : (
+        <PhotoImage
+          src={photoSrc(photo.groupId, photo.id, variant)}
+          width={size.width}
+          height={size.height}
+          alt={label}
+          fit={linked ? "fill" : "full"}
+        />
+      )}
+      {caption}
     </>
   );
   return (
     <article className="card" data-ui="photo-card" data-item-id={itemId} {...message.row}>
-      {linked ? (
+      {linked && images.length > 1 ? (
+        // 照片流里的一批：每一张各自链到讨论页、从这一张看起；卡头和配文链到第一张。
+        <>
+          <Link to={discussion} className="card__link" aria-haspopup="dialog" {...message.area}>
+            {meta}
+          </Link>
+          <PhotoCarousel
+            slides={slides}
+            label={label}
+            onIndex={onIndex}
+            wrap={(content, index) => (
+              <Link
+                to={discussionPath(photo.groupId, photo.id, index)}
+                className="card__link"
+                aria-haspopup="dialog"
+                {...message.area}
+              >
+                {content}
+              </Link>
+            )}
+          />
+          {caption ? (
+            <Link to={discussion} className="card__link" aria-haspopup="dialog" {...message.area}>
+              {caption}
+            </Link>
+          ) : null}
+        </>
+      ) : linked ? (
         <Link to={discussion} className="card__link" aria-haspopup="dialog" {...message.area}>
           {body}
         </Link>
@@ -156,7 +213,10 @@ export function PhotoPost({
   );
 }
 
-/** 发出去之前的照片：本机预览、上传进度，失败时原位提示（交互稿 v2 C3）；聊天和照片墙里都是相纸（FEY-C-93）。长按只能复制配文。 */
+/**
+ * 发出去之前的照片或一批照片：本机预览、上传进度，失败时原位提示（交互稿 v2 C3）；聊天和照片墙里都是相纸（FEY-C-93）。
+ * 长按只能复制配文。一批里有几张没传上时，下面一排小图标出是哪几张（FEY-C-87），内容本身不对的那张可以 ✕ 去掉再重试。
+ */
 export function PendingPhotoPost({
   entry,
   nickname,
@@ -184,15 +244,25 @@ export function PendingPhotoPost({
   });
   // 本机预览的宽高要等图出来才知道：先按 4:3 占位，出来以后按原图比例重排（页面会变高）。
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const count = entry.images.length;
+  const label = photoLabel({ author: { nickname }, caption: entry.caption || null }, count);
+  const [first] = entry.images;
   const state = (
-    <SendState
-      status={entry.status}
-      error={entry.error}
-      sendingText={`上传中 ${entry.progress}%`}
-      onRetry={entry.retryable ? () => retrySend(entry.clientId) : undefined}
-      onDiscard={() => discardSend(entry.clientId)}
-    />
+    <>
+      <PendingImages entry={entry} />
+      <SendState
+        status={entry.status}
+        error={entry.error}
+        sendingText={`上传中 ${entry.progress}%`}
+        onRetry={entry.retryable ? () => retrySend(entry.clientId) : undefined}
+        onDiscard={() => discardSend(entry.clientId)}
+      />
+    </>
   );
+  const progress =
+    entry.status === "sending" ? (
+      <progress className="message__progress" value={entry.progress} max={100} aria-hidden="true" />
+    ) : null;
   if (layout === "paper")
     return (
       <Bubble
@@ -204,21 +274,21 @@ export function PendingPhotoPost({
         photo
         foot={null}
         after={state}
+        stack={count}
       >
-        {entry.previewUrl ? (
+        {first?.previewUrl ? (
           <PaperPhoto
-            src={entry.previewUrl}
+            src={first.previewUrl}
             size={size}
-            alt={entry.caption || "照片"}
+            alt={label}
             fit="chat"
             onLoad={(loaded) => {
               setSize(loaded);
               onImageLoad?.();
             }}
           >
-            {entry.status === "sending" ? (
-              <progress className="message__progress" value={entry.progress} max={100} aria-hidden="true" />
-            ) : null}
+            <BatchCount count={count} />
+            {progress}
           </PaperPhoto>
         ) : null}
         {entry.caption ? <PhotoCaption text={entry.caption} /> : null}
@@ -233,20 +303,23 @@ export function PendingPhotoPost({
       </div>
       <div className="paper">
         <div className="card__link" {...message.area}>
-          {entry.previewUrl ? (
+          {count > 1 ? (
+            <PhotoCarousel
+              slides={entry.images.map((image) => ({ key: image.key, src: image.previewUrl }))}
+              label={label}
+            />
+          ) : first?.previewUrl ? (
             <PaperPhoto
-              src={entry.previewUrl}
+              src={first.previewUrl}
               size={size}
-              alt={entry.caption || "照片"}
+              alt={label}
               fit="wall"
               onLoad={(loaded) => {
                 setSize(loaded);
                 onImageLoad?.();
               }}
             >
-              {entry.status === "sending" ? (
-                <progress className="message__progress" value={entry.progress} max={100} aria-hidden="true" />
-              ) : null}
+              {progress}
             </PaperPhoto>
           ) : null}
           {entry.caption ? <p className="paper__caption">{entry.caption}</p> : null}
@@ -255,6 +328,50 @@ export function PendingPhotoPost({
       </div>
       {message.overlays}
     </article>
+  );
+}
+
+/** 一批里有几张没传上：一排小图，没传上的那几张描红；还剩两张以上时可以 ✕ 去掉没传上的那张。 */
+function PendingImages({ entry }: { entry: PhotoEntry }) {
+  const { images } = entry;
+  if (entry.status !== "failed" || images.length < 2 || !images.some((image) => image.failure)) return null;
+  return (
+    <ol className="pending-images" aria-label="这批照片">
+      {images.map((image, index) => (
+        <li key={image.key} className="pending-images__item" data-failed={image.failure ? true : undefined}>
+          <img
+            className="photo"
+            src={image.previewUrl}
+            alt={image.failure ? `第 ${index + 1} 张，没传上` : `第 ${index + 1} 张`}
+          />
+          {image.failure ? (
+            <span className="pending-images__mark" aria-hidden="true">
+              <Icon name="alert" />
+            </span>
+          ) : null}
+          {image.failure ? (
+            <button
+              type="button"
+              className="pending-images__remove tap-target"
+              aria-label={`去掉第 ${index + 1} 张`}
+              onClick={() => dropPendingImage(entry.clientId, image.key)}
+            >
+              <Icon name="close" />
+            </button>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** 一批照片的相纸后面再叠 1～2 张白相纸（FEY-C-87）；只有一张时原样不包。 */
+function PaperStack({ layers, children }: { layers: 1 | 2 | undefined; children: ReactNode }) {
+  if (!layers) return children;
+  return (
+    <div className="paper-stack" data-layers={layers}>
+      {children}
+    </div>
   );
 }
 
@@ -307,6 +424,7 @@ function Bubble({
   after,
   photo = false,
   to,
+  stack,
 }: {
   mine: boolean;
   /** 作者昵称：名字和头像首字（自己的也用它，头像首字和关于我页一致）。 */
@@ -323,6 +441,8 @@ function Bubble({
   after?: ReactNode;
   photo?: boolean;
   to?: string | undefined;
+  /** 一批照片有几张：两张以上时相纸后面叠 1～2 张（FEY-C-87）。 */
+  stack?: number | undefined;
 }) {
   const Row = photo ? "article" : "div";
   const className = photo ? "message__body message__photo" : "message__body";
@@ -349,10 +469,12 @@ function Bubble({
       <div className="message__stack">
         {mine || follow ? null : <span className="message__author">{author}</span>}
         {photo ? (
-          <div className="paper">
-            {body}
-            {foot ? <div className="paper__foot">{foot}</div> : null}
-          </div>
+          <PaperStack layers={stackLayers(stack)}>
+            <div className="paper">
+              {body}
+              {foot ? <div className="paper__foot">{foot}</div> : null}
+            </div>
+          </PaperStack>
         ) : (
           <>
             {body}

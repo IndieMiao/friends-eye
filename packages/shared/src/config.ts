@@ -68,6 +68,12 @@ export const CHAT_DEFAULTS = {
   /** 时间线、照片流每页默认条数和上限。 */
   pageSize: 50,
   pageSizeLimit: 100,
+  /** 一批照片最多几张（FEY-C-87）。 */
+  photoBatchMax: 9,
+  /** 先传上去、还没随一批发出的照片保留多久（毫秒），过期的文件和记录在下一次上传时清掉。 */
+  photoUploadTtlMs: 24 * 60 * 60 * 1000,
+  /** 一个人同时最多留着几张还没发出的照片，防止只传不发占满磁盘。 */
+  photoUploadPendingMax: 36,
 } as const;
 
 /** 文字消息、照片配文、评论的长度上限（按字符计）。 */

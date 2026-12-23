@@ -21,7 +21,7 @@ import {
   saveViewAnchor,
   saveWallSeen,
 } from "../src/state/groupView.js";
-import { queuePhoto, resetOutbox } from "../src/state/outbox.js";
+import { queuePhotos, resetOutbox } from "../src/state/outbox.js";
 import { GESTURE } from "../src/ui/gestures.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
@@ -59,6 +59,7 @@ function info(id: string, author: typeof AZHE, caption: string | null, at: strin
     createdAt: at,
     full: { width: 2560, height: 1920 },
     thumb: { width: 480, height: 360 },
+    images: [{ id, full: { width: 2560, height: 1920 }, thumb: { width: 480, height: 360 } }],
     commentCount: 0,
     reactions: NONE,
     ...extra,
@@ -397,7 +398,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     serve();
     await openWall();
     act(() => {
-      queuePhoto("g1", new Blob(["x"], { type: "image/jpeg" }), "上传中的这张");
+      queuePhotos("g1", [new Blob(["x"], { type: "image/jpeg" })], "上传中的这张");
     });
     const pending = (await screen.findByText("上传中的这张")).closest("[data-ui='wall-post']") as HTMLElement;
     expect(pending.dataset.state).toBe("sending");
@@ -405,7 +406,9 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(paper).toBeTruthy();
     expect(paper.contains(pending.querySelector(".card__meta"))).toBe(false);
     expect(within(pending).getByText("阿哲（我）")).toBeTruthy();
-    expect(within(paper).getByRole("img", { name: "上传中的这张" }).getAttribute("src")).toBe("blob:preview");
+    expect(within(paper).getByRole("img", { name: "阿哲 的照片：上传中的这张" }).getAttribute("src")).toBe(
+      "blob:preview",
+    );
     expect(within(paper).getByText("上传中的这张").classList.contains("paper__caption")).toBe(true);
     expect(within(paper).getByText("上传中 0%")).toBeTruthy();
     expect(paper.querySelector(".message__progress")).toBeTruthy();

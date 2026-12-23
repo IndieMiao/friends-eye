@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { chatPhotoBox } from "../src/pages/chatParts.js";
 import { postTime, shortDate } from "../src/pages/chatText.js";
-import { releasePhoto } from "../src/state/compose.js";
+import { releasePhotos } from "../src/state/compose.js";
 import { draftKeys, writeDraft } from "../src/state/drafts.js";
 import { resetGroupReactions } from "../src/state/groupReactions.js";
 import { resetOutbox } from "../src/state/outbox.js";
@@ -63,6 +63,7 @@ function photoInfo(id: string, groupId: string, author: typeof XIAOMAN, caption:
     createdAt: T0,
     full: { width: 2560, height: 1920 },
     thumb: { width: 480, height: 360 },
+    images: [{ id, full: { width: 2560, height: 1920 }, thumb: { width: 480, height: 360 } }],
     commentCount,
     reactions: NO_REACTIONS,
   };
@@ -175,7 +176,7 @@ beforeEach(() => {
   window.localStorage.clear();
   resetOutbox();
   resetGroupReactions();
-  releasePhoto();
+  releasePhotos();
   FakeXhr.sent = [];
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
   URL.createObjectURL = vi.fn(() => "blob:preview");
@@ -620,7 +621,13 @@ describe("C 拍照、配文、选群发送", () => {
     expect(button("发送").disabled).toBe(true);
 
     fireEvent.change(field("相册"), { target: { files: [photoFile()] } });
-    expect((screen.getByRole("img", { name: "要发的照片" }) as HTMLImageElement).src).toBe("blob:preview");
+    const picks = screen.getByRole("list", { name: "要发的照片" });
+    expect(
+      within(picks)
+        .getAllByRole("listitem")
+        .map((tile) => tile.getAttribute("aria-label")),
+    ).toEqual(["第 1 张，共 1 张", null]);
+    expect(picks.querySelector("img")?.getAttribute("src")).toBe("blob:preview");
     type("配文", "宿舍阳台");
     fireEvent.click(button("发送"));
 
@@ -697,6 +704,287 @@ describe("C 拍照、配文、选群发送", () => {
     openAt("/camera/compose");
     expect(await screen.findByText("只有 404 宿舍 的 4 人能看到")).toBeTruthy();
     expect(field("配文").value).toBe("十点吃面吗？");
+  });
+});
+
+describe("一次发几张照片（FEY-C-87）", () => {
+  const files = (count: number, prefix = "p") =>
+    Array.from(
+      { length: count },
+      (_, index) => new File([`jpeg-${index}`], `${prefix}${index + 1}.jpg`, { type: "image/jpeg" }),
+    );
+  const tiles = () =>
+    within(screen.getByRole("list", { name: "要发的照片" }))
+      .queryAllByRole("listitem")
+      .flatMap((tile) => (tile.getAttribute("aria-label") ? [tile] : []));
+  /** 每张方格是哪个文件：预览地址按文件名编出来。 */
+  const order = () => tiles().map((tile) => tile.querySelector("img")?.getAttribute("src"));
+
+  /** 第 index 个上传请求传的是哪个文件（内容是 jpeg-序号）。 */
+  const uploaded = (index: number) => (((FakeXhr.sent[index] as FakeXhr).form as FormData).get("photo") as File).text();
+
+  /** 一批照片：第一张就是照片本身，其余几张编号 id-1、id-2…… */
+  function batchInfo(id: string, count: number, caption: string, author = XIAOMAN): PhotoInfo {
+    const base = photoInfo(id, "g1", author, caption);
+    const images = Array.from({ length: count }, (_, index) => ({
+      id: index === 0 ? id : `${id}-${index}`,
+      full: { width: 1200, height: 900 },
+      thumb: { width: 480, height: 360 },
+    }));
+    return { ...base, images };
+  }
+
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn((file: Blob) => `blob:${(file as File).name}`);
+  });
+
+  it("相册一次选几张；拖不了时用方向键排顺序，✕ 去掉某张，末尾“＋”接着选，超过 9 张提示多的没加上", async () => {
+    fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+    });
+    openAt("/camera");
+    fireEvent.change(field("相册"), { target: { files: files(3) } });
+    expect(window.location.pathname).toBe("/camera/compose");
+    await screen.findByText("只有 深夜食堂 的 6 人能看到");
+    expect(tiles().map((tile) => tile.getAttribute("aria-label"))).toEqual([
+      "第 1 张，共 3 张",
+      "第 2 张，共 3 张",
+      "第 3 张，共 3 张",
+    ]);
+    expect(order()).toEqual(["blob:p1.jpg", "blob:p2.jpg", "blob:p3.jpg"]);
+
+    fireEvent.keyDown(tiles()[0] as HTMLElement, { key: "ArrowRight" });
+    expect(order()).toEqual(["blob:p2.jpg", "blob:p1.jpg", "blob:p3.jpg"]);
+    fireEvent.keyDown(tiles()[2] as HTMLElement, { key: "ArrowLeft" });
+    expect(order()).toEqual(["blob:p2.jpg", "blob:p3.jpg", "blob:p1.jpg"]);
+
+    fireEvent.click(button("去掉第 1 张"));
+    expect(order()).toEqual(["blob:p3.jpg", "blob:p1.jpg"]);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:p2.jpg");
+
+    fireEvent.change(field("再选几张"), { target: { files: files(9, "q") } });
+    expect(tiles()).toHaveLength(9);
+    expect(screen.getByRole("status").textContent).toContain("一次最多 9 张，多的 2 张没加上");
+    expect(screen.queryByLabelText("再选几张")).toBeNull();
+  });
+
+  it("从拍照页多选超过 9 张：只留前 9 张，到发照片页提示一次", async () => {
+    fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+    });
+    openAt("/camera");
+    fireEvent.change(field("相册"), { target: { files: files(11) } });
+    await screen.findByText("只有 深夜食堂 的 6 人能看到");
+    expect(tiles()).toHaveLength(9);
+    expect(order().at(-1)).toBe("blob:p9.jpg");
+    expect(screen.getByRole("status").textContent).toContain("多的 2 张没加上");
+    expect(window.location.search).toBe("");
+  });
+
+  it("选了照片还没发就离开：先问一句；不放弃就留在原页，放弃了这批照片就清掉", async () => {
+    fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+    });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    openAt("/camera");
+    fireEvent.change(field("相册"), { target: { files: files(2) } });
+    await screen.findByText("只有 深夜食堂 的 6 人能看到");
+    fireEvent.click(button("返回"));
+    expect(confirm).toHaveBeenCalledWith("放弃已选的照片？");
+    expect(window.location.pathname).toBe("/camera/compose");
+    expect(tiles()).toHaveLength(2);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(button("返回"));
+    await waitFor(() => expect(window.location.pathname).toBe("/camera"));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:p2.jpg"));
+    cleanup();
+    openAt("/camera/compose");
+    await screen.findByText("只有 深夜食堂 的 6 人能看到");
+    expect(screen.queryByRole("list", { name: "要发的照片" })).toBeNull();
+    expect(button("发送").disabled).toBe(true);
+  });
+
+  it("发一批：逐张先传，哪张没传上就标出那一张，重试只重传那一张；全部传上后按顺序整批发出", async () => {
+    const posted = batchInfo("u-a", 3, "一桌菜");
+    const server = fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": EMPTY_TIMELINE,
+      "POST /api/groups/g1/photo-batches": { status: 201, body: photoItem(posted, "i9") },
+    });
+    openAt("/camera");
+    fireEvent.change(field("相册"), { target: { files: files(3) } });
+    await screen.findByText("只有 深夜食堂 的 6 人能看到");
+    fireEvent.keyDown(tiles()[2] as HTMLElement, { key: "ArrowLeft" });
+    type("配文", "一桌菜");
+    fireEvent.click(button("发送"));
+    expect(window.location.pathname).toBe("/groups/g1");
+    await screen.findByText("一桌菜");
+    const sending = screen.getByText("一桌菜").closest("[data-ui]") as HTMLElement;
+    expect(within(sending).getByText("3 张")).toBeTruthy();
+    expect(within(sending).getByRole("img").getAttribute("alt")).toBe("小满 的 3 张照片：一桌菜");
+
+    // 一张一张传，按排好的顺序：p1、p3、p2。
+    const upload = async (index: number, ok: boolean, id = `up-${index}`) => {
+      const request = FakeXhr.sent[index] as FakeXhr;
+      expect(request.url).toBe("/api/groups/g1/photo-uploads");
+      if (ok)
+        await request.respond(201, { id, full: { width: 1200, height: 900 }, thumb: { width: 480, height: 360 } });
+      else await request.fail();
+    };
+    expect(await uploaded(0)).toBe("jpeg-0");
+    expect(FakeXhr.sent[0]?.form?.get("caption")).toBeNull();
+    (FakeXhr.sent[0] as FakeXhr).progress(50, 100);
+    expect(screen.getByText("上传中 17%")).toBeTruthy();
+    await upload(0, true);
+    expect(await uploaded(1)).toBe("jpeg-2");
+    await upload(1, false);
+    expect(await uploaded(2)).toBe("jpeg-1");
+    await upload(2, true);
+    expect(screen.getByRole("alert").textContent).toBe("⚠ 第 2 张没传上");
+    const strip = screen.getByRole("list", { name: "这批照片" });
+    expect(
+      within(strip)
+        .getAllByRole("img")
+        .map((image) => image.getAttribute("alt")),
+    ).toEqual(["第 1 张", "第 2 张，没传上", "第 3 张"]);
+    expect(server.calls.some((call) => call.key === "POST /api/groups/g1/photo-batches")).toBe(false);
+
+    fireEvent.click(button("重试"));
+    expect(FakeXhr.sent).toHaveLength(4);
+    expect(await uploaded(3)).toBe("jpeg-2");
+    await upload(3, true, "up-1b");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    const commit = server.calls.find((call) => call.key === "POST /api/groups/g1/photo-batches");
+    expect(commit?.body).toMatchObject({ uploads: ["up-0", "up-1b", "up-2"], caption: "一桌菜" });
+    expect(typeof commit?.body?.clientId).toBe("string");
+
+    // 发出去以后：聊天里叠放、标“3 张”，地址是第一张的缩略图。
+    const card = await screen.findByRole("article");
+    expect(card.dataset.ui).toBe("photo-bubble");
+    expect(within(card).getByText("3 张")).toBeTruthy();
+    const image = within(card).getByRole("img");
+    expect(image.getAttribute("src")).toBe("/api/groups/g1/photos/u-a/image/thumb");
+    expect(image.closest(".paper-stack")?.getAttribute("data-layers")).toBe("2");
+    expect(screen.queryByRole("list", { name: "这批照片" })).toBeNull();
+  });
+
+  it("有一张内容本身不对：不给重试，✕ 去掉那一张以后剩下的再发；放太久过期的那几张自动重传", async () => {
+    const posted = batchInfo("u-b", 2, "");
+    const server = fakeServer({
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/groups/g2": groupDetail("g2", "404 宿舍", 4),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": EMPTY_TIMELINE,
+      "POST /api/groups/g1/photo-batches": [
+        {
+          status: 409,
+          body: { error: "photo_upload_missing", message: "有照片要重新上传", missingUploads: ["up-0"] },
+        },
+        { status: 201, body: photoItem(posted, "i9") },
+      ],
+    });
+    openAt("/camera");
+    fireEvent.change(field("相册"), { target: { files: files(3) } });
+    await screen.findByText("只有 深夜食堂 的 6 人能看到");
+    fireEvent.click(button("发送"));
+    await screen.findByText("上传中 0%");
+    const ok = (id: string) => ({ id, full: { width: 1200, height: 900 }, thumb: { width: 480, height: 360 } });
+    await (FakeXhr.sent[0] as FakeXhr).respond(201, ok("up-0"));
+    await (FakeXhr.sent[1] as FakeXhr).respond(413, { error: "photo_too_large", message: "照片太大了" });
+    await (FakeXhr.sent[2] as FakeXhr).respond(201, ok("up-2"));
+    expect(screen.getByRole("alert").textContent).toBe("⚠ 第 2 张没传上，照片太大了");
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+
+    fireEvent.click(button("去掉第 2 张"));
+    expect(screen.getByRole("alert").textContent).toBe("⚠ 没发出去");
+    expect(screen.queryByRole("list", { name: "这批照片" })).toBeNull();
+    fireEvent.click(button("重试"));
+    // 第一张过期了：重传那一张再发。
+    await waitFor(() => expect(FakeXhr.sent).toHaveLength(4));
+    expect(await uploaded(3)).toBe("jpeg-0");
+    await (FakeXhr.sent[3] as FakeXhr).respond(201, ok("up-0b"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    const commits = server.calls.filter((call) => call.key === "POST /api/groups/g1/photo-batches");
+    expect(commits.map((call) => call.body?.uploads)).toEqual([
+      ["up-0", "up-2"],
+      ["up-0b", "up-2"],
+    ]);
+    expect(commits[1]?.body?.clientId).toBe(commits[0]?.body?.clientId);
+    expect(commits[0]?.body).not.toHaveProperty("caption");
+  });
+
+  it("照片墙里一批左右滑、标“1/N”，每张链到讨论页从这一张看起；讨论页按 ?image= 停在那一张", async () => {
+    const batch = batchInfo("pb", 3, "山里走了一天", AZHE);
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": { body: { items: [photoItem(batch, "i1")], hasMore: false } },
+      "GET /api/groups/g1/messages?limit=100": { body: { items: [photoItem(batch, "i1")], hasMore: false } },
+      "GET /api/groups/g1/photos/pb": {
+        body: { photo: { ...batch, group: { id: "g1", name: "深夜食堂" } }, threads: [] },
+      },
+    });
+    openAt("/groups/g1");
+    const bubble = await screen.findByRole("article");
+    expect(within(bubble).getByText("3 张")).toBeTruthy();
+    expect(within(bubble).getByRole("img").getAttribute("alt")).toBe("阿哲 的 3 张照片：山里走了一天");
+    fireEvent.click(screen.getByRole("button", { name: "照片墙" }));
+    const post = (await screen.findByText("1/3")).closest("[data-ui='wall-post']") as HTMLElement;
+    expect(within(post).getByText("1/3")).toBeTruthy();
+    const images = within(post).getAllByRole("img");
+    expect(images.map((image) => image.getAttribute("src"))).toEqual([
+      "/api/groups/g1/photos/pb/image/thumb",
+      "/api/groups/g1/photos/pb/images/pb-1/thumb",
+      "/api/groups/g1/photos/pb/images/pb-2/thumb",
+    ]);
+    expect(images[1]?.getAttribute("alt")).toBe("阿哲 的 3 张照片：山里走了一天，第 2 张，共 3 张");
+    expect(images.map((image) => image.closest("a")?.getAttribute("href"))).toEqual([
+      "/groups/g1/photos/pb",
+      "/groups/g1/photos/pb?image=1",
+      "/groups/g1/photos/pb?image=2",
+    ]);
+    // 某一张没加载出来：只在那一张原位重试。
+    fireEvent.error(images[1] as HTMLElement);
+    const failed = within(post).getByRole("img", { name: /第 2 张，共 3 张/ });
+    expect(failed.textContent).toContain("图片没加载出来");
+    expect(failed.closest("a")).toBeNull();
+    fireEvent.click(within(failed).getByRole("button", { name: "↻ 重试" }));
+    expect(within(post).getAllByRole("img")).toHaveLength(3);
+    cleanup();
+
+    openAt("/groups/g1/photos/pb?image=2");
+    await screen.findByText("3/3");
+    const full = screen.getAllByRole("img").filter((image) => image.tagName === "IMG");
+    expect(full.map((image) => image.getAttribute("src"))).toEqual([
+      "/api/groups/g1/photos/pb/image/full",
+      "/api/groups/g1/photos/pb/images/pb-1/full",
+      "/api/groups/g1/photos/pb/images/pb-2/full",
+    ]);
+  });
+
+  it("长按一批照片：“保存这批照片”整批保存", async () => {
+    const batch = batchInfo("pb", 2, "两张", AZHE);
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": { body: { items: [photoItem(batch, "i1")], hasMore: false } },
+    });
+    openAt("/groups/g1");
+    const bubble = await screen.findByRole("article");
+    fireEvent.contextMenu(within(bubble).getByRole("img").closest(".message__photo") as HTMLElement);
+    expect(await screen.findByRole("button", { name: "保存这批照片" })).toBeTruthy();
   });
 });
 

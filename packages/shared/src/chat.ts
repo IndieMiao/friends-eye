@@ -6,8 +6,15 @@ import type { ReactionSummary } from "./reactions.js";
 export const CHAT_API_PATHS = {
   /** GET 读群时间线（文字和照片混排），POST 发文字消息。 */
   groupMessages: (groupId: string) => `/api/groups/${groupId}/messages`,
-  /** POST 发照片（multipart：文件字段 photo，可选字段 caption、clientId）。 */
+  /** POST 发一张照片（multipart：文件字段 photo，可选字段 caption、clientId）。 */
   groupPhotos: (groupId: string) => `/api/groups/${groupId}/photos`,
+  /**
+   * 一次发几张（FEY-C-87）分两步：先逐张 POST 到这里（multipart，只有文件字段 photo），每张返回一个上传编号；
+   * 全部传完再 POST photoBatches 按顺序发出。哪张没传上只重传那一张，整批要么一起发出、要么都不发。
+   */
+  photoUploads: (groupId: string) => `/api/groups/${groupId}/photo-uploads`,
+  /** POST 把先传上去的几张作为一批发出（JSON：SendPhotoBatchRequest）。 */
+  photoBatches: (groupId: string) => `/api/groups/${groupId}/photo-batches`,
   /** 跨群的“照片”流：只列本人所在各群、入群后发的照片。 */
   photoFeed: "/api/photos",
   /**
@@ -15,9 +22,12 @@ export const CHAT_API_PATHS = {
    * 下面三个接口都带群编号：照片必须属于地址里的这个群，且请求者是该群成员，跨群一律 403。
    */
   photo: (groupId: string, photoId: string) => `/api/groups/${groupId}/photos/${photoId}`,
-  /** 照片文件，每次读取都校验登录和可见性。 */
+  /** 照片文件，每次读取都校验登录和可见性。一批里的第一张就是照片本身，用这个地址。 */
   photoImage: (groupId: string, photoId: string, variant: PhotoVariant) =>
     `/api/groups/${groupId}/photos/${photoId}/image/${variant}`,
+  /** 一批里第二张起的照片文件（imageId 见 PhotoInfo.images），权限和照片本身一样。 */
+  photoBatchImage: (groupId: string, photoId: string, imageId: string, variant: PhotoVariant) =>
+    `/api/groups/${groupId}/photos/${photoId}/images/${imageId}/${variant}`,
   /** POST 评论照片，或带 replyTo 回复某条评论。 */
   photoComments: (groupId: string, photoId: string) => `/api/groups/${groupId}/photos/${photoId}/comments`,
 } as const;
@@ -38,6 +48,17 @@ export interface PhotoSize {
   height: number;
 }
 
+/** 一批里的一张：编号和两种规格的宽高。 */
+export interface PhotoImageInfo {
+  id: string;
+  full: PhotoSize;
+  thumb: PhotoSize;
+}
+
+/**
+ * 时间线上的一张照片，或一次发出的一批（FEY-C-87）。配文、回应、评论都算在整批上，以第一张的编号为准；
+ * 发出后顺序和张数不能再改。full、thumb 是第一张的宽高。
+ */
 export interface PhotoInfo {
   id: string;
   groupId: string;
@@ -46,6 +67,8 @@ export interface PhotoInfo {
   createdAt: string;
   full: PhotoSize;
   thumb: PhotoSize;
+  /** 整批按发出时的顺序，至少一张；第一张就是照片本身（id 相同）。升级前发的单张照片只有这一张。 */
+  images: PhotoImageInfo[];
   /** 评论和回复的总数（撤回了的不算）；时间线上的照片卡只显示这个数。 */
   commentCount: number;
   /** 挂在照片上的回应；给评论、回复点的表情不算在这里。 */
@@ -130,6 +153,24 @@ export interface SendMessageRequest {
   clientId?: string;
   /** 提到的群成员编号，他们各收到一条提及通知；不在群里的会被忽略。 */
   mentions?: string[];
+}
+
+/** 先传上去、还没发出的一张（photoUploads 的返回）。 */
+export interface PhotoUploadResponse {
+  /** 上传编号：发出这一批时按顺序带上。 */
+  id: string;
+  full: PhotoSize;
+  thumb: PhotoSize;
+}
+
+/**
+ * 把先传上去的几张作为一批发出。uploads 是上传编号，按显示顺序，1～CHAT_DEFAULTS.photoBatchMax 张、不能重复，
+ * 都得是本人在这个群里传的、还没发出也没过期。clientId 同 SendMessageRequest：重发时返回第一次发出的那条。
+ */
+export interface SendPhotoBatchRequest {
+  uploads: string[];
+  caption?: string;
+  clientId?: string;
 }
 
 export interface PhotoFeedItem extends PhotoInfo {

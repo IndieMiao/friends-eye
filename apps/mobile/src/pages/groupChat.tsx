@@ -635,7 +635,10 @@ function discussionLines(data: PhotoDiscussionResponse, entries: readonly Outbox
   return { lines, count };
 }
 
-/** B3 以照片为根的讨论、B4 定向回复：回复缩进一级并写明“回复 某人”；评论点了就提交，失败原位重试。 */
+/**
+ * B3 以照片为根的讨论、B4 定向回复：回复缩进一级并写明“回复 某人”；评论点了就提交，失败原位重试。
+ * 一批照片（FEY-C-87）在这里看大图，左右滑看整批，从地址里 ?image= 那一张看起。
+ */
 export function PhotoPage() {
   const groupId = useParam("groupId") ?? "";
   const photoId = useParam("photoId") ?? "";
@@ -644,7 +647,8 @@ export function PhotoPage() {
   // 自己的评论送到了谁的主页、对方收没收（交互稿 v2 F4，只有作者自己看得到）。以服务器为准，进页面时重读。
   const [sent] = useLoad(fetchSentEntries, `sent/${groupId}/${photoId}`);
   const outbox = useOutbox();
-  const { back } = useRouter();
+  const { back, location } = useRouter();
+  const startImage = Number(new URLSearchParams(location.search).get("image")) || 0;
   const [draft, setDraft] = useDraft(draftKeys.comment(groupId, photoId), EMPTY_COMMENT_DRAFT, isEmptyCommentDraft);
   const input = useRef<HTMLInputElement>(null);
   // 刚撤回、服务器那份还没重读的评论（换成占位，回复一起去掉）。
@@ -727,7 +731,7 @@ export function PhotoPage() {
       }
     >
       <MessageActionsProvider value={actions}>
-        <PhotoPost photo={photo} linked={false} mine={mine} />
+        <PhotoPost photo={photo} linked={false} mine={mine} start={startImage} />
       </MessageActionsProvider>
       <Section title={count ? `评论 ${count}` : "评论"}>
         {lines.length ? (

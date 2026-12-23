@@ -200,6 +200,40 @@ export const photos = sqliteTable(
   (t) => [index("photos_group_created_idx").on(t.groupId, t.createdAt)],
 );
 
+/**
+ * 一批照片（FEY-C-87）里第二张起的那几张，以及先传上去、还没随一批发出的照片。文件和 photos 一样存在
+ * PhotoStore 里，按这里的编号存取。
+ * - 还没发出：photo_id、position 都为空；发出这一批时第一张成为 photos 的一行（编号不变，这里的记录删掉），
+ *   其余几张记上 photo_id 和从 1 起的 position。过期没发的连文件一起清掉。
+ * - 升级前的单张照片在这里没有记录，读出来就是一批一张。
+ */
+export const photoImages = sqliteTable(
+  "photo_images",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    uploaderId: text("uploader_id")
+      .notNull()
+      .references(() => users.id),
+    photoId: text("photo_id").references(() => photos.id),
+    position: integer("position"),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    thumbWidth: integer("thumb_width").notNull(),
+    thumbHeight: integer("thumb_height").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("photo_images_photo_position_idx").on(t.photoId, t.position),
+    index("photo_images_uploader_idx").on(t.uploaderId, t.photoId),
+    index("photo_images_created_idx").on(t.createdAt),
+    check("photo_images_batch_shape", sql`(${t.photoId} is null) = (${t.position} is null)`),
+    check("photo_images_position", sql`${t.position} is null or ${t.position} >= 1`),
+  ],
+);
+
 /** 群时间线：一个群一条，文字消息和照片按发出时间混排。照片的配文记在 photos 上。 */
 export const messages = sqliteTable(
   "messages",
