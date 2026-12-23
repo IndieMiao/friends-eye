@@ -11,15 +11,19 @@ import { cleanEmoji } from "./text.js";
 import { requireJoinedAt } from "./visibility.js";
 
 /**
- * 每人每天能发几次超级回应从哪来。首版是配置里的固定次数；以后要换来源，只换这个实现，
+ * 每人每天能发几次超级回应从哪来；null 是不限次数。首版是配置里的固定次数；以后要换来源，只换这个实现，
  * 接口和数据不变。
  */
 export interface SuperReactionAllowance {
-  dailyLimit(q: Q, userId: string, day: string): number;
+  dailyLimit(q: Q, userId: string, day: string): number | null;
 }
 
-/** 人人每天一样多：配置里的 superReactionsPerDay。 */
-export const fixedAllowance = (perDay: number): SuperReactionAllowance => ({ dailyLimit: () => perDay });
+/** 人人每天一样多：传 null 就人人不限。 */
+export const fixedAllowance = (perDay: number | null): SuperReactionAllowance => ({ dailyLimit: () => perDay });
+
+/** 配置里的次数：关了限制（superReactionsLimited=false）时不限，打开时每天 superReactionsPerDay 次。 */
+export const configuredAllowance = (settings: ReactionSettings): SuperReactionAllowance =>
+  fixedAllowance(settings.superReactionsLimited ? settings.superReactionsPerDay : null);
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
@@ -63,7 +67,7 @@ export function nextDayStart(timeZone: string, day: string): Date {
   return new Date(wall - offsetAt(timeZone, guess));
 }
 
-/** 我今天的超级回应次数：已用的按当天发出的次数数，撤回、被作者移除的也算（次数不退）。 */
+/** 我今天的超级回应次数：已用的按当天发出的次数数，撤回、被作者移除的也算（次数不退）。不限次数时照样数已用的。 */
 export function superReactionQuota(
   q: Q,
   userId: string,
@@ -82,7 +86,7 @@ export function superReactionQuota(
   return {
     limit,
     used,
-    remaining: Math.max(0, limit - used),
+    remaining: limit === null ? null : Math.max(0, limit - used),
     day,
     resetsAt: nextDayStart(settings.superReactionTimeZone, day).toISOString(),
   };
@@ -119,7 +123,7 @@ export function sendSuperReaction(
       });
       if (existing) return { value: respond(), created: false };
       const quota = superReactionQuota(tx, user.id, settings, allowance, now);
-      if (quota.remaining <= 0) {
+      if (quota.remaining !== null && quota.remaining <= 0) {
         throw new ApiFailure(409, "super_reaction_limit", "今天的超级回应用完了", {
           remaining: 0,
           resetsAt: quota.resetsAt,

@@ -338,6 +338,50 @@ describe("下拉刷新失败时留着旧内容并提示", () => {
     await release();
     expect(await screen.findByText("老板说明天不出摊")).toBeTruthy();
   });
+
+  it("聊天里点了回应再进讨论页、返回：回应条马上就是点过以后的样子，不退回离开前读到的（FEY-C-84）", async () => {
+    const fire = (count: number, mine: boolean): ReactionSummary => ({
+      closed: false,
+      counts: [{ emoji: "🔥", count, mine, codeword: null, supers: [] }],
+    });
+    const before = { ...NOODLES, reactions: fire(1, false) };
+    const after = { ...NOODLES, reactions: fire(2, true) };
+    const server = slowServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: AZHE },
+      "GET /api/groups/g1/messages": { body: { items: [photoItem(before)], hasMore: false } },
+      "POST /api/groups/g1/reactions/photo/p1": {
+        body: { target: { type: "photo", id: "p1" }, reactions: after.reactions },
+      },
+      "GET /api/groups/g1/photos/p1": {
+        body: { photo: { ...after, group: { id: "g1", name: "深夜食堂" } }, threads: [] },
+      },
+      "GET /api/me/sent": { body: { entries: [] } },
+    });
+    const chip = () => {
+      const bar = screen.getByText("十点吃面吗？").closest(".message")?.querySelector(".reactions") as HTMLElement;
+      return within(bar).getByRole("button", { name: /🔥/ });
+    };
+    openAt("/groups/g1");
+    await screen.findByText("十点吃面吗？");
+    fireEvent.click(chip());
+    await waitFor(() => expect(server.reads("POST /api/groups/g1/reactions/photo/p1")).toBe(1));
+    await waitFor(() => expect(chip().textContent).toBe("🔥 2"));
+    act(() => {
+      window.history.pushState({ idx: 1, key: "discussion" }, "", "/groups/g1/photos/p1");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(window.location.pathname).toBe("/groups/g1/photos/p1"));
+    server.routes["GET /api/groups/g1/messages"] = { body: { items: [photoItem(after)], hasMore: false } };
+    const release = server.hold("GET /api/groups/g1/messages");
+    await goBack();
+    // 后台重读还没回：上次读到的时间线里还是 🔥 1，回应条显示点过以后服务器给的 🔥 2。
+    expect(chip().textContent).toBe("🔥 2");
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    await release();
+    expect(server.reads("GET /api/groups/g1/messages")).toBe(2);
+    expect(chip().textContent).toBe("🔥 2");
+  });
 });
 
 describe("同一页上两个读取名字撞了（代码审核 V-144）", () => {

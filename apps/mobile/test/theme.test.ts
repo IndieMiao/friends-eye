@@ -375,6 +375,26 @@ describe("浅色主题与设计变量", () => {
     );
   });
 
+  it("界面文字不能选中、长按不弹网页菜单；能选的只有输入框、.selectable 和恢复码（FEY-C-85）", () => {
+    const rules = cssRules(readFileSync(join(srcRoot, "styles.css"), "utf8"));
+    const declares = (body: string, property: string, value: string) =>
+      new RegExp(`(?:^|[;\\s])${property}:\\s*${value}\\s*(?:;|$)`).test(body);
+    const body = rules.find((rule) => rule.selectors.includes("body"))?.body ?? "";
+    for (const property of ["user-select", "-webkit-user-select", "-webkit-touch-callout"])
+      expect(declares(body, property, "none"), property).toBe(true);
+    const selectable = rules.filter((rule) => !/user-select:\s*none/.test(rule.body) && /user-select:/.test(rule.body));
+    expect(selectable.flatMap((rule) => rule.selectors).sort()).toEqual([
+      ".code-block",
+      ".selectable",
+      "input",
+      "textarea",
+    ]);
+    for (const rule of selectable) {
+      expect(declares(rule.body, "-webkit-user-select", "(?:text|all)")).toBe(true);
+      expect(declares(rule.body, "-webkit-touch-callout", "default")).toBe(true);
+    }
+  });
+
   it("页面不写内联样式", () => {
     for (const file of walk(srcRoot).filter((path) => path.endsWith(".tsx"))) {
       expect(readFileSync(file, "utf8"), relative(srcRoot, file)).not.toMatch(/style=\{/);

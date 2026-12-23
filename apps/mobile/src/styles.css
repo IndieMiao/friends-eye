@@ -23,6 +23,22 @@ body {
   background: var(--color-bg);
   overflow-wrap: anywhere;
   -webkit-tap-highlight-color: transparent;
+  /* 界面文字和按钮不能选中、长按不弹网页菜单（FEY-C-85）；能选的只有输入框和下面的 .selectable。 */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/*
+ * 能选中复制的：输入框；用户发的、又没有长按卡片的内容（主页条目的原话）；复制失败时要手动选的码和链接。
+ * 消息、配文、评论不在这里，由长按卡片里的“复制”复制。
+ */
+input,
+textarea,
+.selectable {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 a {
@@ -1245,6 +1261,8 @@ textarea.field__input {
   line-height: var(--line-height-tight);
   text-align: center;
   font-variant-numeric: tabular-nums;
+  -webkit-touch-callout: default;
+  -webkit-user-select: all;
   user-select: all;
 }
 

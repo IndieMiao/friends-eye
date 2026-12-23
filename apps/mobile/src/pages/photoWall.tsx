@@ -27,7 +27,7 @@ import { PendingPhotoPost } from "./chatParts.js";
 import { commentLabel, excerpt, postTime } from "./chatText.js";
 import { useCommentRow } from "./commentRow.js";
 import { MessageActionsProvider, useMessageActions, useMessageRow } from "./messageRow.js";
-import { mergeItems, useTimeline } from "./timelineData.js";
+import { mergeItems, useTimeline, withSent } from "./timelineData.js";
 
 /** 照片墙一页读多少条时间线（只留其中的照片，一页读满服务器允许的上限）。 */
 export const WALL_PAGE_SIZE = CHAT_DEFAULTS.pageSizeLimit;
@@ -82,7 +82,7 @@ export function GroupPhotoWall({ groupId }: WallProps) {
   const photos = useMemo(() => {
     if (timeline.state !== "ok") return [];
     const sent = mine.flatMap((entry) => (entry.kind === "photo" && entry.sent ? [entry.sent] : []));
-    return mergeItems(mergeItems(timeline.items, sent), withdrawnItems)
+    return mergeItems(withSent(timeline.items, sent), withdrawnItems)
       .filter((item): item is PhotoTimelineItem => item.kind === "photo")
       .reverse();
   }, [timeline, mine, withdrawnItems]);

@@ -39,6 +39,14 @@ const quota = (remaining: number): SuperReactionQuota => ({
   day: "2026-12-20",
   resetsAt: "2099-01-01T00:00:00.000Z",
 });
+/** 后端关了次数限制（默认，FEY-C-85）：只记已用几次。 */
+const unlimited = (used: number): SuperReactionQuota => ({
+  limit: null,
+  used,
+  remaining: null,
+  day: "2026-12-20",
+  resetsAt: "2099-01-01T00:00:00.000Z",
+});
 
 function text(id: string, author: typeof AZHE, body: string, reactions: ReactionSummary): TimelineItem {
   return { kind: "text", id, groupId: "g1", author, text: body, createdAt: T0, reactions };
@@ -109,6 +117,30 @@ describe("长按回应条上的表情发超级回应（FEY-C-26）", () => {
     // 补发的 click 被拦下，没有提交普通回应或撤回
     expect(server.calls.some((call) => call.key === `POST ${MSG}` || call.key === `POST ${MSG}/withdraw`)).toBe(false);
     await waitFor(() => expect(laugh().textContent).toBe("😂 3"));
+  });
+
+  it("不限次数：已经发过很多次也照常蓄力发出，本地不扣次数（FEY-C-85）", async () => {
+    const server = openChat({
+      [QUOTA_PATH]: { body: unlimited(40) },
+      [`POST ${MSG}/super`]: {
+        status: 201,
+        body: {
+          target: { type: "message", id: "m1" },
+          reactions: summary(count("😂", 3, true, [{ id: "s9", user: AZHE, sentAt: T0, seen: true }])),
+          quota: unlimited(41),
+        },
+      },
+    });
+    await screen.findByText("我十点半才下班");
+    fireEvent.pointerDown(laugh(), { pointerId: 1, button: 0 });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    await waitFor(() => expect(currentQuota()).toEqual(unlimited(40)));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    press(laugh(), TAP_MAX_MS + CHARGE_MS + 50);
+    expect(currentQuota()).toEqual(unlimited(40));
+    await waitFor(() => expect(server.calls.some((call) => call.key === `POST ${MSG}/super`)).toBe(true));
+    await waitFor(() => expect(currentQuota()).toEqual(unlimited(41)));
+    expect(laugh().textContent).toBe("😂 3");
   });
 
   it("没蓄满就松手、手指滑出按钮：都取消，不提交、不算点按", async () => {
@@ -233,6 +265,21 @@ describe("表情面板的次数行", () => {
     const again = await screen.findByRole("dialog", { name: "全部表情" });
     await within(again).findByText("✦ 超级回应 今天用完了");
     expect(within(again).getByText("明天 0 点恢复")).toBeTruthy();
+  });
+
+  it("不限次数：次数行写“∞”，不画次数点，也不写剩几次（FEY-C-85）", async () => {
+    openChat({
+      [QUOTA_PATH]: { body: unlimited(12) },
+      "GET /api/groups/g1/codewords": { body: { codewords: [], limit: 6, editableBy: "member", canEdit: true } },
+    });
+    await screen.findByText("我十点半才下班");
+    fireEvent.click(within(bar()).getByRole("button", { name: "添加回应" }));
+    const sheet = await screen.findByRole("dialog", { name: "全部表情" });
+    await waitFor(() => expect(sheet.querySelector('[data-ui="super-quota"]')?.textContent).toBe("∞"));
+    expect(sheet.querySelector('[data-ui="super-quota"]')?.closest(".row")?.textContent).toBe("✦ 超级回应 ∞");
+    expect(sheet.querySelector(".quota-dots")).toBeNull();
+    expect(sheet.textContent).not.toMatch(/剩 \d+ 次|用完了/);
+    expect(sheet.querySelector(".quota-slot")).not.toBeNull();
   });
 
   it("面板里的表情蓄满松手：关上面板发超级回应；松手补发的 click 落到后面的回应条上也不算点", async () => {
