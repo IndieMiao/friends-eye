@@ -2,7 +2,14 @@ import type { ComponentType } from "react";
 import type { RouteId } from "../app/routes.js";
 import { BindEmailPage, ChangePasswordPage, LoginPage, RecoverPage } from "./account.js";
 import { CameraPage, ComposePage } from "./camera.js";
-import { ContributePage, ContributeToPage, GroupMembersPage, GroupSettingsPage, MemberProfilePage } from "./chats.js";
+import {
+  ContributePage,
+  ContributeToPage,
+  GroupMembersPage,
+  GroupNamePage,
+  GroupSettingsPage,
+  MemberProfilePage,
+} from "./chats.js";
 import { ContactInvitePage } from "./contactInvite.js";
 import { FriendsPage, PullPage } from "./friends.js";
 import { ChatsPage, GroupPage, PhotoPage } from "./groupChat.js";
@@ -33,6 +40,7 @@ export const PAGES: Record<RouteId, ComponentType> = {
   groupNew: GroupNewPage,
   group: GroupPage,
   groupSettings: GroupSettingsPage,
+  groupName: GroupNamePage,
   groupInvite: GroupInvitePage,
   groupInviteLink: GroupInviteLinkPage,
   groupContactInvite: ContactInvitePage,

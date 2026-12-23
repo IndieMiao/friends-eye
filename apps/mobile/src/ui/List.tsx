@@ -48,7 +48,11 @@ export function Row({
         <span className="row__title">{title}</span>
         {detail ? <span className="row__detail">{detail}</span> : null}
       </span>
-      {trailing ? <span className="row__trailing">{trailing}</span> : null}
+      {trailing ? (
+        <span className="row__trailing" data-text={typeof trailing === "string" || undefined}>
+          {trailing}
+        </span>
+      ) : null}
       {to ? (
         <span className="row__chevron">
           <Icon name="chevron" />

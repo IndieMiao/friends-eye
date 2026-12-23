@@ -93,6 +93,8 @@ export const ROUTES = [
     parent: "/chats",
   },
   { id: "groupSettings", path: "/groups/:groupId/settings", screens: ["I4", "C30-L1"], parent: "/groups/:groupId" },
+  // FEY-C-88：群设置 › 群名，没有交互稿。
+  { id: "groupName", path: "/groups/:groupId/name", screens: [], parent: "/groups/:groupId/settings" },
   // FEY-C-30：v2 A2 邀请页变成 P6 / Q4，顶部加“从通讯录挑人 / 填名字邀请”，下面合并 v2 A3 的“我发出的”。
   {
     id: "groupInvite",

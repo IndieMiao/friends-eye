@@ -69,6 +69,17 @@ export function keep(entry: string | null, name: string, value: unknown, owner: 
 }
 
 /**
+ * 本机刚改成功的（改群名）：每条历史记录里存着的 name 这一份都换成 revise 的结果，
+ * 返回、右滑回那些页面时直接显示改好的，不先闪一下旧的；页面照常在后台重读。
+ */
+export function reviseKept<T>(name: string, revise: (value: T) => T): void {
+  for (const [id, found] of kept) {
+    if (!id.endsWith(`\n${name}`) || "conflict" in found) continue;
+    kept.set(id, { owner: found.owner, value: revise(found.value as T) });
+  }
+}
+
+/**
  * 重读失败时是不是一时的（连不上、服务器出错）：这时留着上次的内容并提示，可以重试。
  * 没登录、没权限、没有这个了（4xx）不算，页面照常换成对应的样子。
  */

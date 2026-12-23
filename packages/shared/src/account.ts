@@ -10,6 +10,8 @@ export const API_PATHS = {
   group: (groupId: string) => `/api/groups/${groupId}`,
   /** 当前用户入群时那张邀请的邀请人和印象；接受邀请之后才读得到。 */
   groupWelcome: (groupId: string) => `/api/groups/${groupId}/welcome`,
+  /** PUT 改群名（FEY-C-88）：本群任何成员都能改，改了群里出一条“某某把群名改成了……”。 */
+  groupName: (groupId: string) => `/api/groups/${groupId}/name`,
   groupInvites: (groupId: string) => `/api/groups/${groupId}/invites`,
   revokeInvite: (groupId: string, inviteId: string) => `/api/groups/${groupId}/invites/${inviteId}/revoke`,
   /** 打开邀请链接：令牌放在请求体里，不进网址和访问日志。 */
@@ -136,6 +138,11 @@ export interface CreateGroupRequest extends NewAccountCredentials {
   groupCode?: string;
   name: string;
   nickname?: string;
+}
+
+/** 改群名：长度和字符规则同建群（GROUP_NAME_MAX_LENGTH，去掉首尾空白，不能换行）。返回改好的群。 */
+export interface RenameGroupRequest {
+  name: string;
 }
 
 /** 不带邮箱和密码新建账号时才有 recoveryCode，只在这一次返回；邮箱账号要恢复码时在设置里自己生成。 */

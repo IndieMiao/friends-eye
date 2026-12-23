@@ -87,7 +87,22 @@ export interface WithdrawnTimelineItem {
   withdrawnBy: "author" | "subject";
 }
 
-export type TimelineItem = TextTimelineItem | PhotoTimelineItem | WithdrawnTimelineItem;
+/**
+ * 群里的一行系统提示（FEY-C-88）：author 把群名改成了 name。不能回应、撤回、举报或写进主页。
+ * 以后别的系统提示也按 notice 区分。
+ */
+export interface NoticeTimelineItem {
+  kind: "notice";
+  id: string;
+  groupId: string;
+  author: AuthorRef;
+  createdAt: string;
+  notice: "group_renamed";
+  /** 改成的群名。 */
+  name: string;
+}
+
+export type TimelineItem = TextTimelineItem | PhotoTimelineItem | WithdrawnTimelineItem | NoticeTimelineItem;
 
 /**
  * 时间线查询参数：不带游标读最新一页；before=条目编号 往前翻更早的；
