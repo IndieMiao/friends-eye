@@ -545,20 +545,32 @@ interface FilePickProps {
   children: ReactNode;
   /** 给输入框指定编号，取景框等别的 label 可以指向同一个输入框。 */
   id?: string | undefined;
-  onPick: (file: File) => void;
+  /** 选好的照片，按选的顺序；没开 multiple 时只有一张。 */
+  onPick: (files: File[]) => void;
   /** 直接打开相机（手机上）；不传是从相册选。 */
   camera?: boolean;
+  /** 从相册一次选几张（一批照片，FEY-C-87）。 */
+  multiple?: boolean;
   variant?: "primary" | "secondary";
   /**
-   * shutter：拍照页的快门圆钮；round：52 的圆钮，放 icon。两种都只露图形，children 只给读屏念。
-   * 不传是普通按钮。
+   * shutter：拍照页的快门圆钮；round：52 的圆钮，放 icon；tile：发照片页照片格子末尾的“＋”方格。
+   * 这几种都只露图形，children 只给读屏念。不传是普通按钮。
    */
-  shape?: "shutter" | "round" | undefined;
+  shape?: "shutter" | "round" | "tile" | undefined;
   icon?: IconName | undefined;
 }
 
-/** 选照片的按钮：外观是按钮（或快门、圆钮），点开系统的相机或相册。 */
-export function FilePick({ children, id, onPick, camera = false, variant = "primary", shape, icon }: FilePickProps) {
+/** 选照片的按钮：外观是按钮（或快门、圆钮、方格），点开系统的相机或相册。 */
+export function FilePick({
+  children,
+  id,
+  onPick,
+  camera = false,
+  multiple = false,
+  variant = "primary",
+  shape,
+  icon,
+}: FilePickProps) {
   return (
     <label className="button" data-variant={variant} data-shape={shape}>
       {shape ? <span className="visually-hidden">{children}</span> : children}
@@ -568,11 +580,12 @@ export function FilePick({ children, id, onPick, camera = false, variant = "prim
         type="file"
         className="visually-hidden"
         accept="image/*"
+        multiple={multiple || undefined}
         capture={camera ? "environment" : undefined}
         onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
+          const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
-          if (file) onPick(file);
+          if (files.length) onPick(files);
         }}
       />
     </label>

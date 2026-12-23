@@ -196,6 +196,8 @@ describe("浅色主题与设计变量", () => {
       ["color-codeword-text", "color-codeword-soft"],
       ["color-danger", "color-danger-soft"],
       ["color-text", "color-danger-soft"],
+      // 照片上的“N 张”“1/N”标签（叠在白底上算，是最差的情况）
+      ["color-on-accent", "color-photo-tag"],
     ];
     for (const [text, background] of pairs) {
       expect(contrast(get(text ?? ""), get(background ?? "")), `${text} / ${background}`).toBeGreaterThanOrEqual(4.5);

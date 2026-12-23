@@ -39,6 +39,7 @@ function photo(id: string, caption: string, at: string): PhotoInfo {
     createdAt: at,
     full: { width: 2560, height: 1920 },
     thumb: { width: 480, height: 360 },
+    images: [{ id, full: { width: 2560, height: 1920 }, thumb: { width: 480, height: 360 } }],
     commentCount: 0,
     reactions: NONE,
   };

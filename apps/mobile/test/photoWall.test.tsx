@@ -59,6 +59,7 @@ function info(id: string, author: typeof AZHE, caption: string | null, at: strin
     createdAt: at,
     full: { width: 2560, height: 1920 },
     thumb: { width: 480, height: 360 },
+    images: [{ id, full: { width: 2560, height: 1920 }, thumb: { width: 480, height: 360 } }],
     commentCount: 0,
     reactions: NONE,
     ...extra,

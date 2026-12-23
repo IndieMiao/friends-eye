@@ -9,7 +9,7 @@ import {
 } from "@friends-eye/shared";
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchMe } from "../api/account.js";
-import { fetchDiscussion, photoSrc } from "../api/chat.js";
+import { batchImageSrc, batchImages, fetchDiscussion } from "../api/chat.js";
 import { useLoad, useReloadOnVisible } from "../api/useLoad.js";
 import { usePageRefresh } from "../app/Page.js";
 import { pathTo } from "../app/routes.js";
@@ -17,14 +17,15 @@ import { Link, useRouter } from "../router/Router.js";
 import { draftKeys, EMPTY_COMMENT_DRAFT, isEmptyCommentDraft, type ReplyTarget, useDraft } from "../state/drafts.js";
 import { compareAnchor, readGroupView, saveViewAnchor, saveWallSeen, type ViewAnchor } from "../state/groupView.js";
 import { type CommentEntry, discardSend, type OutboxEntry, retrySend, useOutbox } from "../state/outbox.js";
-import { Avatar, Button, Chip, Empty, PhotoFailed, PhotoImage, SendState, Skeleton } from "../ui/atoms.js";
+import { Avatar, Button, Chip, Empty, SendState, Skeleton } from "../ui/atoms.js";
 import { Composer } from "../ui/Composer.js";
 import { GESTURE, ignoreTaps } from "../ui/gestures.js";
 import { Icon } from "../ui/Icon.js";
 import { NavAction } from "../ui/NavBar.js";
+import { PhotoCarousel } from "../ui/PhotoBatch.js";
 import { scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
-import { PendingPhotoPost } from "./chatParts.js";
-import { commentLabel, excerpt, postTime } from "./chatText.js";
+import { discussionPath, PendingPhotoPost } from "./chatParts.js";
+import { commentLabel, excerpt, photoLabel, postTime } from "./chatText.js";
 import { useCommentRow } from "./commentRow.js";
 import { MessageActionsProvider, useMessageActions, useMessageRow } from "./messageRow.js";
 import { mergeItems, useTimeline, withSent } from "./timelineData.js";
@@ -266,7 +267,10 @@ function previewOf(
   return { lines, count, more: count > (discussion ? shown : WALL_COMMENT_PREVIEW) };
 }
 
-/** 照片墙的一条。消息区只有配文和大图：长按出操作面板（整张卡片高亮），双击快速回应，单击进讨论页（FEY-C-29 v1.2 第 5、7 节）。 */
+/**
+ * 照片墙的一条。消息区只有配文和大图：长按出操作面板（整张卡片高亮），双击快速回应，单击进讨论页（FEY-C-29 v1.2 第 5、7 节）。
+ * 一批照片左右滑，右边露出下一张、右上角“1/N”，单击从点的那一张看起（FEY-C-87）。
+ */
 function WallPost({
   itemId,
   photo: listed,
@@ -293,6 +297,8 @@ function WallPost({
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(() => new Set());
   const preview = previewOf(loaded, outbox, photo, withdrawn);
   const to = pathTo("photo", { groupId, photoId: photo.id });
+  // 一批里手指按在、或者滑到了第几张：单击从这一张看起。
+  const shown = useRef(0);
   const message = useMessageRow({
     groupId,
     target: { type: "photo", id: photo.id },
@@ -302,11 +308,10 @@ function WallPost({
     author: photo.author,
     text: photo.caption,
     photo,
-    onTap: () => navigate(to),
+    onTap: () => navigate(discussionPath(groupId, photo.id, shown.current)),
   });
-  const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const label = photo.caption ? `${photo.author.nickname} 的照片：${photo.caption}` : `${photo.author.nickname} 的照片`;
+  const images = batchImages(photo);
+  const label = photoLabel(photo, images.length);
   const name = mine ? `${photo.author.nickname}（我）` : photo.author.nickname;
 
   return (
@@ -317,26 +322,28 @@ function WallPost({
         <span className="card__time">{postTime(photo.createdAt)}</span>
         <NavAction icon="more" label="更多操作" onClick={message.openActions} />
       </div>
-      {failed ? (
-        <PhotoFailed
-          label={label}
-          onRetry={() => {
-            setFailed(false);
-            setAttempt((value) => value + 1);
-          }}
-        />
-      ) : (
-        <Link to={to} className="card__link" aria-haspopup="dialog" {...message.area}>
-          <PhotoImage
-            key={attempt}
-            src={photoSrc(groupId, photo.id, "thumb")}
-            width={photo.thumb.width}
-            height={photo.thumb.height}
-            alt={label}
-            onError={() => setFailed(true)}
-          />
-        </Link>
-      )}
+      <PhotoCarousel
+        slides={images.map((image) => ({
+          key: image.id,
+          src: batchImageSrc(photo, image, "thumb"),
+          width: image.thumb.width,
+          height: image.thumb.height,
+        }))}
+        label={label}
+        onIndex={(index) => {
+          shown.current = index;
+        }}
+        wrap={(content, index) => (
+          <Link
+            to={discussionPath(groupId, photo.id, index)}
+            className="card__link"
+            aria-haspopup="dialog"
+            {...message.area}
+          >
+            {content}
+          </Link>
+        )}
+      />
       {photo.caption ? (
         <Link to={to} className="card__link" aria-haspopup="dialog" {...message.area}>
           <p className="card__caption">{photo.caption}</p>

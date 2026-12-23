@@ -73,6 +73,8 @@
   --color-veil: rgba(255, 255, 255, 0.72);
   /* 照片上传进度条的轨（白 60%，进度用主色） */
   --color-progress-track: rgba(255, 255, 255, 0.6);
+  /* 压在照片上的小标签底：一批照片的“N 张”“1/N”（FEY-C-87），白字 */
+  --color-photo-tag: rgba(17, 17, 20, 0.62);
   /* 超级回应：细圈、✦ 角标底、次数点（原金色改主色） */
   --color-super: #3a7d5f;
   /* 只给表情粒子用 */
@@ -180,6 +182,8 @@
   --shadow-3: 0 0 0 0.5px var(--color-border), 0 12px 36px rgba(17, 17, 20, 0.13);
   /* 长按时浮起的那条消息 */
   --shadow-lift: 0 12px 32px rgba(17, 17, 20, 0.14);
+  /* 叠放的相纸（聊天里一批照片后面那几张）、拖动中的照片 */
+  --shadow-paper: 0 0 0 0.5px var(--color-border), 0 4px 16px rgba(17, 17, 20, 0.07);
   --z-bar: 40;
   --z-veil: 60;
   --z-lift: 70;
@@ -280,6 +284,14 @@
   --chat-photo-max-width: 260px;
   --chat-photo-max-height: 320px;
   --chat-photo-min-width: 128px;
+  /*
+   * 一批照片（FEY-C-87，C-86 方案 B）：聊天里叠放，后面的相纸往外露 --photo-stack-offset、转 −4° / 3°；
+   * 照片墙和讨论页里左右滑，右边露出下一张 --photo-batch-peek。
+   */
+  --photo-stack-offset: 6px;
+  --photo-stack-turn-1: -4deg;
+  --photo-stack-turn-2: 3deg;
+  --photo-batch-peek: 40px;
   --sheet-max-height: 80dvh;
   /* 全部表情面板：初始约为消息区的 84%，搜索或往上拖时几乎全屏 */
   --sheet-tall-height: 84dvh;
