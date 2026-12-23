@@ -207,6 +207,42 @@ export function uploadPhoto(
   });
 }
 
+/** 一批照片先传上去一张（FEY-C-87）；fields 用来测多带了字段。 */
+export function stagePhoto(
+  t: TestApp,
+  groupId: string,
+  cookie: string | null,
+  image: Buffer,
+  fields: Record<string, string> = {},
+) {
+  const body = multipart([
+    ...Object.entries(fields).map(([name, value]) => ({ name, value })),
+    { name: "photo", value: image, filename: "IMG_0002.JPG", contentType: "image/jpeg" },
+  ]);
+  return t.app.inject({
+    method: "POST",
+    url: `/api/groups/${groupId}/photo-uploads`,
+    payload: body.payload,
+    headers: { ...body.headers, ...(cookie ? { cookie } : {}) },
+  });
+}
+
+/** 把先传上去的几张作为一批发出。 */
+export function sendBatch(
+  t: TestApp,
+  groupId: string,
+  cookie: string,
+  uploads: string[],
+  extra: { caption?: string; clientId?: string } = {},
+) {
+  return t.app.inject({
+    method: "POST",
+    url: `/api/groups/${groupId}/photo-batches`,
+    headers: { cookie },
+    payload: { uploads, ...extra },
+  });
+}
+
 /** 发一条文字消息。 */
 export function sendText(t: TestApp, groupId: string, cookie: string, text: string, clientId?: string) {
   return t.app.inject({

@@ -17,6 +17,7 @@ import {
 } from "@friends-eye/shared";
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { leaveGroup } from "../domain/groups.js";
+import { batchFileIds } from "../domain/photo-batches.js";
 import {
   blockUser,
   getGroupEntrySetting,
@@ -30,7 +31,6 @@ import {
 import { createReport, listMyReports } from "../domain/reports.js";
 import { requestPhotoRemoval, withdrawComment, withdrawMessage, withdrawPhoto } from "../domain/withdraw.js";
 import { requireSession } from "../http/session.js";
-import type { PhotoStore } from "../storage/photo-store.js";
 import { type RouteContext, textField } from "./context.js";
 
 type GroupParams = { Params: { groupId: string } };
@@ -42,15 +42,17 @@ const idField = { type: "string", minLength: 1, maxLength: 64 } as const;
 const strictBoolean = { enum: [true, false] } as const;
 
 /**
- * 撤回或移除照片后删掉磁盘上的原图和缩略图。数据库已经提交，读取早就 403 了；
+ * 撤回或移除照片后删掉磁盘上的原图和缩略图，一批照片（FEY-C-87）整批删。数据库已经提交，读取早就 403 了；
  * 删文件失败只记日志，不让请求失败（再撤回一次会重试删除）。
  */
-async function removePhotoFiles(store: PhotoStore, photoId: string | null, log: FastifyBaseLogger): Promise<void> {
+async function removePhotoFiles(ctx: RouteContext, photoId: string | null, log: FastifyBaseLogger): Promise<void> {
   if (photoId === null) return;
-  try {
-    await store.remove(photoId);
-  } catch (error) {
-    log.error({ err: error, photoId }, "撤回的照片文件没删掉");
+  for (const fileId of batchFileIds(ctx.db, photoId)) {
+    try {
+      await ctx.photoStore.remove(fileId);
+    } catch (error) {
+      log.error({ err: error, photoId, fileId }, "撤回的照片文件没删掉");
+    }
   }
 }
 
@@ -134,7 +136,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, ctx: RouteContext): 
       const now = ctx.now();
       const { user } = requireSession(db, request, now);
       const result = withdrawMessage(db, request.params.groupId, request.params.messageId, user, now);
-      await removePhotoFiles(ctx.photoStore, result.removedPhotoId, request.log);
+      await removePhotoFiles(ctx, result.removedPhotoId, request.log);
       return result.item;
     },
   );
@@ -145,7 +147,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, ctx: RouteContext): 
       const now = ctx.now();
       const { user } = requireSession(db, request, now);
       const result = withdrawPhoto(db, request.params.groupId, request.params.photoId, user, now);
-      await removePhotoFiles(ctx.photoStore, result.removedPhotoId, request.log);
+      await removePhotoFiles(ctx, result.removedPhotoId, request.log);
       return result.item;
     },
   );
@@ -166,7 +168,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, ctx: RouteContext): 
       const now = ctx.now();
       const { user } = requireSession(db, request, now);
       const result = requestPhotoRemoval(db, request.params.groupId, request.params.photoId, user, now);
-      await removePhotoFiles(ctx.photoStore, result.removedPhotoId, request.log);
+      await removePhotoFiles(ctx, result.removedPhotoId, request.log);
       return result.response;
     },
   );

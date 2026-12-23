@@ -74,7 +74,8 @@ export type ApiErrorCode =
   | "codeword_taken"
   | "entries_closed"
   | "super_reaction_limit"
-  | "pull_invalid";
+  | "pull_invalid"
+  | "photo_upload_missing";
 
 export interface ApiError {
   error: ApiErrorCode;
@@ -85,6 +86,8 @@ export interface ApiError {
   remaining?: number;
   /** 只在 super_reaction_limit 时返回：次数下一次恢复的时间（下一天 0 点）。 */
   resetsAt?: string;
+  /** 只在 photo_upload_missing 时返回：哪几个上传编号找不到了（过期清掉了），重传这几张再发。 */
+  missingUploads?: string[];
 }
 
 export interface MeResponse {

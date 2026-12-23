@@ -1,6 +1,7 @@
 import {
   type AuthorRef,
   MESSAGE_MAX_LENGTH,
+  type PhotoImageInfo,
   type PhotoInfo,
   type ReactionSummary,
   type TimelineItem,
@@ -13,6 +14,7 @@ import { messages, photoComments, photos, users } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { invalidInput } from "./errors.js";
 import { notifyMentions } from "./notifications.js";
+import { loadBatchImages } from "./photo-batches.js";
 import { loadReactions, type ReactionLookup } from "./reaction-summary.js";
 import { randomId } from "./secrets.js";
 import { cleanText } from "./text.js";
@@ -77,15 +79,23 @@ export interface PhotoRowFields {
   commentCount: number;
 }
 
-export function toPhotoInfo(row: PhotoRowFields, reactions: ReactionSummary): PhotoInfo {
+/** extras：一批里第二张起的几张（loadBatchImages），单张照片为空。 */
+export function toPhotoInfo(
+  row: PhotoRowFields,
+  reactions: ReactionSummary,
+  extras: readonly PhotoImageInfo[],
+): PhotoInfo {
+  const full = { width: row.width, height: row.height };
+  const thumb = { width: row.thumbWidth, height: row.thumbHeight };
   return {
     id: row.photoId,
     groupId: row.groupId,
     author: { id: row.authorId, nickname: row.authorNickname },
     caption: row.caption,
     createdAt: row.createdAt.toISOString(),
-    full: { width: row.width, height: row.height },
-    thumb: { width: row.thumbWidth, height: row.thumbHeight },
+    full,
+    thumb,
+    images: [{ id: row.photoId, full, thumb }, ...extras],
     commentCount: Number(row.commentCount),
     reactions,
   };
@@ -98,7 +108,11 @@ function reactionTargetOf(row: TimelineRow) {
     : { type: "message" as const, id: row.id };
 }
 
-function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): TimelineItem {
+function toTimelineItem(
+  row: TimelineRow,
+  reactionsOf: ReactionLookup,
+  extrasOf: (photoId: string) => PhotoImageInfo[],
+): TimelineItem {
   const author: AuthorRef = { id: row.authorId, nickname: row.authorNickname };
   const base = { id: row.id, groupId: row.groupId, author, createdAt: row.createdAt.toISOString() };
   // 系统提示（FEY-C-88）：改群名的一行，text 是新群名。
@@ -127,6 +141,7 @@ function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): Timeline
           commentCount: row.commentCount,
         },
         reactionsOf("photo", row.photoId),
+        extrasOf(row.photoId),
       ),
     };
   }
@@ -135,12 +150,13 @@ function toTimelineItem(row: TimelineRow, reactionsOf: ReactionLookup): Timeline
 
 /** 查出若干行并带上回应条；userId 用来标出哪些表情是我点的。 */
 function toTimelineItems(q: Q, rows: TimelineRow[], userId: string): TimelineItem[] {
-  const reactionsOf = loadReactions(
+  const live = rows.filter((row) => row.withdrawnAt === null && row.notice === null);
+  const reactionsOf = loadReactions(q, userId, live.map(reactionTargetOf));
+  const extrasOf = loadBatchImages(
     q,
-    userId,
-    rows.filter((row) => row.withdrawnAt === null && row.notice === null).map(reactionTargetOf),
+    live.flatMap((row) => (row.kind === "photo" && row.photoId !== null ? [row.photoId] : [])),
   );
-  return rows.map((row) => toTimelineItem(row, reactionsOf));
+  return rows.map((row) => toTimelineItem(row, reactionsOf, extrasOf));
 }
 
 export function getTimelineItem(q: Q, messageId: string, userId: string): TimelineItem {
