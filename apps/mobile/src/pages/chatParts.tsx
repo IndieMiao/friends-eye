@@ -195,7 +195,16 @@ export function PendingPhotoPost({
   );
   if (layout === "paper")
     return (
-      <Bubble mine author="" follow={follow} state={entry.status} message={message} photo foot={null} after={state}>
+      <Bubble
+        mine
+        author={nickname}
+        follow={follow}
+        state={entry.status}
+        message={message}
+        photo
+        foot={null}
+        after={state}
+      >
         {entry.previewUrl ? (
           <PaperPhoto
             src={entry.previewUrl}
@@ -265,7 +274,7 @@ function ChatComments({ photo, to }: { photo: PhotoInfo; to: string }) {
 }
 
 /**
- * 聊天里的一条消息：别人的带头像和名字，自己的靠右。气泡是消息区，长按出操作面板、双击快速回应。
+ * 聊天里的一条消息：别人的头像在左、带名字；自己的靠右，头像在右（avatar-me 底色），不写名字（规范第 6.4 节）。气泡是消息区，长按出操作面板、双击快速回应。
  * 照片（photo）是一张相纸：照片和配文是消息区，传 to 时单击进讨论页；foot（回应条、评论行）也在相纸里，
  * after（回复这张照片的评论正在发、照片没发出去）在相纸下面（FEY-C-93）。文字消息的 foot 在气泡下面。
  */
@@ -284,6 +293,7 @@ function Bubble({
   to,
 }: {
   mine: boolean;
+  /** 作者昵称：名字和头像首字（自己的也用它，头像首字和关于我页一致）。 */
   author: string;
   /** 作者编号：头像按它取色。 */
   authorId?: string | undefined;
@@ -335,12 +345,13 @@ function Bubble({
         )}
         {after}
       </div>
+      {mine ? <Avatar name={author} size="s" me /> : null}
       {message.overlays}
     </Row>
   );
 }
 
-/** 一条文字消息；自己发的靠右、不显示名字。有回应时气泡下方是回应条。 */
+/** 一条文字消息；自己发的靠右、头像在右、不显示名字。有回应时气泡下方是回应条。 */
 export function TextBubble({
   item,
   mine,
@@ -376,7 +387,16 @@ export function TextBubble({
 }
 
 /** 正在发或没发出去的文字消息，状态写在气泡下方。长按只能复制文字，双击没有反应（还不能回应）。 */
-export function PendingTextBubble({ entry, follow = false }: { entry: MessageEntry; follow?: boolean }) {
+export function PendingTextBubble({
+  entry,
+  nickname,
+  follow = false,
+}: {
+  entry: MessageEntry;
+  /** 我的昵称：头像首字。 */
+  nickname: string;
+  follow?: boolean;
+}) {
   const message = useMessageRow({
     groupId: entry.groupId,
     target: { type: "message", id: entry.clientId },
@@ -389,7 +409,7 @@ export function PendingTextBubble({ entry, follow = false }: { entry: MessageEnt
   return (
     <Bubble
       mine
-      author=""
+      author={nickname}
       follow={follow}
       state={entry.status}
       message={message}
@@ -404,5 +424,14 @@ export function PendingTextBubble({ entry, follow = false }: { entry: MessageEnt
     >
       {entry.text}
     </Bubble>
+  );
+}
+
+/** 聊天里居中的一行时间，插在消息之间（规范第 6.14 节；哪几条上面插见 chatText 的 timeMarks）。 */
+export function TimeRow({ at }: { at: string }) {
+  return (
+    <p className="chat-time">
+      <time dateTime={at}>{postTime(at)}</time>
+    </p>
   );
 }

@@ -339,3 +339,74 @@ test("真实触摸在面板里按住表情蓄满松手：关面板发一次超�
   await expect(page).toHaveURL(/\/groups\/g1$/);
   expect(supers()).toEqual(["/api/groups/g1/reactions/message/m2/super", "/api/groups/g1/reactions/message/m2/super"]);
 });
+
+test("真实触摸在群聊中间左右滑：聊天和照片墙互相切换，切换条跟着动；竖着滑和长按卡片开着时不切换（FEY-C-89）", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "只有 Chromium 能用 CDP 派发真实触摸");
+  const { bubble } = await openChat(page);
+  const box = await bubble.boundingBox();
+  if (!box) throw new Error("看不到要按的消息");
+  // 在内容上起手（这条消息所在的高度）
+  const y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const width = page.viewportSize()?.width ?? 390;
+  const drag = async (from: [number, number], to: [number, number], release = true) => {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: from[0], y: from[1], id: 1 }],
+    });
+    for (let step = 1; step <= 10; step += 1) {
+      const x = from[0] + ((to[0] - from[0]) * step) / 10;
+      const y = from[1] + ((to[1] - from[1]) * step) / 10;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y, id: 1 }] });
+      await page.waitForTimeout(16);
+    }
+    if (release) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const mode = (name: string) => page.getByRole("group", { name: "展示模式" }).getByRole("button", { name });
+  const swipeState = () =>
+    page.evaluate(() => ({
+      phase: document.documentElement.dataset.viewSwipe ?? null,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+
+  // 往左拖到一半：跟手、不撑宽页面；松手换到照片墙
+  await drag([width - 60, y], [width - 220, y + 4], false);
+  expect(await swipeState()).toEqual({ phase: "follow", scrollWidth: width, clientWidth: width });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(mode("照片墙")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("上次山顶日出")).toBeVisible();
+  await page.waitForTimeout(400);
+
+  // 往右滑回聊天
+  await drag([60, y], [280, y + 4]);
+  await expect(mode("聊天")).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(400);
+
+  // 竖着滑不切换
+  await drag([width / 2, 600], [width / 2 - 40, 300]);
+  await page.waitForTimeout(400);
+  await expect(mode("聊天")).toHaveAttribute("aria-pressed", "true");
+
+  // 长按出卡片以后横着拖：不切换
+  const now = await bubble.boundingBox();
+  if (!now) throw new Error("看不到要按的消息");
+  const center = { x: now.x + now.width / 2, y: now.y + now.height / 2, id: 1 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center] });
+  await page.waitForTimeout(650);
+  await expect(page.getByRole("dialog", { name: "操作" })).toBeVisible();
+  for (let step = 1; step <= 8; step += 1) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ ...center, x: Math.max(30, center.x - step * 20) }],
+    });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForTimeout(400);
+  expect((await swipeState()).phase).toBeNull();
+  await expect(mode("聊天")).toHaveAttribute("aria-pressed", "true");
+});

@@ -66,10 +66,11 @@ import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
+import { SwipeViews } from "../ui/SwipeViews.js";
 import { isAtEnd, scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
 import { SignInForm } from "./account.js";
-import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
-import { excerpt, postTime } from "./chatText.js";
+import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble, TimeRow } from "./chatParts.js";
+import { excerpt, needsTime, postTime, timeMarks } from "./chatText.js";
 import { useCommentRow } from "./commentRow.js";
 import { InvitePrompt } from "./contactInvite.js";
 import { contributeSearch } from "./contributeSource.js";
@@ -251,6 +252,8 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
     return mergeItems(withSent(timeline.items, sent), withdrawnItems);
   }, [timeline, mine, withdrawnItems]);
   const pending = mine.filter((entry) => entry.status !== "sent");
+  const starts = timeline.state === "ok" ? timeline.starts : null;
+  const marks = useMemo(() => timeMarks(items, starts ?? []), [items, starts]);
   const meId = me.state === "ok" ? me.data.id : null;
   const hintFor = useLongPressHint(groupId, timeline.state === "ok" ? items : null, meId);
   useRenameWatch(timeline.state === "ok" ? items : null, onRenamed);
@@ -297,6 +300,11 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
   const replies = outbox.filter(
     (entry): entry is CommentEntry => entry.kind === "comment" && photoReplies.includes(entry.clientId),
   );
+  // 正在发的按现在的时间接着最新一批算：要插时间行时插在第一条正在发的上面，发出去以后换成服务器的时间，位置不变。
+  const lastShown = items.findLast((item) => marks.has(item.id))?.createdAt;
+  const now = new Date();
+  const pendingTime =
+    pending.length > 0 && (!lastShown || needsTime(new Date(lastShown), now)) ? now.toISOString() : null;
   return (
     <MessageActionsProvider value={actions}>
       <div className="timeline" data-view="timeline" ref={container}>
@@ -310,16 +318,23 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
         ) : null}
         {items.length === 0 && pending.length === 0 ? <Empty>没有消息</Empty> : null}
         {items.map((item, index) => {
+          const time = marks.has(item.id) ? <TimeRow key={`time-${item.id}`} at={item.createdAt} /> : null;
           const hint =
             item.id === hintFor?.itemId ? <LongPressHint key={`hint-${item.id}`} leaving={hintFor.leaving} /> : null;
-          // 同一个人连着发的：只在第一条显示头像和名字，后面的紧跟着（新人提示插在中间时不算连着）。
-          const follow = !hint && authorOf(items[index - 1]) !== null && authorOf(items[index - 1]) === authorOf(item);
+          // 同一个人连着发的：只在第一条显示头像和名字，后面的紧跟着（时间行、新人提示插在中间时不算连着）。
+          const follow =
+            !time && !hint && authorOf(items[index - 1]) !== null && authorOf(items[index - 1]) === authorOf(item);
           if (item.kind === "text")
-            return [hint, <TextBubble key={item.id} item={item} mine={item.author.id === meId} follow={follow} />];
+            return [
+              time,
+              hint,
+              <TextBubble key={item.id} item={item} mine={item.author.id === meId} follow={follow} />,
+            ];
           if (item.kind === "photo") {
             const mineReplies = replies.filter((entry) => entry.photoId === item.photo.id);
             const added = mineReplies.filter((entry) => entry.status === "sent").length;
             return [
+              time,
               hint,
               <PhotoPost
                 key={item.id}
@@ -344,16 +359,18 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
             ];
           }
           if (item.kind === "notice")
-            return (
+            return [
+              time,
               <Note key={item.id} itemId={item.id}>
                 {noticeText(item, meId)}
-              </Note>
-            );
-          return <WithdrawnLine key={item.id} id={item.id} text={withdrawnText(item)} />;
+              </Note>,
+            ];
+          return [time, <WithdrawnLine key={item.id} id={item.id} text={withdrawnText(item)} />];
         })}
+        {pendingTime ? <TimeRow at={pendingTime} /> : null}
         {pending.map((entry, index) => {
-          // 正在发的都是我的：紧跟在我自己的上一条（或上一条正在发的）后面。
-          const follow = index > 0 || (meId !== null && authorOf(items.at(-1)) === meId);
+          // 正在发的都是我的：紧跟在我自己的上一条（或上一条正在发的）后面，上面插了时间行时不算。
+          const follow = index > 0 || (!pendingTime && meId !== null && authorOf(items.at(-1)) === meId);
           return entry.kind === "photo" ? (
             <PendingPhotoPost
               key={entry.clientId}
@@ -364,7 +381,7 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
               follow={follow}
             />
           ) : entry.kind === "message" ? (
-            <PendingTextBubble key={entry.clientId} entry={entry} follow={follow} />
+            <PendingTextBubble key={entry.clientId} entry={entry} nickname={nickname} follow={follow} />
           ) : null;
         })}
         <InvitePrompt groupId={groupId} />
@@ -414,7 +431,9 @@ export const GROUP_VIEWS = {
   wall: { label: "照片墙", Component: GroupPhotoWall },
 } as const satisfies Record<GroupViewId, { label: string; Component: ComponentType<GroupViewProps> }>;
 
-const VIEW_OPTIONS = (Object.keys(GROUP_VIEWS) as GroupViewId[]).map((value) => ({
+const VIEW_ORDER = Object.keys(GROUP_VIEWS) as GroupViewId[];
+
+const VIEW_OPTIONS = VIEW_ORDER.map((value) => ({
   value,
   label: GROUP_VIEWS[value].label,
 }));
@@ -547,12 +566,18 @@ export function GroupPage() {
     >
       <MessageActionsProvider value={actions}>
         <PhotoRepliesContext value={photoReplies}>
-          <View
-            key={view}
-            groupId={groupId}
-            start={joinedNote(welcome, me, group.data)}
-            onRenamed={() => void refreshGroup()}
-          />
+          <SwipeViews
+            index={VIEW_ORDER.indexOf(view)}
+            count={VIEW_ORDER.length}
+            onSwitch={(next) => switchView(VIEW_ORDER[next] ?? view)}
+          >
+            <View
+              key={view}
+              groupId={groupId}
+              start={joinedNote(welcome, me, group.data)}
+              onRenamed={() => void refreshGroup()}
+            />
+          </SwipeViews>
         </PhotoRepliesContext>
       </MessageActionsProvider>
       {view === "wall" && !commenting ? (

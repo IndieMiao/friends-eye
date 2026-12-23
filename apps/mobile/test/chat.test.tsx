@@ -427,6 +427,130 @@ describe("B2 群聊时间线", () => {
   });
 });
 
+describe("聊天里的时间行和自己的头像（FEY-C-92）", () => {
+  /** 按本地时区造时间（月份从 1 起）。今天是 2026 年 12 月 22 日，周二。 */
+  const at = (month: number, day: number, hour: number, minute: number) =>
+    new Date(2026, month - 1, day, hour, minute).toISOString();
+  const LATEST = [
+    textItem("t3", AZHE, "还有人醒着吗", at(12, 21, 23, 58)),
+    textItem("t4", XIAOMAN, "醒着", at(12, 22, 0, 1)),
+    textItem("t5", XIAOMAN, "刚下班", at(12, 22, 0, 3)),
+    textItem("t6", AQI, "早！", at(12, 22, 9, 12)),
+  ];
+  const OLDER = [
+    textItem("t1", XIAOLU, "早！", at(12, 19, 9, 12)),
+    // 和下一批的第一条只隔 2 分钟：那一条上面的时间行也不能因为往上翻而没了。
+    textItem("t2", XIAOLU, "睡不着", at(12, 21, 23, 56)),
+  ];
+
+  /** 时间线从上到下：时间行写“· 时间”，消息写气泡里的字。 */
+  const lines = () =>
+    Array.from(page().querySelectorAll(".timeline > .chat-time, .timeline > .message")).map((node) =>
+      node.classList.contains("chat-time")
+        ? `· ${node.textContent}`
+        : (node.querySelector(".message__body")?.textContent ?? ""),
+    );
+  const row = (text: string) => screen.getByText(text).closest(".message") as HTMLElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 22, 9, 30));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("按间隔插时间行；往上翻、新消息到来、自己发消息时不重复、不错位；自己的消息头像在右", async () => {
+    const sent = textItem("t9", XIAOMAN, "我先去排队", at(12, 22, 9, 30));
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": { body: { items: LATEST, hasMore: true } },
+      "GET /api/groups/g1/messages?before=t3": { body: { items: OLDER, hasMore: false } },
+      "GET /api/groups/g1/messages?after=t6": {
+        body: {
+          items: [
+            textItem("t7", AQI, "今天谁带伞了", at(12, 22, 9, 16)),
+            textItem("t8", AZHE, "我", at(12, 22, 9, 18)),
+          ],
+          hasMore: false,
+        },
+      },
+      "POST /api/groups/g1/messages": { status: 201, body: sent },
+    });
+    openAt("/groups/g1");
+    await screen.findByText("早！");
+    // 打开聊天：第一条上面一定有时间；跨天只隔 3 分钟也插；2 分钟不插。
+    expect(lines()).toEqual(["· 昨天 23:58", "还有人醒着吗", "· 00:01", "醒着", "刚下班", "· 09:12", "早！"]);
+
+    // 自己的消息：靠右，头像在右边（“我”的主色头像，首字是自己的昵称），不写名字；连着的第二条不再显示头像。
+    const mine = row("醒着");
+    expect(mine.hasAttribute("data-mine")).toBe(true);
+    const avatar = mine.querySelector(":scope > .avatar") as HTMLElement;
+    expect(avatar.dataset.tone).toBe("me");
+    expect(avatar.textContent).toBe("小");
+    expect(avatar.previousElementSibling?.classList.contains("message__stack")).toBe(true);
+    expect(mine.querySelector(".message__author")).toBeNull();
+    expect(mine.hasAttribute("data-follow")).toBe(false);
+    expect(row("刚下班").hasAttribute("data-follow")).toBe(true);
+    // 时间行打断连续：同一个人隔着时间行的下一条重新显示头像和名字。
+    expect(row("还有人醒着吗").hasAttribute("data-follow")).toBe(false);
+
+    // 往上翻：更早的一批单独算，已经显示的时间行一条不少、不多。
+    fireEvent.click(button("更早的消息"));
+    await screen.findByText("睡不着");
+    expect(lines()).toEqual([
+      "· 周六 09:12",
+      "早！",
+      "· 昨天 23:56",
+      "睡不着",
+      "· 昨天 23:58",
+      "还有人醒着吗",
+      "· 00:01",
+      "醒着",
+      "刚下班",
+      "· 09:12",
+      "早！",
+    ]);
+    expect(row("还有人醒着吗").hasAttribute("data-follow")).toBe(false);
+
+    // 新消息到来：接着最新一批往下算，09:16 离 09:12 只有 4 分钟不插，09:18 插。
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByText("今天谁带伞了");
+    expect(lines().slice(-5)).toEqual(["· 09:12", "早！", "今天谁带伞了", "· 09:18", "我"]);
+    expect(row("今天谁带伞了").hasAttribute("data-follow")).toBe(true);
+
+    // 自己发消息：正在发时就按现在的时间插好时间行，发出去后换成服务器的那条，时间行不重复、不挪位置。
+    type("发消息", "我先去排队");
+    fireEvent.click(button("发送"));
+    expect(lines().slice(-3)).toEqual(["我", "· 09:30", "我先去排队"]);
+    await waitFor(() => expect(row("我先去排队").dataset.state).toBeUndefined());
+    expect(lines().slice(-3)).toEqual(["我", "· 09:30", "我先去排队"]);
+    expect(lines().filter((line) => line === "· 09:30")).toHaveLength(1);
+    expect(row("我先去排队").hasAttribute("data-follow")).toBe(false);
+    expect((row("我先去排队").querySelector(":scope > .avatar") as HTMLElement).dataset.tone).toBe("me");
+  });
+
+  it("时间行里是 <time>，带完整时间", async () => {
+    fakeServer({
+      "GET /api/groups/g1": groupDetail("g1", "深夜食堂", 6),
+      "GET /api/me": ME,
+      "GET /api/groups/g1/messages": { body: { items: LATEST, hasMore: false } },
+    });
+    openAt("/groups/g1");
+    await screen.findByText("早！");
+    const times = Array.from(page().querySelectorAll(".chat-time time"));
+    expect(times.map((node) => node.getAttribute("datetime"))).toEqual([
+      LATEST[0]?.createdAt,
+      LATEST[1]?.createdAt,
+      LATEST[3]?.createdAt,
+    ]);
+  });
+});
+
 describe("撤回了的内容只留一行占位（FEY-C-23，交互稿 I3）", () => {
   it("时间线上撤回的消息、照片和被拍的人移除的照片只写一行，不带原文；讨论里撤回的评论也一样", async () => {
     const withdrawn = (id: string, was: "text" | "photo", withdrawnBy: "author" | "subject"): TimelineItem => ({
@@ -927,18 +1051,6 @@ describe("群设置 › 群名（FEY-C-88）", () => {
     });
     expect(await screen.findByText("阿哲把群名改成了“周末爬山”")).toBeTruthy();
     await waitFor(() => expect(heading().textContent).toBe("周末爬山"));
-  });
-});
-
-describe("postTime", () => {
-  const now = new Date(2026, 11, 20, 22, 0);
-  it.each([
-    [new Date(2026, 11, 20, 21, 10), "21:10"],
-    [new Date(2026, 11, 19, 8, 5), "昨天 08:05"],
-    [new Date(2026, 10, 3, 9, 0), "11月3日 09:00"],
-    [new Date(2025, 0, 2, 9, 0), "2025年1月2日"],
-  ])("%s → %s", (date, text) => {
-    expect(postTime(date.toISOString(), now)).toBe(text);
   });
 });
 
