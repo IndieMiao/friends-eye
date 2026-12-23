@@ -4,7 +4,7 @@ import { reducedMotion } from "./fx.js";
 import { DRAG, DragVelocity } from "./gestures.js";
 
 /**
- * 跟手的页面手势（规范第 7 节）：子页从左边缘右滑返回、列表页在顶部下拉刷新。
+ * 跟手的页面手势（规范第 7 节）：子页从左边缘右滑返回、群聊在聊天和照片墙之间左右滑切换、列表页在顶部下拉刷新。
  * 只认触摸；起手处在面板里、能蓄力的表情上、横着滚的胶囊行里时不接，免得和长按、超级回应、横滑抢。
  * 跟手的距离写进 CSS 变量，动画时长和曲线在 styles.css。
  */
@@ -13,7 +13,8 @@ import { DRAG, DragVelocity } from "./gestures.js";
 const LEAVE_FALLBACK_MS = 1000;
 
 /** 不接页面手势的地方。 */
-const OWN_GESTURES = ".sheet, .press-card, [data-press], .chip-strip, input, textarea, select";
+const OWN_GESTURES =
+  ".sheet, .press-card, [data-press], .chip-strip, .photo-carousel__track, .photo-picks, input, textarea, select";
 
 function ownsGesture(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(OWN_GESTURES) !== null;
@@ -235,6 +236,153 @@ export function useSwipeBack(back: { mayLeave: () => boolean; leave: () => void 
       window.removeEventListener("touchend", onEnd);
       window.removeEventListener("touchcancel", onCancel);
       window.clearTimeout(fallback);
+      reset();
+    };
+  }, [enabled]);
+}
+
+// ---------- 左右滑切换（群聊的聊天 / 照片墙） ----------
+
+/** 左右滑切换不在这些地方起手：导航栏（切换条自己能点）、入口栏、底部输入条、右下角的主操作。 */
+const SWITCH_OUTSIDE = "[data-shell='navbar'], [data-shell='tabbar'], .page-footer, .floating-action";
+
+/** 别的跟手手势正在走（右滑返回、下拉刷新）。 */
+function otherDragActive(): boolean {
+  return document.querySelector(".shell[data-swipe], .page[data-pull]") !== null;
+}
+
+interface SwitchDrag {
+  x: number;
+  y: number;
+  width: number;
+  /** 往哪边换：1 是下一种（手指往左），-1 是上一种（手指往右）；0 是方向还没定。 */
+  toward: 1 | -1 | 0;
+  offset: number;
+  velocity: DragVelocity;
+}
+
+export interface SwipeSwitcher {
+  /** 当前是第几种（从 0 起）。 */
+  index: number;
+  count: number;
+  onSwitch: (next: number) => void;
+}
+
+/**
+ * 同一页里几种展示之间左右滑切换（群聊“聊天 / 照片墙”，规范第 7 节）：在页面中间横着滑，内容跟着手指走，
+ * 顶部切换条的白块按拖过的比例跟着移；松手时拖过 1/3 宽或甩得够快就换到相邻那一种，否则弹回。
+ * 往左滑换下一种、往右滑换上一种；第一种再往右、最后一种再往左不接。
+ * 从左边缘起手的是右滑返回；面板、长按卡片开着，起手在能蓄力的表情、横滑的胶囊行、输入框、导航栏、底部输入条上都不接；
+ * 竖着多的是滚动，浏览器已经开始滚了（移动不能拦）也不接。
+ * 拖的距离写在 html 上：--view-swipe-x（像素）、--view-swipe-progress（朝切换方向拖过的比例，带正负，切换条用）、
+ * --view-swipe-amount（不带正负，减少动态效果时内容变淡用）；阶段写在 html 的 data-view-swipe（follow、cancel）。
+ * switcher 为 null 时不接。
+ */
+export function useSwipeSwitch(switcher: SwipeSwitcher | null): void {
+  const latest = useRef(switcher);
+  latest.current = switcher;
+  const enabled = switcher !== null;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const root = document.documentElement;
+    let drag: SwitchDrag | null = null;
+    let live = true;
+
+    const set = (offset: number, width: number, toward: number) => {
+      const amount = width > 0 ? Math.min(1, Math.abs(offset) / width) : 0;
+      root.style.setProperty("--view-swipe-x", `${offset}px`);
+      root.style.setProperty("--view-swipe-progress", String(amount * toward));
+      root.style.setProperty("--view-swipe-amount", String(amount));
+    };
+    const reset = () => {
+      delete root.dataset.viewSwipe;
+      root.style.removeProperty("--view-swipe-x");
+      root.style.removeProperty("--view-swipe-progress");
+      root.style.removeProperty("--view-swipe-amount");
+      drag = null;
+    };
+
+    const onStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      // 拉着的时候又按下一根手指：不重新起手。
+      if (drag?.toward) return;
+      drag = null;
+      if (!touch || event.touches.length !== 1 || touch.clientX <= DRAG.edgePx) return;
+      const target = event.target;
+      if (ownsGesture(target) || (target instanceof Element && target.closest(SWITCH_OUTSIDE))) return;
+      if (sheetOpen() || otherDragActive() || root.dataset.viewSwipe) return;
+      const velocity = new DragVelocity();
+      velocity.add(event.timeStamp, touch.clientX);
+      drag = { x: touch.clientX, y: touch.clientY, width: window.innerWidth, toward: 0, offset: 0, velocity };
+    };
+
+    const onMove = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      const current = drag;
+      const state = latest.current;
+      if (!current || !touch || !state) return;
+      const dx = touch.clientX - current.x;
+      const dy = touch.clientY - current.y;
+      if (!current.toward) {
+        if (Math.hypot(dx, dy) < DRAG.slopPx) return;
+        const toward = dx < 0 ? 1 : -1;
+        const next = state.index + toward;
+        // 竖着多、浏览器已经在滚、那边没有了、这时已经弹出了面板（长按成立）、别的手势接了：不是切换。
+        const vertical = Math.abs(dx) <= Math.abs(dy);
+        if (vertical || !event.cancelable || next < 0 || next >= state.count || sheetOpen() || otherDragActive()) {
+          drag = null;
+          return;
+        }
+        current.toward = toward;
+        root.dataset.viewSwipe = "follow";
+      }
+      if (event.cancelable) event.preventDefault();
+      current.velocity.add(event.timeStamp, touch.clientX);
+      current.offset = current.toward === 1 ? Math.min(0, dx) : Math.max(0, dx);
+      set(current.offset, current.width, current.toward);
+    };
+
+    const onEnd = (event: TouchEvent) => {
+      // 还有手指按着（第二根手指抬起）：手势没完。
+      if (event.touches.length > 0) return;
+      const current = drag;
+      const state = latest.current;
+      if (!current?.toward || !state) {
+        drag = null;
+        return;
+      }
+      const fling = current.velocity.get() * -current.toward > DRAG.flingPxPerMs;
+      const next = state.index + current.toward;
+      if ((Math.abs(current.offset) >= current.width * DRAG.commitRatio || fling) && next >= 0 && next < state.count) {
+        // 换过去：新的那一种从拖的方向进来（动画在 styles.css），切换条的白块从拖到的地方滑到位。
+        state.onSwitch(next);
+        reset();
+        return;
+      }
+      root.dataset.viewSwipe = "cancel";
+      set(0, current.width, current.toward);
+      const area = document.querySelector(".view-swipe");
+      void (area ? settle(area) : Promise.resolve()).then(() => {
+        if (live && drag === current) reset();
+      });
+    };
+
+    const onCancel = () => {
+      if (drag?.toward) reset();
+      drag = null;
+    };
+
+    window.addEventListener("touchstart", onStart, { passive: true });
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onEnd);
+    window.addEventListener("touchcancel", onCancel);
+    return () => {
+      live = false;
+      window.removeEventListener("touchstart", onStart);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onEnd);
+      window.removeEventListener("touchcancel", onCancel);
       reset();
     };
   }, [enabled]);

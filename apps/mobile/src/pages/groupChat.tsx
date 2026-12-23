@@ -66,6 +66,7 @@ import { List, Row } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { reveal } from "../ui/reveal.js";
 import { Section } from "../ui/Section.js";
+import { SwipeViews } from "../ui/SwipeViews.js";
 import { isAtEnd, scrollItemToTop, topVisibleItem, useScrollSettle } from "../ui/scrollAnchor.js";
 import { SignInForm } from "./account.js";
 import { PendingPhotoPost, PendingTextBubble, PhotoPost, TextBubble } from "./chatParts.js";
@@ -414,7 +415,9 @@ export const GROUP_VIEWS = {
   wall: { label: "照片墙", Component: GroupPhotoWall },
 } as const satisfies Record<GroupViewId, { label: string; Component: ComponentType<GroupViewProps> }>;
 
-const VIEW_OPTIONS = (Object.keys(GROUP_VIEWS) as GroupViewId[]).map((value) => ({
+const VIEW_ORDER = Object.keys(GROUP_VIEWS) as GroupViewId[];
+
+const VIEW_OPTIONS = VIEW_ORDER.map((value) => ({
   value,
   label: GROUP_VIEWS[value].label,
 }));
@@ -547,12 +550,18 @@ export function GroupPage() {
     >
       <MessageActionsProvider value={actions}>
         <PhotoRepliesContext value={photoReplies}>
-          <View
-            key={view}
-            groupId={groupId}
-            start={joinedNote(welcome, me, group.data)}
-            onRenamed={() => void refreshGroup()}
-          />
+          <SwipeViews
+            index={VIEW_ORDER.indexOf(view)}
+            count={VIEW_ORDER.length}
+            onSwitch={(next) => switchView(VIEW_ORDER[next] ?? view)}
+          >
+            <View
+              key={view}
+              groupId={groupId}
+              start={joinedNote(welcome, me, group.data)}
+              onRenamed={() => void refreshGroup()}
+            />
+          </SwipeViews>
         </PhotoRepliesContext>
       </MessageActionsProvider>
       {view === "wall" && !commenting ? (
