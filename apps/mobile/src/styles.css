@@ -2829,6 +2829,62 @@ button.message__body {
     filter var(--duration-page-out) var(--ease-enter);
 }
 
+/*
+ * 群聊左右滑切换聊天 / 照片墙（规范第 7、8 节）：内容跟着手指平移（swipe.ts 在 html 上写 --view-swipe-x、
+ * --view-swipe-progress、data-view-swipe），顶部切换条的白块按拖过的比例跟着移；没拖够松手 250 弹回。
+ * 滑过去以后新的一种从滑的方向偏 30% 推入 + 淡入 300 · ease-enter，白块 120 滑到位。
+ * 横着的拖动由页面接（只留给浏览器竖着滚和双指缩放）；移开的内容不撑宽文档。
+ */
+.view-swipe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  touch-action: pan-y pinch-zoom;
+}
+
+.page:has(> .view-swipe[data-enter]),
+html[data-view-swipe] .page:has(> .view-swipe) {
+  overflow-x: clip;
+}
+
+html[data-view-swipe] .view-swipe {
+  translate: var(--view-swipe-x, 0px) 0;
+}
+
+html[data-view-swipe="cancel"] .view-swipe {
+  transition: translate var(--duration-page-out) var(--ease-enter);
+}
+
+html[data-view-swipe] .segmented::before {
+  transform: translateX(calc(100% * (var(--segment-index) + var(--view-swipe-progress, 0))));
+}
+
+html[data-view-swipe="follow"] .segmented::before {
+  transition: none;
+}
+
+.view-swipe[data-enter="next"] {
+  animation: view-enter-next var(--duration-page) var(--ease-enter);
+}
+
+.view-swipe[data-enter="prev"] {
+  animation: view-enter-prev var(--duration-page) var(--ease-enter);
+}
+
+@keyframes view-enter-next {
+  from {
+    opacity: 0;
+    translate: var(--view-switch-shift) 0;
+  }
+}
+
+@keyframes view-enter-prev {
+  from {
+    opacity: 0;
+    translate: calc(var(--view-switch-shift) * -1) 0;
+  }
+}
+
 /* 新人提示“长按消息可以回应”：在那条消息的名字上方，小箭头朝下 */
 .press-hint {
   position: relative;
@@ -3538,6 +3594,21 @@ body:has(.press-veil) .shell .shell__main {
     animation: fade-in var(--duration-fast) var(--ease-standard) both;
   }
 
+  /* 左右滑切换：换过去淡入 120；内容不移动，按拖过的比例变淡，没拖够松手 120 淡回（切换条白块见下面） */
+  .view-swipe[data-enter="next"],
+  .view-swipe[data-enter="prev"] {
+    animation: fade-in var(--duration-fast) var(--ease-standard);
+  }
+
+  html[data-view-swipe] .view-swipe {
+    translate: none;
+    opacity: calc(1 - var(--view-swipe-amount, 0) * (1 - var(--view-switch-dim)));
+  }
+
+  html[data-view-swipe="cancel"] .view-swipe {
+    transition: opacity var(--duration-fast) var(--ease-standard);
+  }
+
   /* 右滑返回：跟手照旧，松手直接到位不回弹（swipe.ts 不等过渡） */
   .shell[data-swipe] :is(.shell__main, .page-footer, .floating-action),
   .swipe-under {
@@ -3591,6 +3662,11 @@ body:has(.press-veil) .shell .shell__main {
   .switch,
   .switch::after {
     transition: none;
+  }
+
+  /* 左右滑切换时切换条的白块不跟手，换过去直接到位 */
+  html[data-view-swipe] .segmented::before {
+    transform: translateX(calc(100% * var(--segment-index)));
   }
 
   .button:active:not(:disabled, [data-busy]),

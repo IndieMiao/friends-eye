@@ -367,6 +367,9 @@
   /* 页面前进时旧页左移多少、压暗多少（亮度 0.92 即压暗 8%）；后退时上一页从这里回来 */
   --page-behind-shift: -30%;
   --page-behind-brightness: 0.92;
+  /* 群聊左右滑切换：滑过去以后新的一种从滑的方向偏出多少开始进来；减少动态效果时拖满一屏内容淡到多少 */
+  --view-switch-shift: 30%;
+  --view-switch-dim: 0.5;
 
   /* 刘海和底部安全区（需要 viewport-fit=cover） */
   --safe-top: env(safe-area-inset-top, 0px);
