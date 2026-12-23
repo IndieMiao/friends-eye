@@ -73,13 +73,13 @@
   --color-veil: rgba(255, 255, 255, 0.72);
   /* 照片上传进度条的轨（白 60%，进度用主色） */
   --color-progress-track: rgba(255, 255, 255, 0.6);
-  /* 超级回应：细圈、✦ 角标底、次数点（原金色改主色） */
+  /* 超级回应：细圈、回应数字角标底、照片上贴纸的“×次数”底、次数点（原金色改主色） */
   --color-super: #3a7d5f;
   /* 只给表情粒子用 */
   --color-super-pink: #ff6b9a;
-  /* 超级回应胶囊底 */
+  /* 超级回应底（表情外细圈里面、长按卡片里的超级回应格） */
   --color-super-soft: #ffffff;
-  /* 超级回应胶囊描边 1.5px */
+  /* 超级回应表情外的细圈 1.5px */
   --color-super-border: #3a7d5f;
   /* 超级回应胶囊字、盖章字 */
   --color-super-text: #336f54;
@@ -120,7 +120,7 @@
   --font-size-caption: 12px;
   /* 说明行、小标题右侧“全部 ›”、标签、空状态 */
   --font-size-footnote: 13px;
-  /* 照片墙卡头的名字；回应胶囊里的表情 */
+  /* 照片墙卡头的名字 */
   --font-size-subhead: 14px;
   /* 正文、气泡、列表标题、按钮 */
   --font-size-body: 15px;
@@ -137,6 +137,13 @@
   /* 长按卡片第一行的表情（选中放大到 30） */
   --font-size-emoji-quick: 24px;
   --font-size-emoji-quick-on: 30px;
+  /* 回应条上的表情（FEY-C-94 方案 B：无底，数字是右下角标） */
+  --font-size-reaction: 26px;
+  /* 回应数字角标（只放数字，规范里最小的字） */
+  --font-size-badge: 10px;
+  /* 照片上的超级回应贴纸：聊天 44、照片墙 52 */
+  --font-size-sticker: 44px;
+  --font-size-sticker-wall: 52px;
   /* 标题、单行 */
   --line-height-tight: 1.25;
   /* 正文、气泡 */
@@ -184,6 +191,8 @@
   --shadow-lift: 0 12px 32px rgba(17, 17, 20, 0.14);
   /* 照片相纸：0.5 border 描边 + 轻阴影（FEY-C-93）；聊天里一批照片后面叠着的相纸也用它（FEY-C-87） */
   --shadow-paper: 0 0 0 0.5px var(--color-border), 0 4px 16px rgba(17, 17, 20, 0.07);
+  /* 照片上的超级回应贴纸投影（filter 用） */
+  --shadow-sticker: drop-shadow(0 2px 4px rgba(17, 17, 20, 0.22));
   --z-bar: 40;
   --z-veil: 60;
   --z-lift: 70;
@@ -227,7 +236,7 @@
   --avatar-size-card: 28px;
   /* 角标高和最小宽 */
   --badge-size: 20px;
-  /* 回应胶囊、标签高（点按区由 tap-target 补到 44） */
+  /* 标签高（点按区由 tap-target 补到 44） */
   --chip-height: 28px;
   /* 和回应胶囊同高 */
   --fx-pill-height: 28px;
@@ -264,12 +273,26 @@
   /* 气泡内边距：上下 9、左右 14 */
   --bubble-padding-y: 9px;
   --bubble-padding-x: 14px;
-  /* 回应胶囊之间 6；胶囊左右内边距 10；末尾 🙂＋ 宽 36 */
+  /*
+   * 回应条（规范第 6.6 节，FEY-C-94 方案 B）：每个表情 32×32、无底，表情之间 6；换行时行距 12（点按区上扩 3、下扩 9，
+   * 上下两行正好相接）。数字是右下角压出 5 的角标（高 16）。末尾“添加”是 22 的虚线笑脸。
+   * 相纸里回应条左右只缩 3（表情框里本身留了 3，表情和配文对齐）；聊天里回应条最宽 254，一行 6 个。
+   */
+  --reaction-size: 32px;
   --chip-gap: 6px;
-  --chip-padding-x: 10px;
-  --chip-add-width: 36px;
-  /* 超级回应胶囊的主色描边 */
+  --reaction-row-gap: 12px;
+  --reaction-badge-size: 16px;
+  --reaction-badge-offset: -5px;
+  --reaction-add-icon: 22px;
+  --reaction-inset: 3px;
+  --reaction-chat-width: 254px;
+  /* 超级回应表情外的主色细圈 */
   --super-border-width: 1.5px;
+  /* 照片上的超级回应贴纸：白边 1.5（四向描边），三张依次转 8° / −10° / 4°（规范第 6.13 节） */
+  --sticker-outline: 1.5px;
+  --sticker-tilt-1: 8deg;
+  --sticker-tilt-2: -10deg;
+  --sticker-tilt-3: 4deg;
   /* 照片上传进度条高 */
   --progress-height: 4px;
   /* 照片墙卡片之间 */

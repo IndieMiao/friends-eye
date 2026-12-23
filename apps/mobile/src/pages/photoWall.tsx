@@ -281,28 +281,32 @@ function WallPost({
       </div>
       <div className="paper">
         {images.length > 1 ? (
-          <PhotoCarousel
-            slides={images.map((image) => ({
-              key: image.id,
-              src: batchImageSrc(photo, image, "thumb"),
-              width: image.thumb.width,
-              height: image.thumb.height,
-            }))}
-            label={label}
-            onIndex={(index) => {
-              shown.current = index;
-            }}
-            wrap={(content, index) => (
-              <Link
-                to={discussionPath(groupId, photo.id, index)}
-                className="card__link"
-                aria-haspopup="dialog"
-                {...message.area}
-              >
-                {content}
-              </Link>
-            )}
-          />
+          // 一批照片：贴纸贴在当前那张的右上角、“1/N”下面（FEY-C-94）。
+          <div className="photo-batch">
+            <PhotoCarousel
+              slides={images.map((image) => ({
+                key: image.id,
+                src: batchImageSrc(photo, image, "thumb"),
+                width: image.thumb.width,
+                height: image.thumb.height,
+              }))}
+              label={label}
+              onIndex={(index) => {
+                shown.current = index;
+              }}
+              wrap={(content, index) => (
+                <Link
+                  to={discussionPath(groupId, photo.id, index)}
+                  className="card__link"
+                  aria-haspopup="dialog"
+                  {...message.area}
+                >
+                  {content}
+                </Link>
+              )}
+            />
+            {message.stickers}
+          </div>
         ) : failed ? (
           <PhotoFailed
             label={label}
@@ -320,7 +324,9 @@ function WallPost({
               alt={label}
               fit="wall"
               onError={() => setFailed(true)}
-            />
+            >
+              {message.stickers}
+            </PaperPhoto>
           </Link>
         )}
         {photo.caption ? (

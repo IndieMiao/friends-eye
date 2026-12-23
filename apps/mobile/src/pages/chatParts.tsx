@@ -114,6 +114,7 @@ export function PhotoPost({
       >
         <PaperPhoto src={photoSrc(photo.groupId, photo.id, variant)} size={size} alt={label} fit="chat">
           <BatchCount count={images.length} />
+          {message.stickers}
         </PaperPhoto>
         {photo.caption ? <PhotoCaption text={photo.caption} /> : null}
       </Bubble>

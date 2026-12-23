@@ -241,7 +241,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(screen.getByLabelText("发消息")).toBeTruthy();
   });
 
-  it("每条是卡头和一张相纸：大图、配文、回应条、评论行（评论图标 + 最新一条 + 条数）；没有单独的“写评论”，没有回应的不显示 🙂＋", async () => {
+  it("每条是卡头和一张相纸：大图、配文、回应条、评论行（评论图标 + 最新一条 + 条数）；没有单独的“写评论”，没有回应的不显示“添加”", async () => {
     serve();
     await openWall();
     const noodles = post("十点吃面吗？这家开到两点。");
@@ -259,8 +259,8 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     expect(
       within(strip)
         .getAllByRole("button")
-        .map((chip) => chip.textContent),
-    ).toEqual(["🥢 3", "🔥 2", "🙂＋"]);
+        .map((chip) => chip.textContent || chip.getAttribute("aria-label")),
+    ).toEqual(["🥢 3", "🔥 2", "添加回应"]);
     // 评论行：最新一条（回复写明回谁）和条数，整行去讨论页。
     const row = await within(paper).findByRole("link", { name: "3 条评论，最新 小鹿：还按营业时间分好了组。" });
     expect(row).toBe(commentRow(noodles));
@@ -272,7 +272,7 @@ describe("FEY-C-10 方案 A 照片墙", () => {
     const skewers = post("老板说明天不出摊");
     expect(within(skewers).getByText("阿哲（我）")).toBeTruthy();
     expect(skewers.querySelector(".reactions")).toBeNull();
-    expect(within(skewers).queryByText("🙂＋")).toBeNull();
+    expect(within(skewers).queryByRole("button", { name: "添加回应" })).toBeNull();
     // 没有评论：只写“评论”，不写条数。
     expect(commentRow(skewers).getAttribute("aria-label")).toBe("评论");
     expect(commentRow(skewers).textContent).toBe("评论");

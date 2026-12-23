@@ -47,7 +47,7 @@ interface ChipProps {
   /** 传了就是可点的按钮；再传 selected 是切换按钮，表示当前选中。 */
   onClick?: () => void;
   selected?: boolean;
-  /** 只有图形、读屏念不出意思时（🙂＋、+3）写明做什么。 */
+  /** 只有图形、读屏念不出意思时（“添加”的虚线笑脸、+3）写明做什么。 */
   label?: string;
   /** 可点的胶囊再绑长按手势（回应条上的表情长按蓄力发超级回应，见 ui/press.ts）。 */
   press?: PressProps | undefined;
@@ -56,7 +56,7 @@ interface ChipProps {
   /** 传了就是可去掉的一项（填名字邀请的名单），胶囊带“✕”，点了去掉；removeLabel 给读屏用。 */
   onRemove?: () => void;
   removeLabel?: string;
-  /** 回应胶囊的样子（规范第 6.6 节）：super 有人发了超级回应（白底主色描边）；codeword 本群暗号（浅主色底）；add 末尾的 🙂＋。 */
+  /** 回应表情的样子（规范第 6.6 节）：super 有人发了超级回应（表情外主色细圈）；codeword 本群暗号（浅主色圆底）；add 末尾的虚线笑脸。 */
   tone?: "super" | "codeword" | "add" | undefined;
 }
 
