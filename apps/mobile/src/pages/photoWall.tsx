@@ -290,7 +290,9 @@ function WallPost({
               alt={label}
               fit="wall"
               onError={() => setFailed(true)}
-            />
+            >
+              {message.stickers}
+            </PaperPhoto>
           </Link>
         )}
         {photo.caption ? (

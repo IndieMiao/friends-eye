@@ -13,6 +13,7 @@ import { contributeSearch } from "./contributeSource.js";
 import { type MessageAction, ReactionSheet } from "./reactionSheet.js";
 import { ReactionCaption, ReactionStrip } from "./reactions.js";
 import { reportPath } from "./reportTarget.js";
+import { SuperStickers } from "./superStickers.js";
 import { WithdrawSheet } from "./withdraw.js";
 
 /** 复制、保存图片后的轻提示停留多久（毫秒）。 */
@@ -109,7 +110,7 @@ async function saveImage(photo: PhotoInfo): Promise<"saved" | "cancelled" | "fai
 /**
  * 群聊和照片讨论里一条文字消息或一张照片的手势和回应（FEY-C-29 交互补稿 v1.2）：
  * 长按消息区弹出操作面板，双击用“双击用的表情”快速回应（只加不撤），单击照片进讨论页；
- * 回应条末尾 🙂＋ 打开全部表情面板。返回要挂到整行、消息区上的属性，回应条和浮层。
+ * 回应条末尾的“添加”打开全部表情面板。返回要挂到整行、消息区上的属性，回应条和浮层。
  */
 export function useMessageRow(options: MessageOptions) {
   const { groupId, target, summary, kind, mine, author, text, photo, onTap } = options;
@@ -252,6 +253,9 @@ export function useMessageRow(options: MessageOptions) {
     openActions: () => open("actions"),
     /** 回应条；没有回应时什么都不显示。 */
     strip: sent ? <ReactionStrip scope={scope} onAdd={() => open("emoji")} /> : null,
+    /** 照片右上角的超级回应贴纸（相纸里的照片上，FEY-C-94）；没有超级回应、回应关了时什么都不显示。 */
+    stickers:
+      sent && kind === "photo" && !scope.reactions.closed ? <SuperStickers counts={scope.reactions.counts} /> : null,
     /** 面板和字幕，放在这一行里任意位置（面板挂到 body 上）。 */
     overlays: (
       <>

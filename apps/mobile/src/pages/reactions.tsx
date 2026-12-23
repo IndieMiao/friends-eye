@@ -62,6 +62,7 @@ import {
   vanishFx,
   withdrawFx,
 } from "../ui/fx.js";
+import { Icon } from "../ui/Icon.js";
 import { List, Row, RowAction } from "../ui/List.js";
 import { NavAction } from "../ui/NavBar.js";
 import { preloadNoto } from "../ui/noto.js";
@@ -127,7 +128,7 @@ function useFold(counts: readonly ReactionCount[]) {
     const third = lines[2];
     if (third === undefined) return;
     if (limit === null) {
-      // 从前两行摆得下的表情数开始试，加上“+N”和 🙂＋ 还超两行就再少一个。
+      // 从前两行摆得下的表情数开始试，加上“+N”和“添加”还超两行就再少一个。
       const fit = chips.filter((chip) => chip.offsetTop < third && chip.hasAttribute("aria-pressed")).length;
       setLimit(Math.max(1, fit));
     } else if (limit > 1) {
@@ -169,10 +170,10 @@ function ReactionChip({
       press={press}
       ref={chipRef}
     >
-      {/* 包成一个排版单元：胶囊是 flex，分开的子元素之间会换成 gap，宽度就和原来不一样了。 */}
-      <span>
+      {/* 表情和右下角的数字角标（读屏念“😂 3”）；新人看暗号时表情后面带含义。 */}
+      <span className="chip__face">
         <span className="chip__emoji">{count.emoji}</span> <span className="chip__count">{count.count}</span>
-        {hint && count.codeword ? ` · ${count.codeword.meaning}` : null}
+        {hint && count.codeword ? <span className="chip__hint"> · {count.codeword.meaning}</span> : null}
       </span>
       {pop?.emoji === count.emoji ? (
         <span key={pop.n} className="chip__burst" aria-hidden="true">
@@ -194,7 +195,8 @@ function unseenSupers(counts: readonly ReactionCount[]) {
 
 /**
  * 一条内容下的回应条（文字消息、照片、评论和回复）。没有回应时什么都不显示；
- * 有回应时末尾一个 🙂＋ 打开全部表情面板（FEY-C-27 所有者规则）。点已有的表情跟上，再点撤回；
+ * 有回应时末尾一个虚线笑脸“添加”打开全部表情面板（FEY-C-27 所有者规则，FEY-C-94 换图标）。
+ * 样子是方案 B（FEY-C-94）：表情无底、数字是右下角标，有人发了超级回应的表情外一圈主色细圈（不再加 ✦）。点已有的表情跟上，再点撤回；
  * 点上暗号表情时弹出含义字幕。长按表情蓄力，蓄满松手发超级回应（FEY-Q-16，FEY-C-26）。
  * 点了就提交，动画先播不等服务器；失败时动画播完再恢复原状并原位提示，不扣次数。
  * 别人发的超级回应在这条内容第一次露出时播一次；名单里点“重播”回来后再播一次。
@@ -449,7 +451,7 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
   scope.fx.current = { pick, quick, press: superPress };
 
   if (reactions.closed || (reactions.counts.length === 0 && !failure)) return null;
-  // 第一个回应就没点上时只留失败提示，不显示 🙂＋（FEY-C-29 v1.2 C16）。
+  // 第一个回应就没点上时只留失败提示，不显示“添加”（FEY-C-29 v1.2 C16）。
   const empty = reactions.counts.length === 0;
 
   const retryFailure = () => {
@@ -480,7 +482,7 @@ export function ReactionStrip({ scope, onAdd }: { scope: ReactionScope; onAdd: (
       ) : null}
       {empty ? null : (
         <Chip label="添加回应" tone="add" onClick={onAdd}>
-          🙂＋
+          <Icon name="react-add" />
         </Chip>
       )}
       {fold.expanded ? <Chip onClick={fold.collapse}>收起</Chip> : null}

@@ -27,7 +27,8 @@ export type IconName =
   | "check"
   | "refresh"
   | "eye"
-  | "comment";
+  | "comment"
+  | "react-add";
 
 const PATHS: Record<IconName, ReactNode> = {
   photos: (
@@ -135,6 +136,15 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   comment: <path d="M4.5 5.5h15v10.5H10l-4.5 3.5V16h-1z" />,
+  // 回应条末尾的“添加”：虚线外圈的笑脸，表示“这里还能放一个表情”（FEY-C-94）。和输入栏的实线笑脸表情键区分开。
+  "react-add": (
+    <>
+      <circle cx="12" cy="12" r="9.25" strokeWidth="1.7" strokeDasharray="2 3.2" />
+      <circle cx="9" cy="10" r="0.6" fill="currentColor" />
+      <circle cx="15" cy="10" r="0.6" fill="currentColor" />
+      <path d="M8.5 14a4 4 0 0 0 7 0" />
+    </>
+  ),
 };
 
 /** 线条图标，颜色跟随文字颜色。只做装饰，含义由外层按钮或文字说明。 */

@@ -250,7 +250,13 @@ describe("浅色主题与设计变量", () => {
     expect([...pressable].sort()).toEqual(expect.arrayContaining(["icon-button", "row"]));
     // 三级色原则上只用在非文字的图标上（图标要求 ≥3）。入口栏未选中的入口按规范第 6.7 节、列表行行尾数值按第 6.10 节
     // （FEY-C-77）就是三级色字、按下换按下底，所以下面另外核对三级色在按下底上也达到 4.5（规范第 3.2 节表里是 4.55）。
-    const iconOnly = new Set([".row__chevron", ".tabbar__item", ".row__trailing"]);
+    // 回应条末尾的“添加”只是虚线笑脸图标（FEY-C-94）。
+    const iconOnly = new Set([
+      ".row__chevron",
+      ".tabbar__item",
+      ".row__trailing",
+      '.reactions > .chip[data-tone="add"]',
+    ]);
     const tertiaryText = /(?<![\w-])color:\s*var\(--color-text-tertiary\)/;
     for (const rule of rules.filter((candidate) => tertiaryText.test(candidate.body))) {
       for (const selector of rule.selectors) {

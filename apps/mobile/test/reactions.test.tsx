@@ -110,6 +110,8 @@ const page = () => document.querySelector(".page") as HTMLElement;
 const bar = (text: string) =>
   screen.getByText(text).closest(".message, .card, .comment")?.querySelector(".reactions") as HTMLElement;
 const chip = (scope: HTMLElement, name: RegExp | string) => within(scope).getByRole("button", { name });
+/** 回应条上一个按钮念出来的样子：表情和数字；只有图标的（“添加”）用读屏名。 */
+const chipText = (button: HTMLElement) => button.textContent || button.getAttribute("aria-label");
 
 beforeEach(() => {
   window.scrollTo = vi.fn();
@@ -173,7 +175,7 @@ describe("新人前几次看到暗号时带含义（E3）", () => {
 });
 
 describe("D1–D3 回应条", () => {
-  it("没有回应的消息和照片下面什么都没有；有回应时表情在前、🙂＋ 只在末尾，自己点过的高亮", async () => {
+  it("没有回应的消息和照片下面什么都没有；有回应时表情在前、“添加”只在末尾，自己点过的高亮", async () => {
     fakeServer({
       "GET /api/groups/g1": GROUP,
       "GET /api/me": ME,
@@ -186,9 +188,13 @@ describe("D1–D3 回应条", () => {
     openAt("/groups/g1");
     await screen.findByText("我十点半才下班");
     expect(screen.getByText("那就十点半").closest(".message")?.querySelector(".reactions")).toBeNull();
-    const photoBar = within(screen.getByRole("article")).getByText("🙂＋").closest(".reactions") as HTMLElement;
+    const photoBar = within(screen.getByRole("article"))
+      .getByRole("button", { name: "添加回应" })
+      .closest(".reactions") as HTMLElement;
     const buttons = within(photoBar).getAllByRole("button");
-    expect(buttons.map((button) => button.textContent)).toEqual(["🥢 3 · 算我一个", "🔥 1", "🙂＋"]);
+    expect(buttons.map(chipText)).toEqual(["🥢 3 · 算我一个", "🔥 1", "添加回应"]);
+    // “添加”是虚线笑脸图标，不再写“🙂＋”（FEY-C-94）
+    expect(buttons[2]?.querySelector("svg.icon")).toBeTruthy();
     expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
     expect(buttons[1]?.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getAllByRole("button", { name: "添加回应" })).toHaveLength(2);
@@ -361,13 +367,10 @@ describe("D1–D3 回应条", () => {
     });
     openAt("/groups/g1");
     await screen.findByText("今天谁生日");
-    const labels = () =>
-      within(bar("今天谁生日"))
-        .getAllByRole("button")
-        .map((button) => button.textContent);
-    await waitFor(() => expect(labels()).toEqual(["🎂 1", "🎉 1", "❤️ 1", "🥳 1", "🍰 1", "🫶 1", "+6", "🙂＋"]));
+    const labels = () => within(bar("今天谁生日")).getAllByRole("button").map(chipText);
+    await waitFor(() => expect(labels()).toEqual(["🎂 1", "🎉 1", "❤️ 1", "🥳 1", "🍰 1", "🫶 1", "+6", "添加回应"]));
     fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "展开另外 6 个表情" }));
-    expect(labels()).toEqual([...emojis.map((emoji) => `${emoji} 1`), "🙂＋", "收起"]);
+    expect(labels()).toEqual([...emojis.map((emoji) => `${emoji} 1`), "添加回应", "收起"]);
     fireEvent.click(within(bar("今天谁生日")).getByRole("button", { name: "收起" }));
     expect(labels()).toHaveLength(8);
   });
@@ -495,16 +498,8 @@ describe("重新进群时回应条以服务器为准（FEY-C-84）", () => {
     openAt("/groups/g1");
     await screen.findByText("十点吃面吗？");
     await waitFor(() => expect(bar("十点吃面吗？")).toBeTruthy());
-    expect(
-      within(bar("十点吃面吗？"))
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["🔥 2", "😂 1", "🙂＋"]);
-    expect(
-      within(bar("我先到了"))
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["🔥 2", "😂 1", "🙂＋"]);
+    expect(within(bar("十点吃面吗？")).getAllByRole("button").map(chipText)).toEqual(["🔥 2", "😂 1", "添加回应"]);
+    expect(within(bar("我先到了")).getAllByRole("button").map(chipText)).toEqual(["🔥 2", "😂 1", "添加回应"]);
   });
 
   it("照片墙：退出再进群也直接显示；关掉 App 再打开（本机发出记录清空）同样显示", async () => {

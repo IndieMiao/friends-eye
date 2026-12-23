@@ -305,10 +305,10 @@ describe("B2 群聊时间线", () => {
     const caption = within(photoBubble).getByText("十点吃面吗？这家开到两点。");
     expect(caption.classList.contains("paper__caption")).toBe(true);
     expect(photoBubble.contains(comments)).toBe(false);
-    // 自己发的靠右、不带名字；别人的带名字。没有回应的内容下面什么都没有，不显示 🙂＋（FEY-C-27）。
+    // 自己发的靠右、不带名字；别人的带名字。没有回应的内容下面什么都没有，不显示“添加”（FEY-C-27）。
     expect(screen.getByText("那就十点半，等你").closest(".message")?.hasAttribute("data-mine")).toBe(true);
     expect(screen.getByText("阿琪")).toBeTruthy();
-    expect(screen.queryByText("🙂＋")).toBeNull();
+    expect(screen.queryByRole("button", { name: "添加回应" })).toBeNull();
     // 顺序：从早到晚
     const order = Array.from(page().querySelectorAll(".card, .message__body")).map((node) => node.textContent);
     expect(order.at(-2)).toBe("我十点半才下班 😭");
@@ -583,7 +583,7 @@ describe("撤回了的内容只留一行占位（FEY-C-23，交互稿 I3）", ()
     expect(screen.getByText("阿哲撤回了一张照片")).toBeTruthy();
     expect(screen.getByText("一张照片已按被拍的人要求移除")).toBeTruthy();
     expect(screen.queryByRole("article")).toBeNull();
-    expect(screen.queryByText("🙂＋")).toBeNull();
+    expect(screen.queryByRole("button", { name: "添加回应" })).toBeNull();
     cleanup();
 
     const gone: PhotoComment = { ...C1, text: null, withdrawn: true };

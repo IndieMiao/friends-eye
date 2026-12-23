@@ -1172,7 +1172,8 @@ export function chargeFx(
   ring.setAttribute("width", String(rect.w + pad * 2));
   ring.setAttribute("height", String(rect.h + pad * 2));
   const outline = document.createElementNS(ns, "rect");
-  const radius = Math.min(rect.h / 2 + pad, 17);
+  // 回应条上的表情是 32 的圆（FEY-C-94）：细圈也是圆；面板里整行的暗号按钮宽，圆角最大 17。
+  const radius = Math.abs(rect.w - rect.h) < 1 ? rect.h / 2 + pad : Math.min(rect.h / 2 + pad, 17);
   outline.setAttribute("x", "1.5");
   outline.setAttribute("y", "1.5");
   outline.setAttribute("width", String(rect.w + pad * 2 - 3));
@@ -1313,8 +1314,8 @@ const at = (x: number, y: number, scale = 1, rotate = 0, sx = 1, sy = 1) =>
 
 /** 双击：大表情从落点弹出、落进回应条的时长（规范第 7 节）。 */
 export const DROP_FX_MS = 560;
-/** 大表情落到回应条时缩到和胶囊里的表情一样大（14 / 52）。 */
-const DROP_END_SCALE = 0.27;
+/** 大表情落到回应条时缩到和回应条上的表情一样大（26 / 52，FEY-C-94）。 */
+const DROP_END_SCALE = 0.5;
 
 /** 新回应的胶囊放大一下：1 → 1.08 → 1，外圈 5px 浅主色，600ms 小回弹（规范第 6.6 节“刚加上”）。 */
 function popChip(chip: HTMLElement): Promise<void> {
@@ -1570,6 +1571,255 @@ function reducedBurst(parts: BurstHost, emoji: string): Promise<void> {
   return glowBubble(parts.bubble, colorsOf(emoji)[0], REDUCED_BURST_MS, true);
 }
 
+// ---------- 超级回应：照片上的贴纸（FEY-C-94 方案 B） ----------
+
+/** 照片上的超级回应：新的超级表情“拍”在照片上 0.3 秒，再缩小贴到右上角 0.6 秒（设计说明 FEY-C-86 第 4.4 节）。 */
+export const STICKER_SLAP_MS = 300;
+export const STICKER_FLY_MS = 600;
+/** 别人发的、带暗号的：拍上去以后停一会儿，读得到发送人和盖章字。 */
+const STICKER_HOLD_MS = 500;
+/** 发送人、盖章字等次数气泡淡完（180ms）再出现。 */
+const STICKER_LABEL_DELAY_MS = 220;
+/** 贴好以后贴纸放大一下再回来。 */
+const STICKER_LAND_MS = 220;
+/** 减少动态效果：贴纸直接淡入。 */
+export const STICKER_FADE_MS = 120;
+const STICKER_SLAP_FROM = 1.4;
+const STICKER_SLAP_TILT = -6;
+/** 拍上去时大表情的字号占照片短边的比例。 */
+const STICKER_SLAP_SPAN = 0.5;
+
+/** 这条内容里的相纸照片（聊天和照片墙）；文字消息、评论、照片流的照片卡没有，照旧炸场。 */
+function photoFrameOf(parts: BurstHost): HTMLElement | null {
+  return parts.host.querySelector<HTMLElement>(".paper__frame");
+}
+
+/** 照片上这个表情的贴纸（表情直接比较，不拼进选择器）。 */
+function stickerOf(frame: HTMLElement, emoji: string): HTMLElement | null {
+  return (
+    [...frame.querySelectorAll<HTMLElement>(".sticker")].find((sticker) => sticker.dataset.sticker === emoji) ?? null
+  );
+}
+
+function stickerFont(frame: HTMLElement): number {
+  const shown = frame.querySelector<HTMLElement>(".sticker__emoji");
+  if (shown) return Number.parseFloat(getComputedStyle(shown).fontSize) || 44;
+  const wall = frame.closest('[data-ui="wall-post"]');
+  return Number.parseFloat(token(wall ? "font-size-sticker-wall" : "font-size-sticker")) || 44;
+}
+
+/**
+ * B「贴纸」（约 0.9 秒，别人发的、带暗号的约 1.4 秒）：0–0.3 秒新的超级表情从 1.4 倍“拍”在照片正中（转 −6°），
+ * 拍上那一下冲击波、表情和彩纸从照片中间炸开，相纸外圈发光、抖一下（FEY-C-26 的粒子照旧，不再只在边框上走）；
+ * 0.3–0.9 秒缩小，贴到右上角它那张贴纸的位置（旧贴纸让位见 SuperStickers）。贴纸在动画期间先藏着，落位时出现并放大一下。
+ * 这个表情不在前 3 张里（或贴纸还没画出来）时贴向右上角第一个位置，落位时淡掉。
+ */
+function burstSticker(
+  parts: BurstHost,
+  frame: HTMLElement,
+  emoji: string,
+  options: BurstOptions,
+  art: NotoArt | null,
+): Promise<void> {
+  const photo = box(frame);
+  const colors = colorsOf(emoji);
+  const k = (options.strength ?? 1) * lowEnd();
+  const paper = parts.host.querySelector<HTMLElement>(".paper") ?? parts.bubble;
+  const { root, remove } = scene();
+
+  // 动画期间把这张贴纸藏起来：贴纸可能在动画中途才画出来（服务器回来了），一出现就藏。
+  const hidden = new Set<HTMLElement>();
+  const hide = () => {
+    const sticker = stickerOf(frame, emoji);
+    if (sticker && !hidden.has(sticker)) {
+      sticker.style.visibility = "hidden";
+      hidden.add(sticker);
+    }
+  };
+  hide();
+  const watch = typeof MutationObserver === "undefined" ? null : new MutationObserver(hide);
+  watch?.observe(frame, { childList: true, subtree: true });
+
+  const big = document.createElement("div");
+  big.className = "fx-big";
+  const stopArt = art ? showArt(big, art) : null;
+  if (!stopArt) big.textContent = emoji;
+  root.append(big);
+  const glyph = Number.parseFloat(token("fx-big-font-size")) || 52;
+  const scale = Math.max(1, (Math.min(photo.w, photo.h) * STICKER_SLAP_SPAN) / glyph);
+  const half = (glyph * scale) / 2;
+
+  // 别人发的：大表情下方写发送人；本群暗号：盖章字。都在照片里，拍上去以后停一会儿。
+  const labels: HTMLElement[] = [];
+  for (const [className, text] of [
+    ["fx-who", options.who],
+    ["fx-stamp", options.stamp ? `${options.stamp}！` : null],
+  ] as const) {
+    if (!text) continue;
+    const label = document.createElement("div");
+    label.className = className;
+    label.textContent = text;
+    root.append(label);
+    labels.push(label);
+  }
+  if (options.stamp && shownPill) shownPill.fade(0);
+  let below = Math.min(photo.cy + half + LABEL_GAP, photo.b - LABEL_INSET);
+  for (const label of labels) {
+    const width = label.offsetWidth;
+    const height = label.offsetHeight;
+    const x = Math.max(photo.x + LABEL_INSET, Math.min(photo.r - LABEL_INSET - width, photo.cx - width / 2));
+    const y = Math.min(below, photo.b - LABEL_INSET - height);
+    label.style.translate = `${x}px ${y}px`;
+    below = y + height + LABEL_TOP;
+  }
+  const hold = labels.length > 0 ? STICKER_HOLD_MS : 0;
+  const slapEnd = STICKER_SLAP_MS + hold;
+  // 次数气泡淡出（180ms）以后才出现，两者不叠在一起。
+  const labelMs = slapEnd + STICKER_FLY_MS / 2;
+  for (const label of labels) {
+    label.animate(
+      [
+        { opacity: 0 },
+        { opacity: 0, offset: STICKER_LABEL_DELAY_MS / labelMs },
+        { opacity: 1, offset: (STICKER_LABEL_DELAY_MS + 150) / labelMs },
+        { opacity: 1, offset: 0.85 },
+        { opacity: 0 },
+      ],
+      { duration: labelMs, fill: "forwards" },
+    );
+  }
+
+  const tilt = `${STICKER_SLAP_TILT}deg`;
+  big.animate(
+    [
+      { transform: at(photo.cx, photo.cy, scale * STICKER_SLAP_FROM, 0), opacity: 0 },
+      { transform: at(photo.cx, photo.cy, scale * 1.25, -2), opacity: 1, offset: 0.25 * (STICKER_SLAP_MS / slapEnd) },
+      {
+        transform: `${at(photo.cx, photo.cy, scale * 0.94, 0)} rotate(${tilt})`,
+        offset: 0.8 * (STICKER_SLAP_MS / slapEnd),
+      },
+      { transform: `${at(photo.cx, photo.cy, scale, 0)} rotate(${tilt})`, offset: STICKER_SLAP_MS / slapEnd },
+      { transform: `${at(photo.cx, photo.cy, scale, 0)} rotate(${tilt})`, opacity: 1 },
+    ],
+    { duration: slapEnd, easing: "ease-out", fill: "forwards" },
+  );
+
+  // 拍上的那一下：振动、冲击波、表情和彩纸从照片中间炸开，相纸发光、抖一下。
+  window.setTimeout(() => {
+    haptic(25);
+    const size = Math.max(photo.w, photo.h);
+    spawn({
+      kind: "ring",
+      x: photo.cx,
+      y: photo.cy,
+      r0: half * 0.6,
+      r1: size * 0.7,
+      width: 10,
+      color: colors[0],
+      life: 0.55,
+      fadeAt: 0.3,
+    });
+    spawn(
+      {
+        kind: "ring",
+        x: photo.cx,
+        y: photo.cy,
+        r0: half * 0.4,
+        r1: size,
+        width: 6,
+        color: colors[1],
+        life: 0.75,
+        fadeAt: 0.3,
+      },
+      0.08,
+    );
+    for (let index = 0; index < Math.round(20 * k); index += 1) {
+      const angle = rnd(0, Math.PI * 2);
+      const speed = rnd(280, 480);
+      spawn({
+        kind: "emoji",
+        glyph: emoji,
+        size: rnd(20, 36),
+        grow: true,
+        x: photo.cx + Math.cos(angle) * half * 0.6,
+        y: photo.cy + Math.sin(angle) * half * 0.6,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 60,
+        drag: 0.955,
+        gravity: 420,
+        spin: rnd(-6, 6),
+        life: rnd(0.9, 1.15),
+        fadeAt: 0.55,
+      });
+    }
+    for (let index = 0; index < Math.round(56 * k); index += 1) {
+      const angle = rnd(0, Math.PI * 2);
+      const speed = rnd(240, 600);
+      spawn({
+        kind: "confetti",
+        x: photo.cx + Math.cos(angle) * half * 0.5,
+        y: photo.cy + Math.sin(angle) * half * 0.5,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 80,
+        drag: 0.95,
+        gravity: 560,
+        w: rnd(5, 9),
+        h: rnd(3, 5),
+        flip: rnd(8, 16),
+        spin: rnd(-10, 10),
+        color: colors[index % 3] as string,
+        life: rnd(1, 1.3),
+        fadeAt: 0.6,
+      });
+    }
+    void glowBubble(paper, colors[0], 900, false);
+    shakeBubble(paper, 2);
+  }, STICKER_SLAP_MS * 0.8);
+
+  return sleep(slapEnd)
+    .then(() => {
+      // 落点等拍完再定：这时贴纸多半已经画出来、排好位置了。
+      hide();
+      const sticker = stickerOf(frame, emoji);
+      const face = sticker?.querySelector<HTMLElement>(".sticker__emoji") ?? null;
+      const font = stickerFont(frame);
+      const end = face ? box(face) : null;
+      const x = end ? end.cx : photo.r - font * 0.6;
+      const y = end ? end.cy : photo.y + font * 0.6;
+      const turn = face ? Number.parseFloat(getComputedStyle(face).rotate) || 0 : 0;
+      const current = `${at(photo.cx, photo.cy, scale, 0)} rotate(${tilt})`;
+      return big
+        .animate(
+          [
+            { transform: current, opacity: 1 },
+            { transform: `${at(x, y, font / glyph, 0)} rotate(${turn}deg)`, opacity: end ? 1 : 0 },
+          ],
+          { duration: STICKER_FLY_MS, easing: token("ease-standard") || "ease-out", fill: "forwards" },
+        )
+        .finished.then(
+          () => sticker,
+          () => sticker,
+        );
+    })
+    .then((sticker) => {
+      watch?.disconnect();
+      for (const element of hidden) element.style.visibility = "";
+      stopArt?.();
+      remove();
+      sticker?.animate([{ scale: "1" }, { scale: "1.15", offset: 0.4 }, { scale: "1" }], {
+        duration: STICKER_LAND_MS,
+        easing: "ease-out",
+      });
+      landChip(options.chip?.());
+    });
+}
+
+/** 减少动态效果时照片上的超级回应：不拍、不飞，贴纸直接淡入（120ms）；贴纸还没画出来时它画出来时自己淡入。 */
+function reducedSticker(frame: HTMLElement, emoji: string): Promise<void> {
+  stickerOf(frame, emoji)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: STICKER_FADE_MS });
+  return sleep(STICKER_FADE_MS);
+}
+
 // ---------- 同一时间只播一个 ----------
 
 let playing = 0;
@@ -1590,12 +1840,20 @@ export function playBurst(parts: BurstHost, emoji: string, options: BurstOptions
     });
   }
   playing += 1;
+  // 相纸里的照片：超级表情贴到照片右上角（FEY-C-94）；文字消息、评论、照片流的照片卡照旧炸场。
+  const frame = photoFrameOf(parts);
   const run = reducedMotion()
     ? parts.bubble.isConnected
-      ? reducedBurst(parts, emoji)
+      ? frame
+        ? reducedSticker(frame, emoji)
+        : reducedBurst(parts, emoji)
       : Promise.resolve()
     : notoWithin(emoji, NOTO_WAIT_MS).then((art) =>
-        parts.bubble.isConnected ? burstA(parts, emoji, options, art) : undefined,
+        parts.bubble.isConnected
+          ? frame
+            ? burstSticker(parts, frame, emoji, options, art)
+            : burstA(parts, emoji, options, art)
+          : undefined,
       );
   return run.finally(() => {
     playing -= 1;

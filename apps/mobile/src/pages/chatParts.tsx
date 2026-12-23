@@ -101,7 +101,9 @@ export function PhotoPost({
           size={size}
           alt={label}
           fit="chat"
-        />
+        >
+          {message.stickers}
+        </PaperPhoto>
         {photo.caption ? <PhotoCaption text={photo.caption} /> : null}
       </Bubble>
     );
