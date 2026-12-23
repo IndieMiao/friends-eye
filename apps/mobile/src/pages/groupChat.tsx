@@ -326,7 +326,7 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
                 itemId={item.id}
                 photo={added ? { ...item.photo, commentCount: item.photo.commentCount + added } : item.photo}
                 mine={item.photo.author.id === meId}
-                layout="bubble"
+                layout="paper"
                 follow={follow}
               >
                 {mineReplies
@@ -360,7 +360,7 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
               entry={entry}
               nickname={nickname}
               onImageLoad={scrollToEnd}
-              layout="bubble"
+              layout="paper"
               follow={follow}
             />
           ) : entry.kind === "message" ? (
@@ -556,7 +556,7 @@ export function GroupPage() {
         </PhotoRepliesContext>
       </MessageActionsProvider>
       {view === "wall" && !commenting ? (
-        <FloatingLink to={`${pathTo("compose")}?group=${groupId}`}>📷 发照片</FloatingLink>
+        <FloatingLink to={`${pathTo("compose")}?group=${groupId}`} icon="camera" label="发照片" />
       ) : null}
     </Page>
   );

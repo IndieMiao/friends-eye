@@ -459,31 +459,40 @@ export function PhotoImage({
   onLoad,
   onError,
   fit = "fill",
+  top = false,
 }: {
   src: string;
   width?: number | undefined;
   height?: number | undefined;
   alt: string;
-  onLoad?: (() => void) | undefined;
+  onLoad?: ((size: { width: number; height: number }) => void) | undefined;
   /** 没加载出来（断网、服务器出错）：页面换成 PhotoFailed，点重试再挂一张新的。 */
   onError?: (() => void) | undefined;
   /**
-   * fill：占满所在区域的宽度（照片卡、照片墙、讨论页）。
-   * bubble：聊天气泡里，宽高就用 width、height（见 chatPhotoBox），再按气泡宽度上限缩小（FEY-C-58）。
+   * fill：占满所在区域的宽度，最高 --photo-max-height（照片卡、照片墙）。
+   * chat：聊天相纸里，宽高就用 width、height（见 chatPhotoBox），放不下时只收窄、多裁一点（FEY-C-93）。
+   * full：占满宽度、不限高，完整显示原图（讨论页，长图可以上下滑）。
    */
-  fit?: "fill" | "bubble";
+  fit?: "fill" | "chat" | "full";
+  /** 长图：从顶部开始显示，裁掉的是底部（规范第 6.13 节）。 */
+  top?: boolean;
 }) {
   return (
     <img
       className="photo"
-      data-fit={fit === "bubble" ? fit : undefined}
+      data-fit={fit === "fill" ? undefined : fit}
+      data-top={top || undefined}
       src={src}
       width={width}
       height={height}
       alt={alt}
       loading="lazy"
       decoding="async"
-      onLoad={onLoad}
+      onLoad={
+        onLoad
+          ? (event) => onLoad({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
+          : undefined
+      }
       onError={onError}
     />
   );
@@ -532,13 +541,42 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
   );
 }
 
-/** 浮在页面右下角的主操作（照片墙的“📷 发照片”），在底部安全区之上；页面内容底部自动留出它的高度。 */
-export function FloatingLink({ to, children }: { to: string; children: ReactNode }) {
+/**
+ * 浮在页面右下角的主操作：56 的主色圆钮，里面一个线条图标，读屏念 label（照片墙的“发照片”，FEY-C-93）。
+ * 在底部安全区之上；页面内容底部自动留出它的高度。往下滚时缩成 44，往上滚恢复（减少动态效果时不缩）。
+ */
+export function FloatingLink({ to, icon, label }: { to: string; icon: IconName; label: string }) {
+  const compact = useScrollingDown();
   return (
-    <Link to={to} className="button floating-action" data-variant="primary">
-      {children}
+    <Link to={to} className="fab" aria-label={label} data-compact={compact || undefined}>
+      <Icon name={icon} />
     </Link>
   );
+}
+
+/** 往下滚超过这么多（像素）才算在往下滚，往上滚同样多才恢复，手指抖一下不来回变。 */
+export const FAB_SCROLL_SLACK_PX = 8;
+
+/** 页面正在往下滚（看更早的内容）：右下角的主操作缩小；往上滚或回到顶部时恢复（规范第 6.5 节）。 */
+function useScrollingDown(): boolean {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y <= 0) {
+        last = 0;
+        setDown(false);
+        return;
+      }
+      if (Math.abs(y - last) < FAB_SCROLL_SLACK_PX) return;
+      setDown(y > last);
+      last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  return down;
 }
 
 interface FilePickProps {

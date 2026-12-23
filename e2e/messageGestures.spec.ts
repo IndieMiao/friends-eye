@@ -193,7 +193,8 @@ test("照片墙双击评论缩略：只进一次讨论页，第二下不点中�
     localStorage.setItem("fey.groupView.g1", JSON.stringify({ view: "wall", anchors: {}, wallSeen: null })),
   );
   await page.goto("/groups/g1");
-  const preview = page.locator(".wall-comments__list");
+  // 相纸底部的评论行（FEY-C-93）：评论图标 + 最新一条 + 条数，整行进讨论页
+  const preview = page.locator(".card__comments");
   await expect(preview).toContainText("我也想去");
   await preview.scrollIntoViewIfNeeded();
   const box = await preview.boundingBox();

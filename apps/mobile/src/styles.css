@@ -92,9 +92,9 @@ a {
   padding-bottom: calc(var(--composer-height) + var(--tap-min) + var(--space-2) + var(--float-bottom) + var(--space-4));
 }
 
-/* 右下角浮着主操作（照片墙的“发照片”）时，最后一条也能滚到它上方 */
-.shell__main:has(.floating-action) {
-  padding-bottom: calc(var(--tap-min) + var(--float-bottom) + var(--space-4));
+/* 右下角浮着主操作（照片墙的“发照片”）时，列表底部留白 112（按钮 56 + 离底 34 + 22），最后一张的评论行不被挡 */
+.shell__main:has(.fab) {
+  padding-bottom: calc(var(--fab-size) + max(var(--fab-bottom), var(--float-bottom)) + var(--fab-clearance));
 }
 
 .shell:has(.tabbar) .shell__main {
@@ -881,10 +881,13 @@ label.row[data-disabled] {
 /* 真实照片：按原图比例占位，太高的裁到 --photo-max-height */
 .photo {
   display: block;
-  height: auto;
   object-fit: cover;
   border-radius: var(--radius-m);
   background: var(--color-surface);
+}
+
+.photo:not([data-fit="chat"]) {
+  height: auto;
 }
 
 .photo:not([data-fit]) {
@@ -892,15 +895,23 @@ label.row[data-disabled] {
   max-height: var(--photo-max-height);
 }
 
+/* 讨论页：占满宽度、不限高，完整显示原图，长图跟着页面上下滑 */
+.photo[data-fit="full"] {
+  width: 100%;
+}
+
 /*
- * 聊天气泡里的照片（FEY-C-58）：宽度取 img 的 width（按原图比例缩到最高时的宽），不超过气泡、不窄于最窄宽度；
- * 高度按比例跟着变，超长的竖图到最高为止，上下居中裁切。
+ * 聊天相纸里的照片（FEY-C-93，规范第 6.13 节）：宽高按 chatPhotoBox 算好写在 width、height 上；
+ * 窄屏放不下时只收窄、多裁一点，高度不变。
  */
-.photo[data-fit="bubble"] {
+.photo[data-fit="chat"] {
   flex: none;
-  min-width: var(--chat-photo-min-width);
   max-width: 100%;
-  max-height: var(--chat-photo-max-height);
+}
+
+/* 长图从顶部开始显示，裁掉的是底部 */
+.photo[data-top] {
+  object-position: top;
 }
 
 /* 主页“朋友镜头里的我”：缩略图统一裁成照片占位的比例 */
@@ -1341,7 +1352,7 @@ textarea.field__input {
 .message__body,
 .card__link,
 .card__comments,
-.wall-comments__list {
+.card__count {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
@@ -1447,8 +1458,13 @@ button.message__body {
   gap: var(--space-2);
 }
 
-.card__comments {
+/* 照片卡（照片流）底行右边的评论图标和条数 */
+.card__count {
+  --icon-box: var(--icon-size-s);
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-1);
   margin-left: auto;
   font-size: var(--font-size-footnote);
   color: var(--color-text-secondary);
@@ -1460,9 +1476,7 @@ button.message__body {
   align-items: flex-start;
 }
 
-.card__foot:has(.reactions) .card__comments {
-  display: inline-flex;
-  align-items: center;
+.card__foot:has(.reactions) .card__count {
   min-height: var(--chip-height);
 }
 
@@ -2080,41 +2094,157 @@ button.message__body {
 }
 
 /*
- * 聊天模式的照片气泡（FEY-C-58）：气泡最宽占内容区（页面去掉左右内边距）的 --chat-photo-max-share，
- * 且不超过 --chat-photo-max-width；回应条和评论入口在气泡下方，评论入口靠右，气泡已有上限，这一条不再按 80% 收窄，
- * 窄屏上表情和评论入口也能排在一行。
- * 照片不加内边距、圆角 20（规范第 6.4 节）；配文是紧贴照片（隔 4）的一个文字气泡，按字数收窄，
- * 最宽和照片一样宽、跟着照片的宽度折行，不撑宽气泡。
+ * 照片相纸（规范第 6.13 节，FEY-C-93 方案 B）：白底（surface-raised）+ 0.5 描边 + 轻阴影（--shadow-paper），
+ * 内边距 6、圆角 20，照片圆角 14。照片、配文、回应条和评论行都在相纸里，配文是相纸里的正文，不是气泡。
+ * 聊天里相纸跟着照片宽（照片 + 两边内边距，最宽 272），配文、回应条和评论行不撑宽它，跟着折行或截断。
+ * 按住消息区时整张相纸缩 0.97。
  */
+.paper {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  padding: var(--paper-padding);
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-paper);
+  transition: transform var(--duration-press) var(--ease-standard);
+}
+
+.paper:has(> [data-pressing]) {
+  transform: scale(var(--press-scale));
+}
+
+.paper > [data-pressing] {
+  transform: none;
+}
+
+.paper .photo,
+.paper .photo-box {
+  border-radius: var(--radius-photo);
+}
+
+/* 聊天相纸里的消息区（照片和配文）：不是气泡，不加底色和内边距 */
 .message__photo {
   display: flex;
   flex-direction: column;
-  max-width: min(
-    calc(
-      (
-        min(100vw, var(--content-max-width)) -
-        max(var(--space-4), var(--safe-left)) -
-        max(var(--space-4), var(--safe-right))
-      ) *
-      var(--chat-photo-max-share)
-    ),
-    var(--chat-photo-max-width)
-  );
-  gap: var(--space-1);
   padding: 0;
+  border-radius: var(--radius-photo);
   background: none;
   color: inherit;
   text-decoration: none;
 }
 
 .message[data-mine] .message__photo {
-  align-items: flex-end;
   background: none;
   color: inherit;
 }
 
-.message__photo .photo {
-  border-radius: var(--radius-l);
+/* 照片和照片上面一层的东西（“长图”标签、上传进度条） */
+.paper__frame {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+/* “长图”标签：照片左下角，深色半透明底白字（--color-photo-tag，叠在纯白照片上最差 4.9） */
+.photo-tag {
+  position: absolute;
+  bottom: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-photo-tag);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+}
+
+/* 配文：照片下面隔 8 的正文 15/1.45，左右再缩 6；宽度不计入相纸宽，跟着照片的宽度折行 */
+.paper__caption {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--paper-padding);
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+/* 回应条和评论行：同样不计入相纸宽 */
+.paper__foot {
+  display: flex;
+  flex-direction: column;
+  width: 0;
+  min-width: 100%;
+  margin-top: var(--space-2);
+}
+
+/* 回应条左右缩 6，和配文对齐；下面留出胶囊往下扩的点按区（13），再接评论行 */
+.paper__foot > .reactions {
+  margin-bottom: calc(var(--tap-min) - var(--chip-height) - var(--chip-gap) / 2);
+  padding: 0 var(--paper-padding);
+}
+
+.paper__comments {
+  display: block;
+}
+
+/*
+ * 评论行：0.5 细线隔开，高 44；评论图标 + 最新一条（谁说的 text-secondary、原话 text，一行放不下截断）+ 条数。
+ * 整行点了进讨论页。
+ */
+.paper .card__comments {
+  --icon-box: var(--icon-size-s);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: 0 var(--paper-padding);
+  border-top: var(--hairline) solid var(--color-border);
+  color: var(--color-text);
+  font-size: var(--font-size-subhead);
+  line-height: var(--line-height-tight);
+  text-decoration: none;
+}
+
+.card__comments > .icon,
+.card__comments-who,
+.card__comments-count {
+  color: var(--color-text-secondary);
+}
+
+.card__comments-latest {
+  flex: 1;
+  min-width: 0;
+}
+
+.card__comments-latest > .wall-comments__text {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card__comments-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 正在发、没发出去的评论：评论行下面原位一行 */
+.wall-comments__line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-2) var(--paper-padding);
+  font-size: var(--font-size-subhead);
+}
+
+.wall-comments__line[data-state="sending"] .wall-comments__text {
+  color: var(--color-text-secondary);
 }
 
 /* 正在发的照片：底部 4 高的进度条（白 60% 轨、主色进度） */
@@ -2155,36 +2285,6 @@ button.message__body {
   max-width: 100%;
 }
 
-.message__caption {
-  width: 0;
-  min-width: 100%;
-}
-
-.message[data-mine] .message__caption {
-  text-align: end;
-}
-
-.message__caption-text {
-  display: inline-block;
-  max-width: 100%;
-  padding: var(--bubble-padding-y) var(--bubble-padding-x);
-  border-radius: var(--radius-l);
-  background: var(--color-surface);
-  color: var(--color-text);
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.message[data-mine] .message__caption-text {
-  background: var(--color-bubble-mine);
-  color: var(--color-on-accent);
-}
-
-.message__stack > .card__foot {
-  align-self: stretch;
-  margin-top: var(--space-1);
-}
-
 .comment[data-reply] {
   padding-left: var(--space-8);
 }
@@ -2218,7 +2318,7 @@ button.message__body {
 .comment[data-state="sending"] .message__body,
 .card[data-state="sending"] .photo,
 .message[data-state="sending"] .message__body:not(.message__photo),
-.message[data-state="sending"] .message__photo :is(.photo, .message__caption-text) {
+.message[data-state="sending"] .message__photo :is(.photo, .paper__caption) {
   opacity: var(--opacity-sending);
 }
 
@@ -2409,14 +2509,40 @@ button.message__body {
   font-weight: var(--font-weight-bold);
 }
 
-/* 浮在右下角的主操作（照片墙的“📷 发照片”）：在底部安全区之上，内容宽于 600 时跟着内容右边缘 */
-.floating-action {
+/*
+ * 浮在右下角的主操作（照片墙的“发照片”，规范第 6.5 节）：56 主色圆钮、26 线条相机，离右 20、离底 34
+ * （不小于右边安全区和悬浮栏离底），内容宽于 600 时跟着内容右边缘。往下滚时缩成 44（右下角不动），
+ * 往上滚恢复；减少动态效果时不缩。
+ */
+.fab {
+  --icon-box: var(--fab-icon-size);
   position: fixed;
-  right: max(var(--space-4), var(--safe-right), calc((100% - var(--content-max-width)) / 2 + var(--space-4)));
-  bottom: var(--float-bottom);
+  right: max(var(--fab-right), var(--safe-right), calc((100% - var(--content-max-width)) / 2 + var(--fab-right)));
+  bottom: max(var(--fab-bottom), var(--float-bottom));
   z-index: var(--z-bar);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--fab-size);
+  height: var(--fab-size);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
   box-shadow: var(--shadow-2);
-  font-size: var(--font-size-body);
+  color: var(--color-on-accent);
+  text-decoration: none;
+  transition:
+    width var(--duration-fast) var(--ease-standard),
+    height var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-press) var(--ease-standard);
+}
+
+.fab:active {
+  background: var(--color-accent-pressed);
+}
+
+.fab[data-compact] {
+  width: var(--fab-size-compact);
+  height: var(--fab-size-compact);
 }
 
 /* 照片没加载出来：图位上原地“图片没加载出来 ↻ 重试” */
@@ -2452,75 +2578,9 @@ button.message__body {
   font-size: var(--font-size-body);
 }
 
-/* 照片墙卡片：没有回应时回应条那一行不占位 */
+/* 照片卡片：没有回应时回应条那一行不占位 */
 .card__foot:empty {
   display: none;
-}
-
-/*
- * 照片墙的评论缩略：回应条下面隔 12（回应条点按区往下扩 8，不和评论行相接），
- * 最新两条、“共 N 条评论 ›”、没发出去的那条和“写评论…”。评论行不属于消息区，点了进讨论页。
- */
-.wall-comments {
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-m);
-  background: var(--color-surface-raised);
-  font-size: var(--font-size-footnote);
-}
-
-.wall-comments__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2) 0;
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.wall-comments__text {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-
-.wall-comments__text b {
-  font-weight: var(--font-weight-medium);
-}
-
-.wall-comments__more {
-  color: var(--color-accent-text);
-}
-
-.wall-comments__line {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: var(--space-2) 0;
-}
-
-.wall-comments__line[data-state="sending"] .wall-comments__text {
-  color: var(--color-text-secondary);
-}
-
-.wall-comments__write {
-  min-height: var(--tap-min);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-text-secondary);
-  font: inherit;
-  text-align: start;
-  cursor: text;
-}
-
-.wall-comments__list + .wall-comments__write,
-.wall-comments__line + .wall-comments__write {
-  border-top: var(--border-width) solid var(--color-border);
 }
 
 /*
@@ -2759,7 +2819,8 @@ button.message__body {
 }
 
 .message__stack > .reactions > .chip.tap-target::after,
-.card__foot > .reactions > .chip.tap-target::after {
+.card__foot > .reactions > .chip.tap-target::after,
+.paper__foot > .reactions > .chip.tap-target::after {
   top: calc(var(--chip-gap) / -2);
   right: calc(var(--chip-gap) / -2);
   bottom: calc((var(--tap-min) - var(--chip-height) - var(--chip-gap) / 2) * -1);
@@ -3341,9 +3402,9 @@ html:has(.page > .pull-refresh) {
 }
 
 /*
- * 照片墙卡片（规范第 6.5 节）：不加底色和描边，卡片之间 28。卡头 28 头像、名字 14/600、时间 12 三级色、右边 ⋯；
- * 照片通栏圆角 20，高度按原图比例（最高 --photo-max-height）；配文 15/1.45 在照片下面；
- * 底行左回应条、右评论图标和条数（没有评论时只留图标）；下面是评论缩略。
+ * 照片墙卡片（规范第 6.5 节）：卡片本身不加底色和描边，卡片之间 28。卡头 28 头像、名字 14/600、时间 12 三级色、右边 ⋯，
+ * 在相纸外面；下面一张相纸（第 6.13 节）：照片通栏（相纸内），高度按原图比例（最高 --photo-max-height），
+ * 配文、回应条、评论行。
  */
 .timeline[data-view="wall"] {
   gap: var(--wall-gap);
@@ -3370,35 +3431,8 @@ html:has(.page > .pull-refresh) {
   font-size: var(--font-size-caption);
 }
 
-.card[data-ui="wall-post"] .photo,
-.card[data-ui="wall-post"] .photo-box {
-  border-radius: var(--radius-l);
-}
-
-.card[data-ui="wall-post"] .card__caption {
-  margin: calc(var(--space-2) + var(--space-1) / 2) var(--hairline) 0;
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  overflow-wrap: anywhere;
-}
-
-.card[data-ui="wall-post"] .card__foot {
-  margin-top: var(--space-3);
-}
-
-.card[data-ui="wall-post"] .card__comments {
-  --icon-box: var(--icon-size-s);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--chip-height);
-  font-size: var(--font-size-body);
-  font-variant-numeric: tabular-nums;
-}
-
-.card[data-ui="wall-post"] .wall-comments {
-  margin-top: var(--space-4);
-  background: var(--color-surface);
+.card[data-ui="wall-post"] .card__link {
+  gap: 0;
 }
 
 /*
@@ -3423,13 +3457,14 @@ body:has(.press-veil) [data-focused] {
   z-index: var(--z-lift);
 }
 
-body:has(.press-veil) .message[data-focused] :is(.message__body:not(.message__photo), .photo, .message__caption-text),
+body:has(.press-veil) [data-focused] .paper,
 body:has(.press-veil) .comment[data-focused] .message__body,
-body:has(.press-veil) .card[data-focused] .card__link .photo {
+body:has(.press-veil) .message[data-focused] .message__body:not(.message__photo),
+body:has(.press-veil) .card[data-focused]:not(:has(.paper)) .card__link .photo {
   box-shadow: var(--shadow-lift);
 }
 
-/* 照片墙缩略里被长按的评论：白底浮起 */
+/* 照片墙评论行里被长按的那条评论：白底浮起 */
 body:has(.press-veil) .wall-comments__text[data-focused] {
   margin: 0 calc(var(--space-2) * -1);
   padding: 0 var(--space-2);
@@ -3630,8 +3665,15 @@ body:has(.press-veil) .shell .shell__main {
 
   .message__body[data-pressing],
   .card__link[data-pressing],
-  .wall-comments__text[data-pressing] {
+  .wall-comments__text[data-pressing],
+  .paper:has(> [data-pressing]) {
     transform: none;
+  }
+
+  /* 减少动态效果时发照片按钮往下滚也不缩 */
+  .fab[data-compact] {
+    width: var(--fab-size);
+    height: var(--fab-size);
   }
 
   .chip__burst {
