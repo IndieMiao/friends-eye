@@ -1,6 +1,6 @@
 # friends-eye 部署说明
 
-适用版本：0.3.0。部署包里也带着这份说明（`DEPLOY.md`）。
+适用版本：0.3.1。部署包里也带着这份说明（`DEPLOY.md`）。
 
 一台机器上跑一个后端进程：它同时提供接口（`/api/...`）和手机端页面，数据存在一个 SQLite 文件和一个照片目录里。对外由 HTTPS 反向代理（Caddy 或 nginx）接进来，后端本身只监听本机。
 
@@ -28,12 +28,12 @@ pnpm release
 `pnpm release` 依次做这些事：检查各包版本号一致 → `pnpm build`（类型检查、编译后端、构建手机端）→ 取后端的生产依赖 → 组装 → 打包并算 SHA-256。产出在 `release/`：
 
 ```
-release/friends-eye-0.3.0-linux-x64.tar.gz          部署包
-release/friends-eye-0.3.0-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
-release/friends-eye-0.3.0/                          打包用的临时目录，可以删
+release/friends-eye-0.3.1-linux-x64.tar.gz          部署包
+release/friends-eye-0.3.1-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
+release/friends-eye-0.3.1/                          打包用的临时目录，可以删
 ```
 
-包解开是一个目录 `friends-eye-0.3.0/`：
+包解开是一个目录 `friends-eye-0.3.1/`：
 
 ```
 dist/src/        后端（编译好的 JS）
@@ -51,7 +51,7 @@ DEPLOY.md        本说明
 
 | 放什么               | 位置                                    | 属主                       |
 | -------------------- | --------------------------------------- | -------------------------- |
-| 程序（每版一个目录） | `/opt/friends-eye/releases/0.3.0/`      | root，只读即可             |
+| 程序（每版一个目录） | `/opt/friends-eye/releases/0.3.1/`      | root，只读即可             |
 | 当前版本             | `/opt/friends-eye/current` → 上面的目录 | root                       |
 | 数据库               | `/var/lib/friends-eye/friends-eye.db`   | friends-eye                |
 | 照片                 | `/var/lib/friends-eye/photos/`          | friends-eye                |
@@ -59,11 +59,11 @@ DEPLOY.md        本说明
 
 ```sh
 # 校验并解开
-sha256sum -c friends-eye-0.3.0-linux-x64.tar.gz.sha256
+sha256sum -c friends-eye-0.3.1-linux-x64.tar.gz.sha256
 sudo mkdir -p /opt/friends-eye/releases
-sudo tar -xzf friends-eye-0.3.0-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.3.0 /opt/friends-eye/releases/0.3.0
-sudo ln -sfn /opt/friends-eye/releases/0.3.0 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.3.1-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.3.1 /opt/friends-eye/releases/0.3.1
+sudo ln -sfn /opt/friends-eye/releases/0.3.1 /opt/friends-eye/current
 
 # 运行用户和数据目录（数据目录要能写，程序目录不用）
 sudo useradd --system --home /var/lib/friends-eye --shell /usr/sbin/nologin friends-eye
@@ -299,14 +299,32 @@ sudo -u friends-eye sh -c 'set -a; . /etc/friends-eye/friends-eye.env; set +a; c
 
 ```sh
 # 先备份（第 9 节），再解开新版本
-sudo tar -xzf friends-eye-0.3.0-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.3.0 /opt/friends-eye/releases/0.3.0
-sudo ln -sfn /opt/friends-eye/releases/0.3.0 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.3.1-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.3.1 /opt/friends-eye/releases/0.3.1
+sudo ln -sfn /opt/friends-eye/releases/0.3.1 /opt/friends-eye/current
 sudo systemctl restart friends-eye
 curl -s http://127.0.0.1:3000/api/health
 ```
 
 回滚：把 `current` 指回旧目录，并按第 9 节用升级前的备份恢复数据库（新版本可能已经执行了新的迁移）。
+
+### 11.1 从 0.3.0 升到 0.3.1
+
+**数据库**：启动时自动执行两条新迁移，不用手动做什么：
+
+- `0011_group_rename_notice`：消息表加一列，用来记“某某把群名改成了……”这类提示（FEY-C-88）。
+- `0012_photo_batches`：新建照片图片表，一条照片可以带最多 9 张图（FEY-C-87）。已有的单张照片不动，读出来是“一批一张”。
+
+只加表、加列，不改也不删旧数据。迁移只往前走：执行过之后要回到 0.3.0，必须用升级前的备份恢复数据库（第 9 节），不能只换回旧程序（升级后发的多张照片旧程序认不出）。所以**升级前一定先备份**。
+
+**环境变量**：原来的环境变量文件原样保留，包括测试阶段的 `FEY_GROUP_CODE_REQUIRED=false`。新加的配置项：
+
+| 配置项                        | 要不要动                                                                                                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FEY_SUPER_REACTIONS_LIMITED` | 不用加。默认 `false`，超级回应不限次数、手机端显示“∞”；升级后原来的每天 5 次限制就不再生效。要继续限次数，加一行 `FEY_SUPER_REACTIONS_LIMITED=true`（见第 10 节） |
+| 照片缓存（FEY-C-91）          | 没有新的环境变量。照片接口改成允许手机自己缓存一年（`private`），反向代理照第 6 节原样转发即可；不要另配成缓存 `/api`（见第 7.1 节）                              |
+
+**升级后检查**：`/api/health` 返回 `{"status":"ok"}`；手机端 关于我 › 设置 › 关于 里版本是 0.3.1；原来的账号不用重新登录，群、消息、照片和表情回应都在。
 
 ## 12. 排查
 
