@@ -23,10 +23,12 @@ export function stageActors(round: GameRoundInfo, seats: readonly GameSeat[], me
   const names = seats.map((seat) => normalize(seat.user.nickname)).filter(Boolean);
   return castOf(round).map((answer: GameRevealedAnswer) => {
     const script = scriptOf(answer, maxBeats);
+    const { user } = answer;
     return {
       key: answer.id,
-      initial: answer.user.nickname.slice(0, 1),
-      tone: answer.user.id === meId ? "--color-avatar-me" : `--color-avatar-${avatarTone(answer.user.id)}`,
+      // 被隐藏的不带作者（FEY-C-111）：不写首字，用协助者那种灰色。
+      initial: user ? user.nickname.slice(0, 1) : "",
+      tone: !user ? "" : user.id === meId ? "--color-avatar-me" : `--color-avatar-${avatarTone(user.id)}`,
       verdict: answer.verdict,
       script: {
         ...script,

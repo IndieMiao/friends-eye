@@ -159,8 +159,8 @@ function toTimelineItem(
   return quote ? { ...item, gameQuote: quote } : item;
 }
 
-/** 查出若干行并带上回应条；userId 用来标出哪些表情是我点的。 */
-function toTimelineItems(q: Q, rows: TimelineRow[], userId: string): TimelineItem[] {
+/** 查出若干行并带上回应条；userId 用来标出哪些表情是我点的，now 用来判断引用的对局过没过回看期。 */
+function toTimelineItems(q: Q, rows: TimelineRow[], userId: string, now: Date): TimelineItem[] {
   const live = rows.filter((row) => row.withdrawnAt === null && row.notice === null);
   const reactionsOf = loadReactions(q, userId, live.map(reactionTargetOf));
   const extrasOf = loadBatchImages(
@@ -170,21 +170,28 @@ function toTimelineItems(q: Q, rows: TimelineRow[], userId: string): TimelineIte
   const quotes = loadGameQuotes(
     q,
     live.flatMap((row) => (row.gameAnswerId ? [row.gameAnswerId] : [])),
+    now,
   );
   return rows.map((row) => toTimelineItem(row, reactionsOf, extrasOf, quotes));
 }
 
-export function getTimelineItem(q: Q, messageId: string, userId: string): TimelineItem {
+export function getTimelineItem(q: Q, messageId: string, userId: string, now: Date): TimelineItem {
   const row = timelineSelect(q).where(eq(messages.id, messageId)).get();
   if (!row) throw new Error(`找不到时间线条目 ${messageId}`);
-  return toTimelineItems(q, [row], userId)[0] as TimelineItem;
+  return toTimelineItems(q, [row], userId, now)[0] as TimelineItem;
 }
 
 /**
  * 同一个人用过的 clientId 再来时返回第一次发出的那条（不重复发）。
  * 用在别的群里就说明手机端搞混了，按输入错误处理。
  */
-export function findByClientId(q: Q, groupId: string, authorId: string, clientId: string): TimelineItem | null {
+export function findByClientId(
+  q: Q,
+  groupId: string,
+  authorId: string,
+  clientId: string,
+  now: Date,
+): TimelineItem | null {
   const row = q
     .select({ id: messages.id, groupId: messages.groupId })
     .from(messages)
@@ -192,7 +199,7 @@ export function findByClientId(q: Q, groupId: string, authorId: string, clientId
     .get();
   if (!row) return null;
   if (row.groupId !== groupId) throw invalidInput("clientId 已经用过了");
-  return getTimelineItem(q, row.id, authorId);
+  return getTimelineItem(q, row.id, authorId, now);
 }
 
 export interface Created<T> {
@@ -222,7 +229,7 @@ export function sendTextMessage(
     (tx) => {
       requireJoinedAt(tx, groupId, user.id);
       if (input.clientId !== undefined) {
-        const existing = findByClientId(tx, groupId, user.id, input.clientId);
+        const existing = findByClientId(tx, groupId, user.id, input.clientId, now);
         if (existing) return { value: existing, created: false };
       }
       const gameAnswerId = input.gameQuote ? quotableAnswer(tx, groupId, input.gameQuote, now) : null;
@@ -242,7 +249,7 @@ export function sendTextMessage(
       notifyMentions(tx, { groupId, actorId: user.id, target: { type: "message", id } }, input.mentions, now, {
         visibleFrom: now,
       });
-      return { value: getTimelineItem(tx, id, user.id), created: true };
+      return { value: getTimelineItem(tx, id, user.id, now), created: true };
     },
     { behavior: "immediate" },
   );
@@ -263,7 +270,7 @@ function messageCursor(db: Db, groupId: string, messageId: string, joinedAt: Dat
  * 读群时间线。只返回入群之后发的条目；一页内按时间从早到晚。撤回了的留一条占位，翻页游标照常可用。
  * 不带游标读最新一页，before 往前翻，after 取之后新发的。
  */
-export function listTimeline(db: Db, groupId: string, userId: string, query: PageQuery): TimelineResponse {
+export function listTimeline(db: Db, groupId: string, userId: string, query: PageQuery, now: Date): TimelineResponse {
   if (query.before !== undefined && query.after !== undefined) throw invalidInput("before 和 after 不能同时带");
   const joinedAt = requireJoinedAt(db, groupId, userId);
   const conditions: SQL[] = [eq(messages.groupId, groupId), gte(messages.createdAt, joinedAt)];
@@ -289,7 +296,7 @@ export function listTimeline(db: Db, groupId: string, userId: string, query: Pag
     .limit(query.limit + 1)
     .all();
   const hasMore = rows.length > query.limit;
-  const page = toTimelineItems(db, rows.slice(0, query.limit), userId);
+  const page = toTimelineItems(db, rows.slice(0, query.limit), userId, now);
   if (!forward) page.reverse();
   return { items: page, hasMore };
 }

@@ -4,7 +4,7 @@
  *
  * - 回应只有 GAME_ANSWER_REACTIONS 那四个表情，不影响计分，不发通知。
  * - 本局笑点按“不同群友”算：同一人贴几个表情只算一人，作者自己的不算；结算时定下来，之后不重排。
- * - 引用只存答案编号，读的时候按答案当时的状态给内容：原答案被隐藏后只剩占位，旧消息也拿不到原文。
+ * - 引用只存答案编号，读的时候按答案当时的状态给内容：原答案被隐藏、对局过了回看期后只剩占位，旧消息也拿不到原文。
  */
 import {
   type AuthorRef,
@@ -111,19 +111,25 @@ export function quotableAnswer(q: Q, groupId: string, ref: { gameId: string; ans
   return answer.id;
 }
 
-/** 消息上挂着的引用小卡：按答案现在的状态给内容，被隐藏的只给题名和占位。 */
-export function loadGameQuotes(q: Q, answerIds: readonly string[]): Map<string, GameQuote> {
+/**
+ * 消息上挂着的引用小卡：按答案和对局现在的状态给内容。
+ * 被隐藏的只给题名和占位；对局过了回看期的（FEY-C-111）和面板一样按“不存在”处理，也只给题名和占位，不给作者、原文和结局。
+ */
+export function loadGameQuotes(q: Q, answerIds: readonly string[], now: Date): Map<string, GameQuote> {
   const out = new Map<string, GameQuote>();
   if (answerIds.length === 0) return out;
   const rows = q
-    .select({ answer: gameAnswers, round: gameRounds, nickname: users.nickname })
+    .select({ answer: gameAnswers, round: gameRounds, expiresAt: games.expiresAt, nickname: users.nickname })
     .from(gameAnswers)
     .innerJoin(gameRounds, eq(gameRounds.id, gameAnswers.roundId))
+    .innerJoin(games, eq(games.id, gameRounds.gameId))
     .innerJoin(users, eq(users.id, gameAnswers.userId))
     .where(inArray(gameAnswers.id, [...new Set(answerIds)]))
     .all();
-  for (const { answer, round, nickname } of rows) {
+  for (const { answer, round, expiresAt, nickname } of rows) {
     const hidden = answer.hiddenAt !== null || answer.status !== "submitted";
+    const expired = expiresAt !== null && expiresAt.getTime() <= now.getTime();
+    const shown = !hidden && !expired;
     const author: AuthorRef = { id: answer.userId, nickname };
     out.set(answer.id, {
       gameId: round.gameId,
@@ -132,10 +138,11 @@ export function loadGameQuotes(q: Q, answerIds: readonly string[]): Map<string, 
       answerId: answer.id,
       title: round.scenarioTitle,
       hidden,
-      author: hidden ? null : author,
-      text: hidden ? null : answer.text,
-      verdict: hidden ? null : answer.verdict,
-      ending: hidden ? null : answer.ending,
+      expired,
+      author: shown ? author : null,
+      text: shown ? answer.text : null,
+      verdict: shown ? answer.verdict : null,
+      ending: shown ? answer.ending : null,
     });
   }
   return out;

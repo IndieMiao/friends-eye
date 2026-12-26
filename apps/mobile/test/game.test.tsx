@@ -977,6 +977,7 @@ describe("答案上的互动（FEY-C-105）", () => {
         answerId: "a2",
         title: "失物招领处",
         hidden: false,
+        expired: false,
         author: ASEN,
         text: ANSWER_SEN.text,
         verdict: "stuck",
@@ -1034,7 +1035,7 @@ describe("答案上的互动（FEY-C-105）", () => {
       "POST /api/groups/g1/games/game1/answers/a2/reports": { status: 201, body: { reported: true } },
       "POST /api/groups/g1/games/game1/answers/a2/hide": () => {
         current = settled({
-          sen: { hidden: true, text: null, ending: null, reactions: [] },
+          sen: { hidden: true, user: null, text: null, ending: null, reactions: [] },
           highlight: false,
           revision: 31,
         });
@@ -1060,6 +1061,9 @@ describe("答案上的互动（FEY-C-105）", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "隐藏" }));
     await waitFor(() => expect(cardOf(panel, "a2").textContent).toBe("这条内容已被隐藏"));
     expect(panel.textContent).not.toContain("我用广播宣布自己已经下班");
+    // 被隐藏的不带作者（FEY-C-111）：阿森不会被当成没交卷标“超时”
+    expect(panel.textContent).not.toContain("超时");
+    expect(panel.querySelectorAll(".game-answers > article")).toHaveLength(2);
     // 总分页的笑点跟着没了，分数不变
     fireEvent.click(within(panel).getByRole("button", { name: "总分" }));
     expect(within(panel).queryByText("本局笑点")).toBeNull();
@@ -1085,6 +1089,49 @@ describe("答案上的互动（FEY-C-105）", () => {
     ).toEqual(["举报 AI 结局", "取消"]);
   });
 
+  it("对局过了回看期，引用小卡只剩题名和“已过回看期”，点不了（FEY-C-111）", async () => {
+    const expiredQuote: TextTimelineItem = {
+      kind: "text",
+      id: "m3",
+      groupId: "g1",
+      author: ANAN,
+      text: "笑死",
+      createdAt: iso(-2),
+      reactions: { closed: false, counts: [] },
+      gameQuote: {
+        gameId: "game1",
+        roundId: "r1",
+        roundNo: 1,
+        answerId: "a2",
+        title: "失物招领处",
+        hidden: false,
+        expired: true,
+        author: null,
+        text: null,
+        verdict: null,
+        ending: null,
+      },
+    };
+    fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: ANAN },
+      "GET /api/groups/g1/messages": timeline(INVITE, expiredQuote),
+      "GET /api/groups/g1/game": { body: snap(null, null) },
+    });
+    openGroup();
+    const quote = await waitFor(() => {
+      const found = document.querySelector(".game-quote") as HTMLElement | null;
+      if (!found) throw new Error("还没有引用小卡");
+      return found;
+    });
+    expect(quote.tagName).toBe("DIV");
+    expect(quote.hasAttribute("data-hidden")).toBe(true);
+    expect(quote.textContent).toBe("这关怎么过？ · 失物招领处已过回看期");
+    fireEvent.click(quote);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole("dialog", { name: "这关怎么过？" })).toBeNull();
+  });
+
   it("本局笑点：结算页和群里的战报都有，点了直达原答案；被隐藏的引用只剩占位", async () => {
     const hiddenQuote: TextTimelineItem = {
       kind: "text",
@@ -1101,6 +1148,7 @@ describe("答案上的互动（FEY-C-105）", () => {
         answerId: "a1",
         title: "失物招领处",
         hidden: true,
+        expired: false,
         author: null,
         text: null,
         verdict: null,

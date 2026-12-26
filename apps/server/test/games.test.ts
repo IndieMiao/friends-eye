@@ -280,7 +280,7 @@ describe("作答和揭晓", () => {
     const revealed = await snapshotOf(w, gameId, spectator);
     expect(revealed.game?.phase).toBe("revealing");
     const answers = revealed.game?.rounds[0]?.answers ?? [];
-    expect(answers.map((a) => [a.user.nickname, a.status, a.verdict, a.score])).toEqual([
+    expect(answers.map((a) => [a.user?.nickname, a.status, a.verdict, a.score])).toEqual([
       ["小乔", "submitted", "escaped", 1],
       ["阿森", "submitted", "stuck", 0],
       ["阿禾", "skipped", null, 0],
@@ -321,7 +321,7 @@ describe("作答和揭晓", () => {
 
     const snap = await snapshotOf(w, gameId, w.host);
     expect(snap.game?.phase).toBe("revealing");
-    expect(snap.game?.rounds[0]?.answers?.map((a) => [a.user.nickname, a.text, a.score])).toEqual([
+    expect(snap.game?.rounds[0]?.answers?.map((a) => [a.user?.nickname, a.text, a.score])).toEqual([
       ["小乔", "先交的脱身办法", 1],
     ]);
     expect(snap.game?.seats.find((s) => s.user.nickname === "小乔")?.score).toBe(1);
@@ -486,7 +486,7 @@ describe("退出和离群", () => {
       ["小乔", 1, false],
       ["阿森", 1, true],
     ]);
-    expect(snap.game?.rounds[1]?.answers?.map((a) => [a.user.nickname, a.status])).toEqual([
+    expect(snap.game?.rounds[1]?.answers?.map((a) => [a.user?.nickname, a.status])).toEqual([
       ["小乔", "submitted"],
       ["阿森", "skipped"],
     ]);
@@ -515,7 +515,7 @@ describe("退出和离群", () => {
     await w.t.games.idle();
     const snap = await snapshotOf(w, gameId, w.host);
     const answers = snap.game?.rounds[0]?.answers ?? [];
-    expect(answers.map((a) => a.user.nickname)).toEqual(["小乔", "阿森"]);
+    expect(answers.map((a) => a.user?.nickname)).toEqual(["小乔", "阿森"]);
     expect(JSON.stringify(snap)).not.toContain("离群前写的脱身丙");
     expect(snap.game?.seats.find((s) => s.user.nickname === "阿禾")?.status).toBe("left_group");
     expect(count(w, sql`select count(*) as n from game_answers where text like '%离群前%'`)).toBe(0);
