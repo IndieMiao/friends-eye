@@ -13,6 +13,7 @@ import {
   DEEPSEEK_DEFAULT_MODEL,
   type DeepSeekSafetyLevel,
 } from "./domain/deepseek-judge.js";
+import { DEFAULT_MONTHLY_BUDGET_CNY, hasModelPrice } from "./domain/model-budget.js";
 
 export interface AccountSettings {
   inviteMaxUses: number;
@@ -106,6 +107,8 @@ export interface ServerConfig {
   photos: PhotoSettings;
   reactions: ReactionSettings;
   gameJudge: GameJudgeConfig;
+  /** 外部大模型每月最多花多少元（北京时间按月算，FEY-C-104 按 Q-99）。到上限就停用 AI 裁判，AI 动态出题也计入。 */
+  modelMonthlyBudgetCny: number;
 }
 
 /** 默认只监听本机回环地址；要让局域网里的手机访问时再显式设置 HOST。 */
@@ -302,14 +305,30 @@ export function readGameJudgeConfig(env: NodeJS.ProcessEnv = process.env): GameJ
   if (safetyCheck !== "high" && safetyCheck !== "low") {
     throw new Error(`FEY_DEEPSEEK_SAFETY_CHECK 只能是 high 或 low，当前是 ${safetyCheck}`);
   }
+  const model = env.FEY_DEEPSEEK_MODEL?.trim() || DEEPSEEK_DEFAULT_MODEL;
+  // 不知道价格就没法按每月上限控制费用，不许启动。
+  if (!hasModelPrice(model)) {
+    throw new Error(`FEY_DEEPSEEK_MODEL=${model} 没有登记价格（domain/model-budget.ts），无法按每月上限控制费用`);
+  }
   return {
     kind,
     apiKey,
     baseUrl,
-    model: env.FEY_DEEPSEEK_MODEL?.trim() || DEEPSEEK_DEFAULT_MODEL,
+    model,
     safetyCheck,
     attemptTimeoutMs: readPositiveInt(env, "FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS", DEEPSEEK_DEFAULT_ATTEMPT_TIMEOUT_MS),
   };
+}
+
+/** FEY_AI_MONTHLY_BUDGET_CNY：外部大模型每月费用上限（元），正数，可以带小数；默认 100。 */
+export function readModelMonthlyBudget(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.FEY_AI_MONTHLY_BUDGET_CNY?.trim();
+  if (raw === undefined || raw === "") return DEFAULT_MONTHLY_BUDGET_CNY;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`FEY_AI_MONTHLY_BUDGET_CNY 必须是大于 0 的数（元），当前是 ${raw}`);
+  }
+  return value;
 }
 
 const CIDR_SUFFIX = /^\/\d{1,3}$/;
@@ -349,5 +368,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     photos: readPhotoSettings(env),
     reactions: readReactionSettings(env),
     gameJudge: readGameJudgeConfig(env),
+    modelMonthlyBudgetCny: readModelMonthlyBudget(env),
   };
 }

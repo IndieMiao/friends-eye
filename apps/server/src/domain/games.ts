@@ -402,7 +402,7 @@ export function pendingJudging(db: Db, env: GameEnv): JudgingWork[] {
 }
 
 /**
- * 写入一轮的判定：results 为 null 表示判定失败（超时、出错、结果不合格），整轮按裁判掉线作废。
+ * 写入一轮的判定：results 为 null 表示判定失败（超时、出错、结果不合格、本月模型费用到了上限），整轮按裁判掉线作废。
  * 只有这一轮仍在判定中、截止时间没过才写入；否则（迟到、已作废、对局被中止）什么都不改，返回 false。
  */
 export function applyJudgement(
@@ -412,6 +412,8 @@ export function applyJudgement(
   results: ReadonlyMap<string, JudgeResult> | null,
   now: Date,
   elapsedMs: number,
+  /** 作废时记进事件的原因码，例如 budget（本月模型费用到了上限）。 */
+  failCode?: string,
 ): boolean {
   return db.transaction(
     (tx) => {
@@ -432,7 +434,7 @@ export function applyJudgement(
       const verdicts = answers.map((a) => [a.id, results?.get(a.id)] as const);
       if (verdicts.some(([, result]) => result === undefined)) {
         const voided = voidRound(tx, game, round, "judge_offline", now);
-        logEvent(tx, voided, "judge_failed", now, { elapsedMs });
+        logEvent(tx, voided, "judge_failed", now, { elapsedMs, ...(failCode ? { code: failCode } : {}) });
         return true;
       }
       for (const [id, result] of verdicts) {

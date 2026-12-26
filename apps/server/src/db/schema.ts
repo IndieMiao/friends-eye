@@ -911,36 +911,38 @@ export const gameEvents = sqliteTable(
 );
 
 /** 一次模型调用的结果：ok 拿到合格结果；format 格式不对；unsafe 内容不安全；refused 模型或平台拒答；timeout 超时；error 其他出错。 */
-export const JUDGE_CALL_OUTCOMES = ["ok", "format", "unsafe", "refused", "timeout", "error"] as const;
+export const MODEL_CALL_OUTCOMES = ["ok", "format", "unsafe", "refused", "timeout", "error"] as const;
 
 /**
- * AI 裁判的每一次模型调用（FEY-C-104），用来按局统计调用次数、用量和费用。
- * 不记答案原文、结局和成员，只记哪一局哪一轮、第几次尝试、用的模型、结果和用量。超时或出错没拿到用量的，用量为空。
+ * 调用外部大模型的每一次请求（FEY-C-104），用来按局统计次数、用量和费用，也是每月费用上限的依据。
+ * purpose 是用途：game_judge 群活动的 AI 裁判（带对局和轮次）；AI 动态出题（FEY-C-106）等以后的用途也记在这里，计入同一个上限。
+ * 不记答案原文、结局和成员。cost_micro_cny 是调用时按官方价目估算的费用（百万分之一元）：
+ * 有用量按用量算，超时、出错没拿到用量的按单次上限估（宁可多算）。
  */
-export const gameJudgeCalls = sqliteTable(
-  "game_judge_calls",
+export const aiModelCalls = sqliteTable(
+  "ai_model_calls",
   {
     id: text("id").primaryKey(),
-    gameId: text("game_id")
-      .notNull()
-      .references(() => games.id),
-    roundNo: integer("round_no").notNull(),
-    /** 这份答案的第几次尝试，1 是第一次，2 是重试。 */
+    purpose: text("purpose").notNull(),
+    gameId: text("game_id").references(() => games.id),
+    roundNo: integer("round_no"),
+    /** 同一件事的第几次尝试，1 是第一次，2 是重试。 */
     attempt: integer("attempt").notNull(),
     model: text("model").notNull(),
-    outcome: text("outcome", { enum: JUDGE_CALL_OUTCOMES }).notNull(),
+    outcome: text("outcome", { enum: MODEL_CALL_OUTCOMES }).notNull(),
     /** 模型接口返回的 HTTP 状态码；没连上、超时时为空。 */
     httpStatus: integer("http_status"),
     promptTokens: integer("prompt_tokens"),
     /** 输入里命中缓存的部分（按缓存价计费），其余按未命中价。 */
     cacheHitTokens: integer("cache_hit_tokens"),
     completionTokens: integer("completion_tokens"),
+    costMicroCny: integer("cost_micro_cny").notNull(),
     elapsedMs: integer("elapsed_ms").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [
-    index("game_judge_calls_game_idx").on(t.gameId, t.roundNo),
-    index("game_judge_calls_created_idx").on(t.createdAt),
-    check("game_judge_calls_outcome", sql`${t.outcome} in ('ok', 'format', 'unsafe', 'refused', 'timeout', 'error')`),
+    index("ai_model_calls_game_idx").on(t.gameId, t.roundNo),
+    index("ai_model_calls_created_idx").on(t.createdAt),
+    check("ai_model_calls_outcome", sql`${t.outcome} in ('ok', 'format', 'unsafe', 'refused', 'timeout', 'error')`),
   ],
 );

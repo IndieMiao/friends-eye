@@ -14,6 +14,7 @@ import { openDatabaseFile } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
 import { listGameJudgeUsage } from "../domain/game-usage.js";
 import { createGroupCode } from "../domain/groups.js";
+import { ModelBudget } from "../domain/model-budget.js";
 import { exportReports } from "../domain/reports.js";
 
 const USAGE =
@@ -52,7 +53,7 @@ export function runAdmin(argv: string[], env: NodeJS.ProcessEnv, io: CliIo, now:
   const [resource, action] = parsed.positionals;
   if (resource === "reports" && action === "export") return exportReportsCommand(parsed.values.since, env, io);
   if (resource === "db" && action === "backup") return backupCommand(parsed.values.to, env, io);
-  if (resource === "games" && action === "usage") return gameUsageCommand(parsed.values.since, env, io);
+  if (resource === "games" && action === "usage") return gameUsageCommand(parsed.values.since, env, io, now);
   if (resource !== "group-code" || action !== "create") {
     io.err(USAGE);
     return 2;
@@ -113,23 +114,24 @@ function parseSince(sinceRaw: unknown, io: CliIo): Date | undefined | null {
 }
 
 /**
- * 导出 AI 裁判的用量（FEY-C-104）：每局一行 JSON（调用次数、token、估算费用），最后在标准错误里写合计。
+ * 导出 AI 裁判的用量（FEY-C-104）：每局一行 JSON（调用次数、token、估算费用），最后在标准错误里写合计和本月（北京时间）已花多少、上限多少。
  * 只在主机上用，没有对外的接口。--since 只算这个时间（含）之后的调用。
  */
-function gameUsageCommand(sinceRaw: unknown, env: NodeJS.ProcessEnv, io: CliIo): number {
+function gameUsageCommand(sinceRaw: unknown, env: NodeJS.ProcessEnv, io: CliIo, now: Date): number {
   const since = parseSince(sinceRaw, io);
   if (since === null) return 2;
   try {
-    const database = openDatabaseFile(readConfig(env).databasePath);
+    const config = readConfig(env);
+    const database = openDatabaseFile(config.databasePath);
     try {
       runMigrations(database.db);
       const rows = listGameJudgeUsage(database.db, { since });
       for (const row of rows) io.out(JSON.stringify(row));
       const calls = rows.reduce((sum, r) => sum + r.calls, 0);
-      const known = rows.every((r) => r.costUsd !== null);
-      const cost = rows.reduce((sum, r) => sum + (r.costUsd ?? 0), 0);
-      const costText = known ? `$${cost.toFixed(4)}` : "未知（有不认识价格的模型）";
-      io.err(`共 ${rows.length} 局、${calls} 次模型调用，估算费用 ${costText}。`);
+      const cost = rows.reduce((sum, r) => sum + r.costCny, 0);
+      io.err(`共 ${rows.length} 局、${calls} 次模型调用，估算费用 ¥${cost.toFixed(4)}。`);
+      const month = new ModelBudget(database.db, config.modelMonthlyBudgetCny, () => now).spentThisMonth() / 1_000_000;
+      io.err(`本月（北京时间）模型费用 ¥${month.toFixed(4)}，上限 ¥${config.modelMonthlyBudgetCny}。`);
     } finally {
       database.close();
     }

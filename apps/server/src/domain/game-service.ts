@@ -12,7 +12,7 @@ import {
   META_INSTRUCTION_RESULT,
 } from "./game-judge.js";
 import { type GameScenario, placeholderScenarios } from "./game-scenarios.js";
-import { type JudgeCallRecord, recordJudgeCalls } from "./game-usage.js";
+import { GAME_JUDGE_PURPOSE } from "./game-usage.js";
 import {
   type AnswerInput,
   abortGame,
@@ -32,6 +32,19 @@ import {
   startGameByHost,
   submitAnswer,
 } from "./games.js";
+import {
+  type BudgetReservation,
+  DEFAULT_MONTHLY_BUDGET_CNY,
+  ModelBudget,
+  type ModelCallRecord,
+  maxCallCostMicroCny,
+} from "./model-budget.js";
+
+/** 一份答案的判定结果；overBudget 表示因为本月费用到了上限没调模型。 */
+interface JudgeOutcome {
+  result: JudgeResult | null;
+  overBudget?: boolean;
+}
 
 /** 每份答案最多判几次（第一次加一次重试）。 */
 const JUDGE_ATTEMPTS = 2;
@@ -81,6 +94,9 @@ export interface GameServiceOptions {
   judge?: GameJudge;
   /** 判定缓存；不传就新建一个（同一个服务里共用）。 */
   verdictCache?: VerdictCache;
+  /** 模型费用的每月上限；不传就按 monthlyBudgetCny（默认 100 元）建一个（FEY-C-104，Q-99）。 */
+  budget?: ModelBudget;
+  monthlyBudgetCny?: number;
   /** 定时任务和判定出错时记日志。 */
   onError?: (error: unknown) => void;
 }
@@ -96,6 +112,7 @@ export class GameService {
   private readonly now: () => Date;
   private readonly judge: GameJudge;
   private readonly verdictCache: VerdictCache;
+  private readonly budget: ModelBudget;
   private readonly onError: (error: unknown) => void;
   private readonly inFlight = new Map<string, Promise<void>>();
 
@@ -104,6 +121,9 @@ export class GameService {
     this.now = options.now;
     this.judge = options.judge ?? createPlaceholderJudge();
     this.verdictCache = options.verdictCache ?? new VerdictCache();
+    this.budget =
+      options.budget ??
+      new ModelBudget(options.db, options.monthlyBudgetCny ?? DEFAULT_MONTHLY_BUDGET_CNY, options.now);
     this.onError = options.onError ?? (() => {});
     const { reportRetentionDays, recentGamesToAvoid, ...rules } = GAME_DEFAULTS;
     this.env = {
@@ -206,10 +226,14 @@ export class GameService {
    * 判一轮：每份答案单独判，同轮完全相同的答案只判一次；每份最多重试一次，全轮共用到判定截止时间为止的预算。
    * 对裁判说话的答案（改规则、加分、改判）直接判被困，不调模型；判过的同题同答案直接用缓存。
    * 有任何一份没拿到合格结果，整轮按裁判掉线作废。到点没判完的请求一律放弃，迟到的结果写不进去。
-   * 每次模型调用（含失败、超时）都记进 game_judge_calls，等这一轮的请求都收尾后再写。
+   * 接模型的裁判：本月费用已到上限时这一轮一律不调模型、按裁判掉线作废（Q-99）；每次调用前预留额度，调用后立即记账。
    */
   private async runJudging(work: JudgingWork): Promise<void> {
     const started = this.now();
+    if (this.overBudget(work)) {
+      applyJudgement(this.db, work.gameId, work.roundId, null, started, 0, "budget");
+      return;
+    }
     const budgetMs = Math.max(0, work.deadlineAt.getTime() - started.getTime());
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), budgetMs);
@@ -217,49 +241,82 @@ export class GameService {
     const timedOut = new Promise<null>((resolve) => {
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
     });
-    const calls: JudgeCallRecord[] = [];
-    const byText = new Map<string, Promise<JudgeResult | null>>();
+    const byText = new Map<string, Promise<JudgeOutcome>>();
     let results: Map<string, JudgeResult> | null = null;
+    let failCode: string | undefined;
     try {
       for (const answer of work.answers) {
         if (!byText.has(answer.text)) {
-          byText.set(answer.text, this.judgeOne(work.scenario, answer.text, controller.signal, calls));
+          byText.set(answer.text, this.judgeOne(work, answer.text, controller.signal));
         }
       }
       const settled = await Promise.race([
-        Promise.all(work.answers.map((a) => byText.get(a.text) as Promise<JudgeResult | null>)),
+        Promise.all(work.answers.map((a) => byText.get(a.text) as Promise<JudgeOutcome>)),
         timedOut,
       ]);
-      if (settled?.every((r) => r !== null)) {
-        results = new Map(work.answers.map((a, i) => [a.id, settled[i] as JudgeResult]));
+      if (settled?.every((r) => r.result !== null)) {
+        results = new Map(work.answers.map((a, i) => [a.id, settled[i]?.result as JudgeResult]));
+      } else if (settled?.some((r) => r.overBudget)) {
+        failCode = "budget";
       }
     } finally {
       clearTimeout(timer);
       controller.abort();
     }
     const finished = this.now();
-    applyJudgement(this.db, work.gameId, work.roundId, results, finished, finished.getTime() - started.getTime());
+    applyJudgement(
+      this.db,
+      work.gameId,
+      work.roundId,
+      results,
+      finished,
+      finished.getTime() - started.getTime(),
+      failCode,
+    );
+    // 等还没收尾的请求（已经放弃）记完账再结束，idle() 之后用量表就是全的。
     await Promise.allSettled(byText.values());
-    if (calls.length > 0) recordJudgeCalls(this.db, work.gameId, work.roundNo, calls, this.now());
   }
 
-  private async judgeOne(
-    scenario: GameScenario,
-    answer: string,
-    signal: AbortSignal,
-    calls: JudgeCallRecord[],
-  ): Promise<JudgeResult | null> {
-    if (isMetaInstruction(answer)) return META_INSTRUCTION_RESULT;
+  /** 单次调用最多花多少（百万分之一元）；不接模型的裁判为 0。 */
+  private maxCallCost(scenario: GameScenario, answer: string): number {
+    const model = this.judge.model;
+    if (model === undefined) return 0;
+    const usage = this.judge.maxUsage?.({ scenario, answer });
+    if (!usage) throw new Error(`裁判 ${model} 没有给出单次用量上限，无法按每月上限控制费用`);
+    return maxCallCostMicroCny(model, usage.inputTokens, usage.outputTokens);
+  }
+
+  /** 接模型的裁判在本月费用已经不够再调一次时，整轮不调模型。 */
+  private overBudget(work: JudgingWork): boolean {
+    if (this.judge.model === undefined || work.answers.length === 0) return false;
+    const first = work.answers[0]?.text ?? "";
+    return !this.budget.hasRoom(this.maxCallCost(work.scenario, first));
+  }
+
+  private async judgeOne(work: JudgingWork, answer: string, signal: AbortSignal): Promise<JudgeOutcome> {
+    const { scenario } = work;
+    if (isMetaInstruction(answer)) return { result: META_INSTRUCTION_RESULT };
     const cached = this.verdictCache.get(scenario, answer);
-    if (cached) return cached;
+    if (cached) return { result: cached };
+    const model = this.judge.model;
     for (let attempt = 1; attempt <= JUDGE_ATTEMPTS && !signal.aborted; attempt++) {
+      let reservation: BudgetReservation | null = null;
+      if (model !== undefined) {
+        reservation = this.budget.reserve(this.maxCallCost(scenario, answer));
+        if (!reservation) return { result: null, overBudget: true };
+      }
       const startedAt = Date.now();
       let usage: JudgeUsage | null = null;
-      const record = (outcome: JudgeCallRecord["outcome"], httpStatus: number | null = null) => {
-        if (this.judge.model === undefined) return;
-        calls.push({
+      let settled = false;
+      const record = (outcome: ModelCallRecord["outcome"], httpStatus: number | null = null) => {
+        if (model === undefined || !reservation || settled) return;
+        settled = true;
+        this.budget.settle(reservation, {
+          purpose: GAME_JUDGE_PURPOSE,
+          gameId: work.gameId,
+          roundNo: work.roundNo,
           attempt,
-          model: this.judge.model,
+          model,
           outcome,
           httpStatus: usage?.httpStatus ?? httpStatus,
           usage,
@@ -280,22 +337,25 @@ export class GameService {
         if ("result" in checked) {
           record("ok");
           // 只有本轮还没到点时才算数；到点后才回来的不进缓存，免得下次直接用上迟到的结果。
-          if (signal.aborted) return null;
+          if (signal.aborted) return { result: null };
           this.verdictCache.set(scenario, answer, checked.result);
-          return checked.result;
+          return { result: checked.result };
         }
         record(checked.problem);
       } catch (error) {
         if (error instanceof JudgeFailure) {
           record(signal.aborted ? "timeout" : error.kind, error.httpStatus);
-          if (!error.retryable) return null;
+          if (!error.retryable) return { result: null };
         } else {
           // 判定出错按这一次失败算，还有次数就重试。
           record(signal.aborted ? "timeout" : "error");
         }
+      } finally {
+        // 上面没记过账（意外出错）时补记一次，预留的额度也随之放掉。
+        record("error");
       }
     }
-    return null;
+    return { result: null };
   }
 }
 

@@ -8,8 +8,10 @@ import type { GameScenario } from "./game-scenarios.js";
  * 这张卡先用占位结局（createPlaceholderJudge），接 AI 裁判（FEY-C-104）时换掉实现即可。
  */
 export interface GameJudge {
-  /** 调用的模型名；有它时游戏服务把每次调用记进 game_judge_calls（FEY-C-104）。占位裁判没有。 */
+  /** 调用的模型名；有它时游戏服务按每月上限预留额度，并把每次调用记进 ai_model_calls（FEY-C-104）。占位裁判没有。 */
   readonly model?: string;
+  /** 这次请求最多用多少 token（宁可多估），发请求前按它预留每月费用上限的额度（model-budget.ts）。有 model 时必须有。 */
+  maxUsage?(request: Pick<JudgeRequest, "scenario" | "answer">): { inputTokens: number; outputTokens: number };
   judge(request: JudgeRequest): Promise<JudgeResult>;
 }
 
@@ -33,7 +35,7 @@ export interface JudgeUsage {
   completionTokens: number;
 }
 
-/** 一次判定失败的原因，和 game_judge_calls.outcome 对应（ok 除外）。 */
+/** 一次判定失败的原因，和 ai_model_calls.outcome 对应（ok 除外）。 */
 export type JudgeFailureKind = "format" | "unsafe" | "refused" | "timeout" | "error";
 
 /**
@@ -55,6 +57,10 @@ export class JudgeFailure extends Error {
 /** ESCAPED 只能配 RULE_SATISFIED；STUCK 配 RULE_BROKEN 或 NO_CAUSAL_PATH（方案 5.3）。 */
 export type JudgeReasonCode = "RULE_SATISFIED" | "RULE_BROKEN" | "NO_CAUSAL_PATH";
 
+/**
+ * 判定结果。字段以后还会加（例如揭晓前“演绎”用的分几拍的剧情，等 FEY-C-99 第 3 版定），
+ * 所以检查时只看这几个必需字段，模型多给的字段不算格式错误。
+ */
 export interface JudgeResult {
   verdict: GameVerdict;
   reasonCode: JudgeReasonCode;

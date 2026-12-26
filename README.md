@@ -99,14 +99,15 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 
 群活动「这关怎么过？」的 AI 裁判（做法见 `docs/plans/C-104.md`，对局规则见 `docs/plans/C-100.md`）。默认用占位结局，不调模型、不花钱；`FEY_GAME_JUDGE=deepseek` 才接 DeepSeek：
 
-| 环境变量                          | 作用                                                                                | 默认值                     |
-| --------------------------------- | ----------------------------------------------------------------------------------- | -------------------------- |
-| `FEY_GAME_JUDGE`                  | 用哪个裁判：`placeholder` 占位结局，`deepseek` 接 DeepSeek                          | `placeholder`              |
-| `FEY_DEEPSEEK_API_KEY`            | DeepSeek 的接口钥匙。`FEY_GAME_JUDGE=deepseek` 时必填，只写在服务器的环境变量文件里 | 不设                       |
-| `FEY_DEEPSEEK_MODEL`              | 模型名（DeepSeek 官方文档里的名字）                                                 | `deepseek-flash`           |
-| `FEY_DEEPSEEK_BASE_URL`           | 接口地址，只许 https（本机调试才可以用 http）                                       | `https://api.deepseek.com` |
-| `FEY_DEEPSEEK_SAFETY_CHECK`       | 平台的内容安全审核：`high` 打开，`low` 只用平台默认的检查                           | `high`                     |
-| `FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS` | 单次请求最多等几毫秒（全轮 12 秒，留一次重试的时间），正整数                        | `5500`                     |
+| 环境变量                          | 作用                                                                                                 | 默认值                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------- |
+| `FEY_GAME_JUDGE`                  | 用哪个裁判：`placeholder` 占位结局，`deepseek` 接 DeepSeek                                           | `placeholder`              |
+| `FEY_DEEPSEEK_API_KEY`            | DeepSeek 的接口钥匙。`FEY_GAME_JUDGE=deepseek` 时必填，只写在服务器的环境变量文件里                  | 不设                       |
+| `FEY_DEEPSEEK_MODEL`              | 模型名（DeepSeek 官方文档里的名字）                                                                  | `deepseek-flash`           |
+| `FEY_DEEPSEEK_BASE_URL`           | 接口地址，只许 https（本机调试才可以用 http）                                                        | `https://api.deepseek.com` |
+| `FEY_DEEPSEEK_SAFETY_CHECK`       | 平台的内容安全审核：`high` 打开，`low` 只用平台默认的检查                                            | `high`                     |
+| `FEY_AI_MONTHLY_BUDGET_CNY`       | 外部大模型每月费用上限（元，北京时间按月算），可以带小数。到上限就不再调模型，那一轮按“裁判掉线”处理 | `100`                      |
+| `FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS` | 单次请求最多等几毫秒（全轮 12 秒，留一次重试的时间），正整数                                         | `5500`                     |
 
 后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
 
@@ -132,7 +133,7 @@ pnpm --filter @friends-eye/server admin reports export --since 2026-12-01T00:00:
 pnpm --filter @friends-eye/server admin db backup --to /backup/friends-eye.db
 ```
 
-导出 AI 裁判的用量（每局一行 JSON：模型调用次数、token、估算费用（美元），最后一行写合计；见 `docs/plans/C-104.md`）：
+导出 AI 裁判的用量（每局一行 JSON：模型调用次数、token、估算费用（元），最后写合计和本月已花多少、上限多少；见 `docs/plans/C-104.md`）：
 
 ```sh
 pnpm --filter @friends-eye/server admin games usage > usage.jsonl

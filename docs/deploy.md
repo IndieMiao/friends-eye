@@ -97,6 +97,7 @@ FEY_TRUST_PROXY=127.0.0.1,::1
 | `FEY_GROUP_CODE_REQUIRED`     | 建群要不要建群码。设成 `false` 时谁都能直接建群，新建群页不显示建群码一栏（测试阶段用）；进群仍要邀请链接和内测码。见第 10 节                 | `true`                |
 | `FEY_SUPER_REACTIONS_LIMITED` | 超级回应限不限每天的次数。默认 `false` 不限，手机端次数显示“∞”；设成 `true` 时每人每天 `FEY_SUPER_REACTIONS_PER_DAY` 次（默认 5）。见第 10 节 | `false`               |
 | `FEY_GAME_JUDGE`              | 群活动「这关怎么过？」用哪个裁判：`placeholder` 占位结局（不调模型、不花钱），`deepseek` 接 DeepSeek。见第 10 节                              | `placeholder`         |
+| `FEY_AI_MONTHLY_BUDGET_CNY`   | 外部大模型每月最多花多少元（北京时间按月算），到上限就不再调模型，那一轮按“裁判掉线”处理、不计分，不会超支。见第 10 节                        | `100`                 |
 | `FEY_DEEPSEEK_API_KEY`        | DeepSeek 的接口钥匙，`FEY_GAME_JUDGE=deepseek` 时必填。只写在环境变量文件里，不进仓库、不进部署包。见第 10 节                                 | 不设                  |
 
 邀请次数、有效天数、试码频率、照片大小上限、表情回应和超级回应等业务上的默认值都能用环境变量改，完整清单在仓库 `README.md` 的环境变量表。值写错（比如该是正整数却写了 0）时后端拒绝启动，并在日志里写明是哪个变量。
@@ -294,7 +295,7 @@ FEY_GAME_JUDGE=deepseek
 FEY_DEEPSEEK_API_KEY=<在 DeepSeek 后台建的钥匙>
 ```
 
-环境变量文件按第 3 节建成 `640`、属组 `friends-eye`，别的用户读不到；钥匙不要写进仓库、部署包或聊天记录。启动日志里 `gameJudge` 显示 `deepseek:deepseek-flash` 就是接上了（日志不打印钥匙）。只设钥匙、不设 `FEY_GAME_JUDGE=deepseek` 不会调模型。模型名、接口地址、单次超时和内容安全审核的配置项见仓库 `README.md` 的环境变量表，一般不用改。每局用了多少、花了多少：`node dist/src/cli/admin-main.js games usage`（每局一行，最后写合计）。要停用就删掉 `FEY_GAME_JUDGE` 这一行再重启，回到占位结局；进行中的对局照常走完。
+环境变量文件按第 3 节建成 `640`、属组 `friends-eye`，别的用户读不到；钥匙不要写进仓库、部署包或聊天记录。启动日志里 `gameJudge` 显示 `deepseek:deepseek-flash` 就是接上了（日志不打印钥匙）。只设钥匙、不设 `FEY_GAME_JUDGE=deepseek` 不会调模型。模型名、接口地址、单次超时和内容安全审核的配置项见仓库 `README.md` 的环境变量表，一般不用改。费用每月最多 `FEY_AI_MONTHLY_BUDGET_CNY` 元（默认 100，按北京时间的自然月）：发请求前先按单次最多花多少预留额度，到上限就不再调模型，那一轮显示“裁判掉线”、不计分，下个月 1 日自动恢复；要提前恢复就调高这个数再重启。每局用了多少、本月花了多少：`node dist/src/cli/admin-main.js games usage`（每局一行，最后写合计、本月已花和上限）。要停用就删掉 `FEY_GAME_JUDGE` 这一行再重启，回到占位结局；进行中的对局照常走完。
 
 **超级回应的每日次数**：内测期间默认不限次数，手机端全部表情面板和长按蓄力时的次数显示“∞”。要恢复限制，在环境变量文件里加一行 `FEY_SUPER_REACTIONS_LIMITED=true`（每天几次用 `FEY_SUPER_REACTIONS_PER_DAY` 调，默认 5），再 `sudo systemctl restart friends-eye`；当天已经发过的也算进次数，按 `FEY_SUPER_REACTION_TIME_ZONE` 的 0 点恢复。手机端按后端返回的次数显示，不用重新打包。删掉这一行（或改成 `false`）再重启就又不限。
 
@@ -304,7 +305,7 @@ FEY_DEEPSEEK_API_KEY=<在 DeepSeek 后台建的钥匙>
 … node dist/src/cli/admin-main.js reports export > reports.jsonl              # 导出举报，每行一条 JSON
 … node dist/src/cli/admin-main.js reports export --since 2026-12-01T00:00:00Z
 … node dist/src/cli/admin-main.js db backup --to <备份文件>                   # 见第 9 节
-… node dist/src/cli/admin-main.js games usage > usage.jsonl                    # AI 裁判每局的调用次数、用量和估算费用
+… node dist/src/cli/admin-main.js games usage > usage.jsonl                    # AI 裁判每局的调用次数、用量和估算费用，本月已花多少
 ```
 
 ## 11. 升级和回滚

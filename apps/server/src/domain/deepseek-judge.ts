@@ -18,6 +18,11 @@ export const DEEPSEEK_DEFAULT_MODEL = "deepseek-flash";
 export const DEEPSEEK_DEFAULT_ATTEMPT_TIMEOUT_MS = 5500;
 /** 输出只有一个小 JSON（结局最多 60 字），给足余量又不至于跑长。 */
 const MAX_OUTPUT_TOKENS = 200;
+/**
+ * 输入最多多少 token：官方文档说 1 个汉字约 0.6 个 token、1 个英文字符约 0.3 个，这里按 1 个字符 1 个 token 再加消息格式的余量，
+ * 只会多估，用来预留每月费用上限的额度。
+ */
+const MESSAGE_OVERHEAD_TOKENS = 64;
 
 export type DeepSeekSafetyLevel = "high" | "low";
 
@@ -86,6 +91,7 @@ const VERDICTS: Record<string, JudgeResult["verdict"]> = { ESCAPED: "escaped", S
 export function parseJudgeContent(content: string): unknown {
   const parsed: unknown = JSON.parse(content);
   if (typeof parsed !== "object" || parsed === null) return parsed;
+  // 只取必需的三个字段；模型多给的字段（以后加的剧情等）不影响检查。
   const { verdict, reason_code: reasonCode, ending } = parsed as Record<string, unknown>;
   return {
     verdict: typeof verdict === "string" ? (VERDICTS[verdict.trim().toUpperCase()] ?? verdict) : verdict,
@@ -116,6 +122,10 @@ export function createDeepSeekJudge(options: DeepSeekJudgeOptions): GameJudge {
 
   return {
     model,
+    maxUsage(request) {
+      const chars = [...JUDGE_SYSTEM_PROMPT].length + [...judgeUserMessage(request)].length;
+      return { inputTokens: chars + MESSAGE_OVERHEAD_TOKENS, outputTokens: MAX_OUTPUT_TOKENS };
+    },
     async judge(request) {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(attemptTimeoutMs)]);
       let response: Response;

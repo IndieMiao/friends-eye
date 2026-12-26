@@ -18,6 +18,7 @@ afterEach(() => {
 });
 
 const TABLES = [
+  "ai_model_calls",
   "codeword_versions",
   "codewords",
   "earlier_entry_shares",
@@ -25,7 +26,6 @@ const TABLES = [
   "entry_refusals",
   "game_answers",
   "game_events",
-  "game_judge_calls",
   "game_reports",
   "game_rounds",
   "game_seats",
@@ -668,13 +668,13 @@ describe("群活动对局的迁移（FEY-C-100）", () => {
   });
 });
 
-describe("AI 裁判用量表的迁移（FEY-C-104）", () => {
-  it("在已有对局的库上升级：原有对局不动，用量表可用，结果只能是规定的几种", () => {
+describe("大模型调用记账表的迁移（FEY-C-104）", () => {
+  it("在已有对局的库上升级：原有对局不动，记账表可用，结果只能是规定的几种", () => {
     const path = tempDbPath();
     const old = openDatabase(path);
     runMigrations(old.db, migrationsUpTo("0013_group_games"));
     old.close();
-    expect(tableNames(path)).not.toContain("game_judge_calls");
+    expect(tableNames(path)).not.toContain("ai_model_calls");
 
     const seed = new Database(path);
     seed.exec(`
@@ -691,13 +691,20 @@ describe("AI 裁判用量表的迁移（FEY-C-104）", () => {
     const check = new Database(path);
     expect(check.prepare("select id, phase from games").all()).toEqual([{ id: "game1", phase: "settled" }]);
     const insert = check.prepare(
-      `insert into game_judge_calls (id, game_id, round_no, attempt, model, outcome, elapsed_ms, created_at)
-       values (?, 'game1', 1, 1, 'deepseek-flash', ?, 10, 3)`,
+      `insert into ai_model_calls (id, purpose, game_id, round_no, attempt, model, outcome, cost_micro_cny, elapsed_ms, created_at)
+       values (?, 'game_judge', 'game1', 1, 1, 'deepseek-flash', ?, 100, 10, 3)`,
     );
     insert.run("c1", "ok");
     insert.run("c2", "timeout");
     expect(() => insert.run("c3", "maybe")).toThrow(/CHECK/);
-    expect(check.prepare("select count(*) as n from game_judge_calls").get()).toEqual({ n: 2 });
+    // 动态出题这类不属于对局的调用也能记（没有对局和轮次）。
+    check
+      .prepare(
+        `insert into ai_model_calls (id, purpose, attempt, model, outcome, cost_micro_cny, elapsed_ms, created_at)
+         values ('c4', 'question_gen', 1, 'deepseek-flash', 'ok', 100, 10, 3)`,
+      )
+      .run();
+    expect(check.prepare("select count(*) as n from ai_model_calls").get()).toEqual({ n: 3 });
     check.close();
   });
 });
