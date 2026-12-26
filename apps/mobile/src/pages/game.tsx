@@ -28,7 +28,6 @@ import { ConfirmSheet, Sheet, useSheetDismiss } from "../ui/Sheet.js";
 import {
   clockText,
   durationRangeText,
-  durationText,
   endedText,
   GAME_NAME,
   GAME_PRIVACY_INVITE,
@@ -281,7 +280,7 @@ function InviteCard({ item, held }: { item: GameTimelineItem; held: HeldGame | n
           </span>
         </p>
         <p className="game-card__meta">
-          {durationText(game.rules, seats.length)} · {clockText(left)} 后截止报名
+          {durationRangeText(game.rules, seats.length)} · {clockText(left)} 后截止报名
         </p>
         <GameScope>{GAME_PRIVACY_INVITE}</GameScope>
         <RecruitActions held={held} onWatch={open} />
@@ -358,7 +357,7 @@ function ReportCard({ item, held }: { item: GameTimelineItem; held: HeldGame | n
   };
   return (
     <section className="game-card" data-item-id={item.id} data-ui="game-report" aria-label="战报">
-      <button type="button" className="game-card__open" aria-label="看完整战报" onClick={() => openPanel(game.id)} />
+      <button type="button" className="game-card__open" aria-label="打开战报" onClick={() => openPanel(game.id)} />
       {head}
       <p className="game-card__headline">{outcomeText(game)}</p>
       <p className="game-card__scores">

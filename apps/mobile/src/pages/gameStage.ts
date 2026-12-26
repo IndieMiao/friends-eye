@@ -166,7 +166,7 @@ function propSpots(props: readonly GameProp[]): PropSpot[] {
   const counter = props.slice(0, 3);
   const shelf = props.slice(3, 5);
   const spots: PropSpot[] = counter.map((prop, index) => {
-    const x = counter.length === 1 ? 210 : lerp(176, 246, index / (counter.length - 1));
+    const x = counter.length === 1 ? 210 : lerp(166, 254, index / (counter.length - 1));
     return { id: prop.id, name: prop.name, x, y: 158, standX: x };
   });
   for (const [index, prop] of shelf.entries())
@@ -265,7 +265,7 @@ function drawSet(ctx: Ctx, p: StagePalette, spots: readonly PropSpot[], fx: SetE
       }
       ctx.restore();
     }
-    paperLabel(ctx, p, clip(spot.name, 4), spot.x + jig, spot.y, 10);
+    paperLabel(ctx, p, clip(spot.name, 4), spot.x + jig, spot.y, 9);
   }
 
   // 候场长凳
@@ -335,13 +335,16 @@ function benchSpot(index: number, count: number): { x: number; y: number } {
 
 const ESCAPED_FINALES: readonly GameFinale[] = ["exit_door", "carried_out", "slip_out", "disguise_walk"];
 
-/** 结局之后停在哪（被困的人留在舞台上）。 */
-function restingPose(actor: StageActor, from: { x: number; y: number }): Pose {
+/** 同一个位置停了几个人时按出场顺序左右错开（每人 28）。 */
+const spread = (index: number) => ((index % 4) - 1.5) * 28;
+
+/** 结局之后停在哪（被困的人留在舞台上，按出场顺序错开，不叠在一起）。 */
+function restingPose(actor: StageActor, from: { x: number; y: number }, index: number): Pose {
   const finale = actor.script.finale;
-  if (finale === "tagged_shelf") return { ...restPose(SHELF_TOP.x, SHELF_TOP.y), tag: true };
+  if (finale === "tagged_shelf") return { ...restPose(SHELF_TOP.x + spread(index) * 0.9, SHELF_TOP.y), tag: true };
   if (finale === "caged") return { ...restPose(from.x, from.y), cage: 1 };
   if (finale === "fall_asleep") return { ...restPose(from.x, from.y), lying: true };
-  if (finale === "door_refuse" || finale === "loop_back") return restPose(CENTER.x, CENTER.y);
+  if (finale === "door_refuse" || finale === "loop_back") return restPose(CENTER.x + spread(index), CENTER.y);
   return { ...restPose(from.x, from.y), gone: true, alpha: 0 };
 }
 
@@ -410,7 +413,7 @@ function actorPose(
         stamp: null,
       };
     }
-    return { pose: restingPose(actor, end), helper: null, burst: null, stamp: null };
+    return { pose: restingPose(actor, end, index), helper: null, burst: null, stamp: null };
   }
 
   const pose = restPose(CENTER.x, CENTER.y);
@@ -423,7 +426,7 @@ function actorPose(
 
   // 减少动态效果：不走位，直接停在结局那一刻，文字一次给全。
   if (reduced) {
-    const rest = restingPose(actor, end);
+    const rest = restingPose(actor, end, index);
     const finalBeat = actor.script.beats.at(-1);
     return {
       pose: {
@@ -476,12 +479,15 @@ function actorPose(
       const start: { x: number; y: number } = helperAt ?? DOOR_SPOT;
       helperAt = { x: lerp(start.x, target.x, ease(k)), y: lerp(start.y, target.y, ease(k)) };
     }
+    // 外号气泡从这一拍起接着弹，弹到这一段结束（每个 0.25 秒，同屏最多 4 个），不跟着这一拍一起收掉
+    const words = burstWords(beat.line);
+    if (words.length > 0 && local >= bl * 0.35) {
+      const at = helperAt ?? pose;
+      burst = { words, k: local - bl * 0.35, x: at.x, y: at.y - 70 };
+    }
     if (current) {
       const bubbleK = clamp((local - bl * 0.35) / (bl * 0.2));
-      const words = burstWords(beat.line);
-      if (words.length > 0 && local >= bl * 0.35) {
-        burst = { words, k: local - bl * 0.35, x: (helperAt ?? pose).x, y: (helperAt ?? pose).y - 70 };
-      } else if (local >= bl * 0.35) {
+      if (words.length === 0 && local >= bl * 0.35) {
         if (beat.actor === "self") pose.bubble = { text: beat.line, k: bubbleK };
       }
       if (beat.actor === "helper" && local >= bl * 0.35 && words.length === 0) {
@@ -516,17 +522,17 @@ function actorPose(
     if (finale === "carried_out")
       helper = { x: pose.x + 22, y: pose.y, alpha: pose.alpha, hop: pose.hop, bubble: null };
     fx.doorOpen = Math.max(fx.doorOpen, Math.min(1, k * 3) * (1 - clamp((k - 0.9) / 0.1)));
-    return { pose, helper, burst: null, stamp };
+    return { pose, helper, burst, stamp };
   }
   const k2 = ease(clamp((k - 0.35) / 0.4));
   if (finale === "tagged_shelf") {
     pose.tag = true;
-    pose.x = lerp(at.x, SHELF_TOP.x, k2);
+    pose.x = lerp(at.x, SHELF_TOP.x + spread(index) * 0.9, k2);
     pose.y = lerp(at.y, SHELF_TOP.y, k2) - Math.sin(k2 * Math.PI) * 30;
   } else if (finale === "door_refuse" || finale === "loop_back") {
     const go = ease(clamp(k / 0.35));
     const out = lerp(at.x, DOOR_SPOT.x, go);
-    pose.x = lerp(out, CENTER.x, k2);
+    pose.x = lerp(out, CENTER.x + spread(index), k2);
     pose.y = lerp(lerp(at.y, DOOR_SPOT.y, go), CENTER.y, k2);
     if (finale === "door_refuse") fx.doorShake = k < 0.4;
     else pose.alpha = k < 0.35 ? 1 - go * 0.6 : 0.4 + k2 * 0.6;
@@ -536,7 +542,7 @@ function actorPose(
     pose.lying = k > 0.4;
     pose.bubble = k > 0.3 ? { text: "Zzz", k: clamp((k - 0.3) / 0.2) } : null;
   }
-  return { pose, helper, burst: null, stamp };
+  return { pose, helper, burst, stamp };
 }
 
 function drawPawn(ctx: Ctx, p: StagePalette, color: string, initial: string, pose: Pose) {

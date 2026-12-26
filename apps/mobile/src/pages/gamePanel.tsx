@@ -65,7 +65,7 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
   // 结算后默认看总分；之后自己切到哪轮就看哪轮。
   const settled = held?.game.phase === "settled";
   useEffect(() => {
-    if (settled) setTab((now) => (now === "live" ? "total" : now));
+    if (settled) setTab("total");
   }, [settled]);
 
   if (!held) {
@@ -86,6 +86,8 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
   let right: ReactNode = null;
   let body: ReactNode = null;
   let foot: ReactNode = null;
+  /** 演绎中只看舞台：轮次切换条到总览再出现（设计稿 W17A–W17I）。 */
+  let performing = false;
   const left = secondsLeft(held, now);
   const countdown = left !== null ? <Countdown seconds={left} /> : null;
   const roundLabel = `第 ${game.roundNo}/${game.rules.rounds} 轮`;
@@ -119,6 +121,7 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
         clock < performanceSeconds(current.reveal) &&
         (replaying !== null || !skipped.includes(current.id));
       if (live && clock !== null) {
+        performing = true;
         const cue = cueAt(current, clock);
         subtitle = `${roundLabel} · ${cueLabel(cue, castOf(current).length)}`;
         right = (
@@ -160,6 +163,7 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
     const clock = replaying ? (Date.now() - replaying.at) / 1000 : null;
     if (round && replaying && round.reveal && clock !== null && clock < performanceSeconds(round.reveal)) {
       const cue = cueAt(round, clock);
+      performing = true;
       body = <PerformanceBody held={held} round={round} clock={clock} cue={cue} />;
       foot = (
         <div className="game-panel__links">
@@ -192,7 +196,7 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
     if (game.phase === "settled") foot = <RematchFoot groupId={groupId} />;
   }
 
-  const tabs = roundTabs(game, tab, current);
+  const tabs = performing ? null : roundTabs(game, tab, current);
   const menuItems = [
     { key: "rules", label: "规则", onClick: () => setMenu("rules") },
     ...(game.phase === "recruiting" && playing(held)

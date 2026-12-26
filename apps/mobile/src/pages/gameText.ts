@@ -52,9 +52,12 @@ export function durationText(rules: GameRules, players: number): string {
   return `${rules.rounds} 轮约 ${minutesText(halfMinutes(gameSeconds(rules, players)))}`;
 }
 
-/** 还不知道几个人时（群活动行、预览页）：按最少和最多人数写一个范围，“3 轮约 4–5 分钟”。 */
-export function durationRangeText(rules: GameRules = GAME_DEFAULTS): string {
-  const low = halfMinutes(gameSeconds(rules, rules.minPlayers));
+/**
+ * 人数还没定时写一个范围：群活动行、预览页从最少人数算起（“3 轮约 4–5 分钟”）；
+ * 报名卡从已加入的人数算到满员（3 人加入时“3 轮约 4 分半–5 分钟”），还能有人加入，所以不写死一个数。
+ */
+export function durationRangeText(rules: GameRules = GAME_DEFAULTS, joined = rules.minPlayers): string {
+  const low = halfMinutes(gameSeconds(rules, Math.max(joined, rules.minPlayers)));
   const high = halfMinutes(gameSeconds(rules, rules.maxPlayers));
   if (low === high) return `${rules.rounds} 轮约 ${minutesText(low)}`;
   const part = (minutes: number) => (Number.isInteger(minutes) ? String(minutes) : `${Math.floor(minutes)} 分半`);

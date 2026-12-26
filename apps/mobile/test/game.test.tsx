@@ -146,6 +146,8 @@ describe("整局时长（FEY-C-101：不再写“约 4 分钟”）", () => {
     expect(durationText(RULES, 3)).toBe("3 轮约 4 分半");
     expect(durationText(RULES, 8)).toBe("3 轮约 5 分钟");
     expect(durationRangeText(RULES)).toBe("3 轮约 4–5 分钟");
+    expect(durationRangeText(RULES, 3)).toBe("3 轮约 4 分半–5 分钟");
+    expect(durationRangeText(RULES, 8)).toBe("3 轮约 5 分钟");
   });
 });
 
@@ -287,6 +289,8 @@ describe("发起和报名（W01–W09）", () => {
     expect(server.calls.filter((call) => call.key === "POST /api/groups/g1/game")).toHaveLength(1);
     expect(within(card).getByText("报名中")).toBeTruthy();
     expect(within(card).getByText(/已加入 1\/8 人 · 还差 1 人/)).toBeTruthy();
+    // 报名卡写的是从已加入人数到满员的实际时长范围，不再写“约 4 分钟”
+    expect(within(card).getByText(/3 轮约 4–5 分钟 · \d:\d\d 后截止报名/)).toBeTruthy();
     // 发起人：取消 ｜ 开始（满 2 人才可点）
     expect(within(card).getByRole("button", { name: "开始" }).hasAttribute("disabled")).toBe(true);
     expect(within(card).getByRole("button", { name: "取消" })).toBeTruthy();
@@ -526,6 +530,8 @@ describe("演绎和揭晓（W17–W18、A02–A12）", () => {
     // 开场 2 + 每人 6：第 9 秒是第 2 位阿森
     expect(within(panel).getByText("第 1/3 轮 · 演绎 2/2")).toBeTruthy();
     expect(within(panel).getByRole("img", { name: "第 1 轮演绎" })).toBeTruthy();
+    // 演绎中只看舞台，轮次切换条到总览再出现
+    expect(within(panel).queryByRole("group", { name: "轮次" })).toBeNull();
     const caption = panel.querySelector(".game-turn") as HTMLElement;
     expect(within(caption).getByText("阿森")).toBeTruthy();
     // 念办法的框不是输入框，也没有光标
@@ -539,5 +545,92 @@ describe("演绎和揭晓（W17–W18、A02–A12）", () => {
       expect.stringContaining("阿禾超时"),
     ]);
     expect(within(panel).getByRole("button", { name: /重看演绎/ })).toBeTruthy();
+  });
+});
+
+describe("结算（W22、W23）", () => {
+  it("结算后面板先看总分：结论、名次、每轮 ✓ ✗ –；群里的战报可以“再来一局”", async () => {
+    const settledGame = game({
+      phase: "settled",
+      roundNo: 3,
+      revision: 30,
+      deadlineAt: null,
+      endedAt: iso(-1),
+      seats: [
+        { ...seat(XIAOQIAO, 1), score: 2 },
+        { ...seat(ASEN, 2), score: 1 },
+      ],
+      rounds: [1, 2, 3].map((roundNo) =>
+        round({
+          id: `r${roundNo}`,
+          roundNo,
+          status: "revealed",
+          revealedAt: iso(-100 + roundNo * 20),
+          answers: [
+            {
+              id: `q${roundNo}`,
+              user: XIAOQIAO,
+              status: "submitted",
+              text: "办法",
+              verdict: roundNo === 2 ? "stuck" : "escaped",
+              ending: "结局",
+              script: null,
+              score: roundNo === 2 ? 0 : 1,
+            },
+            ...(roundNo === 3
+              ? []
+              : [
+                  {
+                    id: `s${roundNo}`,
+                    user: ASEN,
+                    status: roundNo === 1 ? ("skipped" as const) : ("submitted" as const),
+                    text: roundNo === 1 ? null : "走正门",
+                    verdict: roundNo === 1 ? null : ("escaped" as const),
+                    ending: roundNo === 1 ? null : "门开了",
+                    script: null,
+                    score: roundNo === 1 ? 0 : 1,
+                  },
+                ]),
+          ],
+        }),
+      ),
+      report: {
+        outcome: "champions",
+        champions: [XIAOQIAO],
+        standings: [
+          { user: XIAOQIAO, seatNo: 1, score: 2, quit: false },
+          { user: ASEN, seatNo: 2, score: 1, quit: false },
+        ],
+        createdAt: iso(-1),
+      },
+    });
+    const server = fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: ANAN },
+      "GET /api/groups/g1/messages": timeline(INVITE, { ...INVITE, id: "m2", notice: "game_report" }),
+      "GET /api/groups/g1/game": { body: snap(null, null) },
+      "GET /api/groups/g1/games/game1": { body: snap(settledGame, SPECTATOR) },
+      "POST /api/groups/g1/game": {
+        status: 201,
+        body: snap(game({ id: "game2", host: ANAN, seats: [seat(ANAN, 1)] }), { ...PLAYER, role: "host" }),
+      },
+    });
+    openGroup();
+    const report = await screen.findByRole("region", { name: "战报" });
+    expect(within(report).getByText("小乔获胜")).toBeTruthy();
+    expect(report.textContent).toContain("小乔 2 分");
+    fireEvent.click(within(report).getByRole("button", { name: "看完整战报" }));
+    const panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
+    expect(within(panel).getByRole("button", { name: "总分", pressed: true })).toBeTruthy();
+    expect(within(panel).getByText("小乔获胜")).toBeTruthy();
+    const rows = within(panel).getAllByRole("listitem");
+    expect(
+      rows.map((row) => [...row.querySelectorAll(".game-mark")].map((mark) => mark.getAttribute("data-mark"))),
+    ).toEqual([
+      ["escaped", "stuck", "escaped"],
+      ["none", "escaped", "none"],
+    ]);
+    fireEvent.click(within(panel).getByRole("button", { name: "再来一局" }));
+    await waitFor(() => expect(server.calls.some((call) => call.key === "POST /api/groups/g1/game")).toBe(true));
   });
 });

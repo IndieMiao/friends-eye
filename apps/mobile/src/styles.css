@@ -4377,6 +4377,10 @@ body:has(.press-veil) .shell .shell__main {
   min-height: 0;
 }
 
+.game-panel > .segmented {
+  flex: none;
+}
+
 .game-panel__head {
   display: flex;
   flex: none;
