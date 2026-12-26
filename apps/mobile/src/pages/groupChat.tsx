@@ -262,14 +262,24 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
   const hintFor = useLongPressHint(groupId, timeline.state === "ok" ? items : null, meId);
   useRenameWatch(timeline.state === "ok" ? items : null, onRenamed);
 
+  // 停在最下面时，后读到内容的群活动卡片变高了也接着停在最下面（V-187）：内容变高不触发滚动事件，
+  // 所以按最后一次滚动时在不在底部算；进来时滚到底算在底部，回到上次停的那条算不在底部。
+  const pinned = useRef(true);
   // 第一次读到时滚到最底下；上次停在别处、那条还在这一页里时滚回那条。
   const loaded = timeline.state === "ok";
   useEffect(() => {
     if (!loaded) return;
     const saved = anchor.current;
     const element = saved ? container.current?.querySelector(`[data-item-id="${saved.itemId}"]`) : null;
-    if (element) scrollItemToTop(element);
-    else scrollToEnd();
+    if (element) {
+      scrollItemToTop(element);
+      // 记着那条说明离开时不在最下面。回到的那条本来就在顶部时页面不滚、没有滚动事件；卡片还没读到、
+      // 整页不满一屏时又会被当成在底部。这两种都要停在那条，不跟着卡片变高滚到最新处（FEY-C-109）。
+      pinned.current = false;
+    } else {
+      scrollToEnd();
+      pinned.current = true;
+    }
   }, [loaded]);
   // 滚动停下时记下停在哪条；在最下面时不记具体哪条（回来还是最新处）。
   useScrollSettle(() => {
@@ -277,9 +287,6 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
     const item = element ? items.find((candidate) => candidate.id === element.dataset.itemId) : undefined;
     saveViewAnchor(groupId, "timeline", item ? { itemId: item.id, createdAt: item.createdAt } : null);
   }, loaded);
-  // 停在最下面时，后读到内容的群活动卡片变高了也接着停在最下面（V-187）：内容变高不触发滚动事件，
-  // 所以按最后一次滚动时在不在底部算；第一次读到时滚到底算在底部。
-  const pinned = useRef(true);
   useEffect(() => {
     const onScroll = () => {
       pinned.current = isAtEnd();
