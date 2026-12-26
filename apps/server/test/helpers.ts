@@ -15,6 +15,7 @@ import {
 } from "../src/config.js";
 import { type DbHandle, openDatabase } from "../src/db/index.js";
 import { runMigrations } from "../src/db/migrate.js";
+import { GameService, type GameServiceOptions } from "../src/domain/game-service.js";
 import { createGroupCode } from "../src/domain/groups.js";
 import type { SuperReactionAllowance } from "../src/domain/super-reactions.js";
 import { LocalDiskPhotoStore } from "../src/storage/photo-store.js";
@@ -27,6 +28,8 @@ export interface TestApp {
   /** 这个测试专用的照片目录，close 时删掉。 */
   photoDir: string;
   photoStore: LocalDiskPhotoStore;
+  /** 群活动的对局服务（不带定时任务：测试里拨时间后调 games.tick() 推进）。 */
+  games: GameService;
   /** 生成一个建群码（运营者命令的同一个函数）。 */
   groupCode(options?: { maxUses?: number; ttlDays?: number }): string;
   close(): Promise<void>;
@@ -40,6 +43,7 @@ export function buildTestApp(
   photoSettings: Partial<PhotoSettings> = {},
   reactionSettings: Partial<ReactionSettings> = {},
   superReactionAllowance?: SuperReactionAllowance,
+  gameOptions: Omit<GameServiceOptions, "db" | "now"> = {},
 ): TestApp {
   const database = openDatabase(path);
   const photoDir = mkdtempSync(joinPath(tmpdir(), "fey-photos-"));
@@ -47,6 +51,7 @@ export function buildTestApp(
   runMigrations(database.db);
   const clock = { now: new Date(T0) };
   const logs: string[] = [];
+  const games = new GameService({ db: database.db, now: () => clock.now, ...gameOptions });
   const stream = new Writable({
     write(chunk, _encoding, callback) {
       logs.push(String(chunk));
@@ -62,6 +67,7 @@ export function buildTestApp(
       reactionSettings: { ...DEFAULT_REACTION_SETTINGS, ...reactionSettings },
       ...(superReactionAllowance ? { superReactionAllowance } : {}),
       now: () => clock.now,
+      games,
     },
     { logger: { level: "info", stream } },
   );
@@ -72,9 +78,11 @@ export function buildTestApp(
     logs,
     photoDir,
     photoStore,
+    games,
     groupCode: (options = {}) =>
       createGroupCode(database.db, { maxUses: options.maxUses ?? 1, ttlDays: options.ttlDays ?? 7 }, clock.now).code,
     close: async () => {
+      await games.idle();
       await app.close();
       database.close();
       rmSync(photoDir, { recursive: true, force: true });

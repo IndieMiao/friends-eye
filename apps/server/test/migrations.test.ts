@@ -23,6 +23,12 @@ const TABLES = [
   "earlier_entry_shares",
   "entry_closures",
   "entry_refusals",
+  "game_answers",
+  "game_events",
+  "game_reports",
+  "game_rounds",
+  "game_seats",
+  "games",
   "gesture_settings",
   "group_codes",
   "group_pulls",
@@ -618,6 +624,45 @@ describe("一批照片的迁移（FEY-C-87）", () => {
     expect(() => insert.run("i4", "p1", 0)).toThrow(/CHECK/);
     expect(() => insert.run("i5", "p1", 1)).toThrow(/UNIQUE/);
     expect(check.prepare("select count(*) as n from photo_images").get()).toEqual({ n: 2 });
+    check.close();
+  });
+});
+
+describe("群活动对局的迁移（FEY-C-100）", () => {
+  it("在 0.3.1 的库上升级：已有消息和改群名提示照常列出；同一个群只能有一局进行中，结束了的不占名额", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0012_photo_batches"));
+    old.close();
+    expect(tableNames(path)).not.toContain("games");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1);
+      insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1);
+      insert into memberships (group_id, user_id, joined_at) values ('g1','u1',1);
+      insert into messages (id, group_id, author_id, kind, text, created_at) values ('m1','g1','u1','text','你好',2);
+      insert into messages (id, group_id, author_id, kind, text, notice, created_at)
+        values ('m2','g1','u1','text','新群名','group_renamed',3);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    const { items } = listTimeline(upgraded.db, "g1", "u1", { limit: 10 });
+    expect(items.map((item) => item.kind)).toEqual(["text", "notice"]);
+    upgraded.close();
+
+    const check = new Database(path);
+    const insert = check.prepare(
+      "insert into games (id, group_id, host_id, phase, rules, created_at) values (?, 'g1', 'u1', ?, '{}', 4)",
+    );
+    insert.run("game1", "settled");
+    insert.run("game2", "recruiting");
+    expect(() => insert.run("game3", "answering")).toThrow(/UNIQUE/);
+    insert.run("game4", "cancelled");
+    expect(() => insert.run("game5", "paused")).toThrow(/CHECK/);
+    expect(check.prepare("select count(*) as n from games").get()).toEqual({ n: 3 });
     check.close();
   });
 });

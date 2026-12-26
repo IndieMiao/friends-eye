@@ -75,7 +75,15 @@ export type ApiErrorCode =
   | "entries_closed"
   | "super_reaction_limit"
   | "pull_invalid"
-  | "photo_upload_missing";
+  | "photo_upload_missing"
+  // 群活动「这关怎么过？」（FEY-C-100）
+  | "game_full"
+  | "game_phase"
+  | "game_not_host"
+  | "game_not_player"
+  | "game_not_enough_players"
+  | "game_round_closed"
+  | "game_already_answered";
 
 export interface ApiError {
   error: ApiErrorCode;

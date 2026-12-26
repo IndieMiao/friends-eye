@@ -1,5 +1,6 @@
 // Drizzle 表定义；改动后运行 `pnpm --filter @friends-eye/server db:generate` 生成迁移。
 // 时间都存毫秒时间戳。令牌和各种码只存 SHA-256 哈希（十六进制），不存明文。
+import type { GameRules } from "@friends-eye/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
@@ -13,6 +14,14 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
+
+/** 战报里一个人的排名快照。 */
+export interface GameStandingRow {
+  userId: string;
+  seatNo: number;
+  score: number;
+  quit: boolean;
+}
 
 /** 账号：不存手机号；邮箱和密码是 FEY-C-59 加的，老账号可以没有。 */
 export const users = sqliteTable("users", {
@@ -234,6 +243,12 @@ export const photoImages = sqliteTable(
   ],
 );
 
+/**
+ * 系统提示的种类（messages.notice）。game_invite、game_report 是群活动的邀请卡和战报（FEY-C-100），text 是对局编号；
+ * 界面接上之前（FEY-C-101）不在时间线上列出。
+ */
+export const MESSAGE_NOTICES = ["group_renamed", "game_invite", "game_report"] as const;
+
 /** 群时间线：一个群一条，文字消息和照片按发出时间混排。照片的配文记在 photos 上。 */
 export const messages = sqliteTable(
   "messages",
@@ -263,11 +278,12 @@ export const messages = sqliteTable(
     /** author 作者撤回；subject 被拍的人请求移除原图。 */
     withdrawReason: text("withdraw_reason", { enum: ["author", "subject"] }),
     /**
-     * 系统提示（FEY-C-88）：group_renamed 是“某某把群名改成了……”，作者是改名的人，text 是新群名。
+     * 系统提示（FEY-C-88）：group_renamed 是“某某把群名改成了……”，作者是改名的人，text 是新群名；
+     * game_invite、game_report 见 MESSAGE_NOTICES。
      * 为了不重建 messages 表（SQLite 改不了 CHECK，重建会连带删掉主页条目），提示的 kind 记成 text；
      * 读写文字消息的地方（回应、撤回、举报、写进主页）都要先排除 notice 不为空的。
      */
-    notice: text("notice", { enum: ["group_renamed"] }),
+    notice: text("notice", { enum: MESSAGE_NOTICES }),
   },
   (t) => [
     index("messages_group_created_idx").on(t.groupId, t.createdAt),
@@ -724,4 +740,172 @@ export const reports = sqliteTable(
     ),
     check("reports_reason", sql`${t.reason} in ('offensive', 'harassment', 'unconsented_photo', 'other')`),
   ],
+);
+
+/**
+ * 群活动「这关怎么过？」（FEY-C-100）的对局。同一个群同时最多一局进行中（报名中也算），由部分唯一索引兜底。
+ * deadline_at 是当前阶段的截止时间，服务端按它推进（重启后照样从库里接着走）；终态为空。
+ * rules 是开局时的规则快照；invite_message_id、report_message_id 是群里的邀请卡和战报两条系统消息。
+ */
+export const GAME_PHASES = [
+  "recruiting",
+  "answering",
+  "judging",
+  "revealing",
+  "settled",
+  "cancelled",
+  "expired",
+  "aborted",
+] as const;
+
+export const games = sqliteTable(
+  "games",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    /** 发起人；报名期发起人退出时移交给下一位报名的人。 */
+    hostId: text("host_id")
+      .notNull()
+      .references(() => users.id),
+    phase: text("phase", { enum: GAME_PHASES }).notNull(),
+    roundNo: integer("round_no").notNull().default(0),
+    deadlineAt: timestamp("deadline_at"),
+    revision: integer("revision").notNull().default(1),
+    rules: text("rules", { mode: "json" }).notNull().$type<GameRules>(),
+    inviteMessageId: text("invite_message_id").references(() => messages.id),
+    reportMessageId: text("report_message_id").references(() => messages.id),
+    createdAt: timestamp("created_at").notNull(),
+    startedAt: timestamp("started_at"),
+    endedAt: timestamp("ended_at"),
+    /** 结束后回看到什么时候；进行中为空。 */
+    expiresAt: timestamp("expires_at"),
+  },
+  (t) => [
+    uniqueIndex("games_group_active_idx")
+      .on(t.groupId)
+      .where(sql`${t.phase} in ('recruiting', 'answering', 'judging', 'revealing')`),
+    index("games_group_created_idx").on(t.groupId, t.createdAt),
+    index("games_phase_deadline_idx").on(t.phase, t.deadlineAt),
+    check(
+      "games_phase",
+      sql`${t.phase} in ('recruiting', 'answering', 'judging', 'revealing', 'settled', 'cancelled', 'expired', 'aborted')`,
+    ),
+  ],
+);
+
+/** 报名和参赛：报名期退出报名直接删掉这一行；开局后名单锁定，退出、离群只改状态。 */
+export const gameSeats = sqliteTable(
+  "game_seats",
+  {
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    seatNo: integer("seat_no").notNull(),
+    status: text("status", { enum: ["joined", "quit", "left_group"] }).notNull(),
+    joinedAt: timestamp("joined_at").notNull(),
+    leftAt: timestamp("left_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.gameId, t.userId] }),
+    uniqueIndex("game_seats_game_seat_idx").on(t.gameId, t.seatNo),
+    check("game_seats_status", sql`${t.status} in ('joined', 'quit', 'left_group')`),
+  ],
+);
+
+/**
+ * 回合：开局时按轮数一次建好（pending），题目在开局时选定，轮到了才下发。
+ * 题目的题名和题面按开局时存一份，题库以后改版不影响这局。
+ */
+export const gameRounds = sqliteTable(
+  "game_rounds",
+  {
+    id: text("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    roundNo: integer("round_no").notNull(),
+    scenarioId: text("scenario_id").notNull(),
+    scenarioVersion: integer("scenario_version").notNull(),
+    scenarioTitle: text("scenario_title").notNull(),
+    scenarioPrompt: text("scenario_prompt").notNull(),
+    status: text("status", { enum: ["pending", "answering", "judging", "revealed", "void"] }).notNull(),
+    voidReason: text("void_reason", { enum: ["no_answers", "judge_offline"] }),
+    startedAt: timestamp("started_at"),
+    judgingStartedAt: timestamp("judging_started_at"),
+    revealedAt: timestamp("revealed_at"),
+  },
+  (t) => [
+    uniqueIndex("game_rounds_game_round_idx").on(t.gameId, t.roundNo),
+    check("game_rounds_status", sql`${t.status} in ('pending', 'answering', 'judging', 'revealed', 'void')`),
+  ],
+);
+
+/**
+ * 每轮每人最多一份：交卷（submitted，带原文）或跳过（skipped）。重发同一个 request_id 返回这一份，不覆盖。
+ * 揭晓前只有本人读得到自己的；判定和结局在揭晓时一起写入。离群时没揭晓的答案撤回（withdrawn，原文清空）。
+ */
+export const gameAnswers = sqliteTable(
+  "game_answers",
+  {
+    id: text("id").primaryKey(),
+    roundId: text("round_id")
+      .notNull()
+      .references(() => gameRounds.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    requestId: text("request_id").notNull(),
+    status: text("status", { enum: ["submitted", "skipped", "withdrawn"] }).notNull(),
+    text: text("text"),
+    verdict: text("verdict", { enum: ["escaped", "stuck"] }),
+    reasonCode: text("reason_code"),
+    ending: text("ending"),
+    score: integer("score").notNull().default(0),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("game_answers_round_user_idx").on(t.roundId, t.userId),
+    check("game_answers_status", sql`${t.status} in ('submitted', 'skipped', 'withdrawn')`),
+  ],
+);
+
+/** 战报：每局最多一份（主键就是对局编号），结算任务重复触发也只有这一份。 */
+export const gameReports = sqliteTable("game_reports", {
+  gameId: text("game_id")
+    .primaryKey()
+    .references(() => games.id),
+  outcome: text("outcome", { enum: ["champions", "all_stuck", "no_result", "unfinished"] }).notNull(),
+  /** 结算时的排名快照：[{ userId, seatNo, score, quit }]，按分数从高到低。 */
+  standings: text("standings", { mode: "json" }).notNull().$type<GameStandingRow[]>(),
+  championIds: text("champion_ids", { mode: "json" }).notNull().$type<string[]>(),
+  createdAt: timestamp("created_at").notNull(),
+});
+
+/**
+ * 对局的关键事件，供以后统计（方案 7.1 的最少埋点）。不记答案原文和昵称：
+ * actor 是按对局加盐的去标识编号（同一局里同一个人相同，跨局对不上），role 是当时的身份。
+ */
+export const gameEvents = sqliteTable(
+  "game_events",
+  {
+    id: text("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    roundNo: integer("round_no"),
+    kind: text("kind").notNull(),
+    actor: text("actor"),
+    role: text("role", { enum: ["host", "player", "spectator", "creator", "system"] }).notNull(),
+    /** 结果码，例如过期、作废原因、判定结果。 */
+    code: text("code"),
+    /** 耗时（毫秒），例如判定用了多久。 */
+    elapsedMs: integer("elapsed_ms"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("game_events_game_idx").on(t.gameId, t.createdAt)],
 );

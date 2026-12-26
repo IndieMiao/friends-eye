@@ -228,9 +228,16 @@ export function getWelcome(db: Db, groupId: string, userId: string): GroupWelcom
  *   本人这个群的投稿开关、“新成员能看到入群前的条目”（FEY-C-40）删掉，重新入群按默认算。
  * - 本人在这个群的手势设置（双击表情、新人长按提示，FEY-C-35）删掉，重新入群按新人算。
  * - 本人在这个群“看过的超级回应”（FEY-C-37）删掉，重新入群按没看过算。
+ * - 本人在这个群进行中的「这关怎么过？」对局（FEY-C-100）：报名的去掉，开局后不再参赛、没揭晓的答案撤回（onLeave）。
  * 本人在群里发过的内容留在群里，要撤回请在退群前撤回。
  */
-export function leaveGroup(db: Db, groupId: string, userId: string, now: Date): void {
+export function leaveGroup(
+  db: Db,
+  groupId: string,
+  userId: string,
+  now: Date,
+  onLeave: (tx: Q) => void = () => {},
+): void {
   db.transaction(
     (tx) => {
       requireMember(tx, groupId, userId);
@@ -263,6 +270,7 @@ export function leaveGroup(db: Db, groupId: string, userId: string, now: Date): 
         .run();
       deleteGestures(tx, groupId, userId);
       deleteSuperSeen(tx, groupId, userId);
+      onLeave(tx);
     },
     { behavior: "immediate" },
   );

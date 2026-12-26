@@ -16,6 +16,7 @@ import {
   type TimelineItem,
 } from "@friends-eye/shared";
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import { handleMemberLeftGroup } from "../domain/games.js";
 import { leaveGroup } from "../domain/groups.js";
 import { batchFileIds } from "../domain/photo-batches.js";
 import {
@@ -126,7 +127,9 @@ export function registerPrivacyRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.post<GroupParams>(PRIVACY_API_PATHS.leaveGroup(":groupId"), async (request, reply) => {
     const now = ctx.now();
     const { user } = requireSession(db, request, now);
-    leaveGroup(db, request.params.groupId, user.id, now);
+    const groupId = request.params.groupId;
+    leaveGroup(db, groupId, user.id, now, (tx) => handleMemberLeftGroup(tx, ctx.games.env, groupId, user.id, now));
+    ctx.games.resumeJudging();
     return reply.code(204).send();
   });
 

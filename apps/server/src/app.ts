@@ -12,6 +12,7 @@ import {
 } from "./config.js";
 import type { Db } from "./db/index.js";
 import { ApiFailure } from "./domain/errors.js";
+import { GameService } from "./domain/game-service.js";
 import { configuredAllowance, type SuperReactionAllowance } from "./domain/super-reactions.js";
 import { AttemptLimiter } from "./http/rate-limit.js";
 import { registerStaticFiles } from "./http/static.js";
@@ -19,6 +20,7 @@ import { registerAccountRoutes } from "./routes/account.js";
 import { registerChatRoutes } from "./routes/chat.js";
 import type { RouteContext } from "./routes/context.js";
 import { registerFriendRoutes } from "./routes/friends.js";
+import { registerGameRoutes } from "./routes/games.js";
 import { registerGestureRoutes } from "./routes/gestures.js";
 import { registerGroupRoutes } from "./routes/groups.js";
 import { registerHealthRoute } from "./routes/health.js";
@@ -40,6 +42,8 @@ export interface AppDeps {
   superReactionAllowance?: SuperReactionAllowance;
   /** 当前时间；测试里注入以模拟过期。 */
   now?: () => Date;
+  /** 群活动「这关怎么过？」的对局服务；不传就按默认规则、占位结局建一个（不带定时任务，到点靠请求推进）。 */
+  games?: GameService;
   /** 手机端构建产物的目录（含 index.html）；传了就一并提供静态文件，前端路由回退到 index.html。 */
   staticDir?: string | undefined;
 }
@@ -48,15 +52,17 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   const app = Fastify(options);
   const settings = deps.settings ?? DEFAULT_ACCOUNT_SETTINGS;
   const reactionSettings = deps.reactionSettings ?? DEFAULT_REACTION_SETTINGS;
+  const now = deps.now ?? (() => new Date());
   const ctx: RouteContext = {
     db: deps.db,
     settings,
-    now: deps.now ?? (() => new Date()),
+    now,
     limiter: new AttemptLimiter(settings.codeAttemptsPerWindow, settings.codeAttemptWindowMinutes * 60 * 1000),
     photoStore: deps.photoStore ?? new LocalDiskPhotoStore(DEFAULT_PHOTO_DIR),
     photoSettings: deps.photoSettings ?? DEFAULT_PHOTO_SETTINGS,
     reactionSettings,
     superReactionAllowance: deps.superReactionAllowance ?? configuredAllowance(reactionSettings),
+    games: deps.games ?? new GameService({ db: deps.db, now }),
   };
 
   // 接口返回里有会话、恢复码、邀请码等，一律不让浏览器和中间代理缓存。
@@ -93,6 +99,7 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
   registerPrivacyRoutes(app, ctx);
   registerFriendRoutes(app, ctx);
   registerGestureRoutes(app, ctx);
+  registerGameRoutes(app, ctx);
   if (deps.staticDir !== undefined) registerStaticFiles(app, deps.staticDir);
   return app;
 }
