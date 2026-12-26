@@ -148,7 +148,17 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
         body: {
           type: "object",
           required: ["text"],
-          properties: { text: textField(MESSAGE_MAX_LENGTH), clientId: clientIdField, mentions: mentionsField },
+          properties: {
+            text: textField(MESSAGE_MAX_LENGTH),
+            clientId: clientIdField,
+            mentions: mentionsField,
+            gameQuote: {
+              type: "object",
+              required: ["gameId", "answerId"],
+              additionalProperties: false,
+              properties: { gameId: cursorField, answerId: cursorField },
+            },
+          },
         },
       },
     },

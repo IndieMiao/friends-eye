@@ -11,7 +11,17 @@ import {
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "../db/index.js";
-import { groups, invites, memberships, messages, photoComments, reactions, reports, users } from "../db/schema.js";
+import {
+  gameAnswerReports,
+  groups,
+  invites,
+  memberships,
+  messages,
+  photoComments,
+  reactions,
+  reports,
+  users,
+} from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { forbidden, invalidInput } from "./errors.js";
 import { checkVisiblePhoto } from "./photos.js";
@@ -230,13 +240,17 @@ export function listMyReports(db: Db, userId: string): MyReportsResponse {
   return { reports: rows.map(toMyReport) };
 }
 
-/** 导出给运营者的一条举报：谁在哪个群举报了什么、被举报的是谁、举报时看到的文字。 */
+/**
+ * 导出给运营者的一条举报：谁在哪个群举报了什么、被举报的是谁、举报时看到的文字。
+ * 群活动里对答案（game_answer）和 AI 结局（game_ending）的举报（FEY-C-105）也在这里，targetId 是答案编号；
+ * 它们在游戏面板里点一下就记下，不选原因，reason 为 null。
+ */
 export interface ReportExport {
   id: string;
   createdAt: string;
-  reason: ReportReason;
+  reason: ReportReason | null;
   note: string | null;
-  targetKind: ReportTargetKind;
+  targetKind: ReportTargetKind | "game_answer" | "game_ending";
   targetId: string;
   group: { id: string; name: string };
   reporter: { id: string; nickname: string };
@@ -247,7 +261,47 @@ export interface ReportExport {
 const reporter = alias(users, "reporter");
 const reported = alias(users, "reported");
 
-/** 运营者命令行用：按时间从早到晚导出举报，since 只导出这个时间之后的。 */
+/** 群活动答案和结局的举报（FEY-C-105）。 */
+function exportGameAnswerReports(db: Db, since: Date | undefined): (ReportExport & { at: number })[] {
+  return db
+    .select({
+      id: gameAnswerReports.id,
+      createdAt: gameAnswerReports.createdAt,
+      part: gameAnswerReports.part,
+      answerId: gameAnswerReports.answerId,
+      groupId: groups.id,
+      groupName: groups.name,
+      reporterId: reporter.id,
+      reporterNickname: reporter.nickname,
+      reportedId: reported.id,
+      reportedNickname: reported.nickname,
+      snapshot: gameAnswerReports.snapshot,
+    })
+    .from(gameAnswerReports)
+    .innerJoin(groups, eq(groups.id, gameAnswerReports.groupId))
+    .innerJoin(reporter, eq(reporter.id, gameAnswerReports.reporterId))
+    .leftJoin(reported, eq(reported.id, gameAnswerReports.reportedUserId))
+    .where(since === undefined ? undefined : gte(gameAnswerReports.createdAt, since))
+    .all()
+    .map((row) => ({
+      at: row.createdAt.getTime(),
+      id: row.id,
+      createdAt: row.createdAt.toISOString(),
+      reason: null,
+      note: null,
+      targetKind: row.part === "answer" ? ("game_answer" as const) : ("game_ending" as const),
+      targetId: row.answerId,
+      group: { id: row.groupId, name: row.groupName },
+      reporter: { id: row.reporterId, nickname: row.reporterNickname },
+      reportedUser:
+        row.reportedId === null || row.reportedNickname === null
+          ? null
+          : { id: row.reportedId, nickname: row.reportedNickname },
+      snapshot: row.snapshot,
+    }));
+}
+
+/** 运营者命令行用：按时间从早到晚导出举报（含群活动答案和结局的举报），since 只导出这个时间之后的。 */
 export function exportReports(db: Db, options: { since?: Date | undefined } = {}): ReportExport[] {
   const rows = db
     .select({
@@ -272,7 +326,8 @@ export function exportReports(db: Db, options: { since?: Date | undefined } = {}
     .where(options.since === undefined ? undefined : gte(reports.createdAt, options.since))
     .orderBy(asc(reports.createdAt), asc(sql`${reports}.rowid`))
     .all();
-  return rows.map((row) => ({
+  const general = rows.map((row) => ({
+    at: row.createdAt.getTime(),
     id: row.id,
     createdAt: row.createdAt.toISOString(),
     reason: row.reason,
@@ -287,4 +342,8 @@ export function exportReports(db: Db, options: { since?: Date | undefined } = {}
         : { id: row.reportedId, nickname: row.reportedNickname },
     snapshot: row.snapshot,
   }));
+  // 两种举报按时间合在一起；时间相同的保持各自原来的先后（普通举报在前）。
+  return [...general, ...exportGameAnswerReports(db, options.since)]
+    .sort((a, b) => a.at - b.at)
+    .map(({ at: _at, ...rest }) => rest);
 }

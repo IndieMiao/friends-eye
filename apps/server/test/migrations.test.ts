@@ -26,6 +26,8 @@ const TABLES = [
   "earlier_entry_shares",
   "entry_closures",
   "entry_refusals",
+  "game_answer_reactions",
+  "game_answer_reports",
   "game_answers",
   "game_events",
   "game_reports",
@@ -799,5 +801,63 @@ describe("演绎剧本和揭晓安排的迁移（FEY-C-108）", () => {
     expect(round?.answers?.[0]?.script).toEqual(fallbackScript("stuck"));
     expect(snap.game?.rules).toMatchObject({ revealSeconds: 20, revealOpeningSeconds: 2, revealOverviewSeconds: 10 });
     upgraded.close();
+  });
+});
+
+describe("答案回应、引用、举报和隐藏的迁移（FEY-C-105）", () => {
+  it("在已到 FEY-C-108 的库上升级：原有答案没被隐藏、没有回应，原有战报没有笑点，原有消息不带引用", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0016_game_reveal_script"));
+    old.close();
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1), ('u2','测试乙','h2',1);
+      insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1);
+      insert into memberships (group_id, user_id, joined_at) values ('g1','u1',1), ('g1','u2',1);
+      insert into messages (id, group_id, author_id, kind, text, created_at) values ('m1','g1','u2','text','你好',1);
+      insert into games (id, group_id, host_id, phase, round_no, rules, created_at, ended_at)
+        values ('game1','g1','u1','settled',1,'{"minPlayers":2,"revealSeconds":20}',2,5);
+      insert into game_seats (game_id, user_id, seat_no, status, joined_at) values ('game1','u1',1,'joined',2);
+      insert into game_rounds (id, game_id, round_no, scenario_id, scenario_version, scenario_title, scenario_prompt, status, revealed_at)
+        values ('r1','game1',1,'s1',1,'题','题面','revealed',3);
+      insert into game_answers (id, round_id, user_id, request_id, status, text, verdict, reason_code, ending, score, created_at)
+        values ('a1','r1','u1','q1','submitted','办法','stuck','NO_CAUSAL_PATH','门没开。',0,3);
+      insert into game_reports (game_id, outcome, standings, champion_ids, created_at)
+        values ('game1','all_stuck','[{"userId":"u1","seatNo":1,"score":0,"quit":false}]','[]',5);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    const snap = getGameSnapshot(upgraded.db, "g1", "game1", "u2", new Date(6));
+    const answer = snap.game?.rounds[0]?.answers?.[0];
+    expect(answer).toMatchObject({ hidden: false, text: "办法", ending: "门没开。" });
+    expect(answer?.reactions.map((r) => r.count)).toEqual([0, 0, 0, 0]);
+    expect(snap.game?.report?.highlight).toBeNull();
+    expect(snap.me?.moderator).toBe(false);
+    upgraded.close();
+
+    const check = new Database(path);
+    expect(check.prepare("select game_answer_id from messages where id = 'm1'").get()).toEqual({
+      game_answer_id: null,
+    });
+    expect(check.prepare("select hidden_at, hidden_by from game_answers").get()).toEqual({
+      hidden_at: null,
+      hidden_by: null,
+    });
+    const react = check.prepare(
+      "insert into game_answer_reactions (answer_id, user_id, emoji, created_at) values ('a1','u2',?,7)",
+    );
+    react.run("😂");
+    expect(() => react.run("😂")).toThrow(/UNIQUE|PRIMARY/);
+    const report = check.prepare(
+      "insert into game_answer_reports (id, answer_id, part, reporter_id, group_id, created_at) values (?, 'a1', ?, 'u2', 'g1', 8)",
+    );
+    report.run("p1", "answer");
+    expect(() => report.run("p2", "answer")).toThrow(/UNIQUE/);
+    expect(() => report.run("p3", "title")).toThrow(/CHECK/);
+    check.close();
   });
 });

@@ -1,5 +1,7 @@
 import {
   type AuthorRef,
+  type GameQuote,
+  type GameQuoteRef,
   MESSAGE_MAX_LENGTH,
   type PhotoImageInfo,
   type PhotoInfo,
@@ -13,6 +15,7 @@ import type { Db } from "../db/index.js";
 import { messages, photoComments, photos, users } from "../db/schema.js";
 import type { Q, UserRow } from "./accounts.js";
 import { invalidInput } from "./errors.js";
+import { loadGameQuotes, quotableAnswer } from "./game-social.js";
 import { notifyMentions } from "./notifications.js";
 import { loadBatchImages } from "./photo-batches.js";
 import { loadReactions, type ReactionLookup } from "./reaction-summary.js";
@@ -44,6 +47,7 @@ const timelineColumns = {
   withdrawnAt: messages.withdrawnAt,
   withdrawReason: messages.withdrawReason,
   notice: messages.notice,
+  gameAnswerId: messages.gameAnswerId,
   authorId: users.id,
   authorNickname: users.nickname,
   photoId: photos.id,
@@ -112,6 +116,7 @@ function toTimelineItem(
   row: TimelineRow,
   reactionsOf: ReactionLookup,
   extrasOf: (photoId: string) => PhotoImageInfo[],
+  quotes: ReadonlyMap<string, GameQuote>,
 ): TimelineItem {
   const author: AuthorRef = { id: row.authorId, nickname: row.authorNickname };
   const base = { id: row.id, groupId: row.groupId, author, createdAt: row.createdAt.toISOString() };
@@ -148,7 +153,10 @@ function toTimelineItem(
       ),
     };
   }
-  return { ...base, kind: "text", text: row.text ?? "", reactions: reactionsOf("message", row.id) };
+  const item = { ...base, kind: "text" as const, text: row.text ?? "", reactions: reactionsOf("message", row.id) };
+  // 引用到群聊的游戏答案（FEY-C-105）：按答案现在的状态给，原答案被隐藏后只剩占位。
+  const quote = row.gameAnswerId ? quotes.get(row.gameAnswerId) : undefined;
+  return quote ? { ...item, gameQuote: quote } : item;
 }
 
 /** 查出若干行并带上回应条；userId 用来标出哪些表情是我点的。 */
@@ -159,7 +167,11 @@ function toTimelineItems(q: Q, rows: TimelineRow[], userId: string): TimelineIte
     q,
     live.flatMap((row) => (row.kind === "photo" && row.photoId !== null ? [row.photoId] : [])),
   );
-  return rows.map((row) => toTimelineItem(row, reactionsOf, extrasOf));
+  const quotes = loadGameQuotes(
+    q,
+    live.flatMap((row) => (row.gameAnswerId ? [row.gameAnswerId] : [])),
+  );
+  return rows.map((row) => toTimelineItem(row, reactionsOf, extrasOf, quotes));
 }
 
 export function getTimelineItem(q: Q, messageId: string, userId: string): TimelineItem {
@@ -189,12 +201,20 @@ export interface Created<T> {
   created: boolean;
 }
 
-/** 在群里发一条文字消息。 */
+/**
+ * 在群里发一条文字消息。带 gameQuote 时是引用到群聊（FEY-C-105）：发的时候重新校验这份答案看得到、没被隐藏，
+ * 不通过就不发。按 clientId 认出的重发直接返回第一次发出的那条，不再校验。
+ */
 export function sendTextMessage(
   db: Db,
   groupId: string,
   user: UserRow,
-  input: { text: string; clientId?: string | undefined; mentions?: string[] | undefined },
+  input: {
+    text: string;
+    clientId?: string | undefined;
+    mentions?: string[] | undefined;
+    gameQuote?: GameQuoteRef | undefined;
+  },
   now: Date,
 ): Created<TimelineItem> {
   const text = cleanText(input.text, "消息", MESSAGE_MAX_LENGTH);
@@ -205,6 +225,7 @@ export function sendTextMessage(
         const existing = findByClientId(tx, groupId, user.id, input.clientId);
         if (existing) return { value: existing, created: false };
       }
+      const gameAnswerId = input.gameQuote ? quotableAnswer(tx, groupId, input.gameQuote, now) : null;
       const id = randomId();
       tx.insert(messages)
         .values({
@@ -215,6 +236,7 @@ export function sendTextMessage(
           text,
           clientId: input.clientId ?? null,
           createdAt: now,
+          gameAnswerId,
         })
         .run();
       notifyMentions(tx, { groupId, actorId: user.id, target: { type: "message", id } }, input.mentions, now, {

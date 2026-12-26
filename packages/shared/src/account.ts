@@ -85,7 +85,11 @@ export type ApiErrorCode =
   | "game_round_closed"
   | "game_already_answered"
   // 交卷前的内容检查没通过（FEY-C-104）：只告诉本人换个说法
-  | "game_answer_rejected";
+  | "game_answer_rejected"
+  // 答案已被群创建者隐藏，不能回应、引用（FEY-C-105）
+  | "game_answer_hidden"
+  // 只有群创建者能隐藏答案（FEY-C-105）
+  | "game_not_moderator";
 
 export interface ApiError {
   error: ApiErrorCode;

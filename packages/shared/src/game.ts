@@ -89,7 +89,70 @@ export const GAME_API_PATHS = {
   answers: (groupId: string, gameId: string) => `/api/groups/${groupId}/games/${gameId}/answers`,
   /** POST 举报某一轮的题目（GameScenarioReportRequest，FEY-C-106）；新记下 201，同一人重复举报同一道题 200。 */
   scenarioReports: (groupId: string, gameId: string) => `/api/groups/${groupId}/games/${gameId}/scenario-reports`,
+  /**
+   * POST 给一份已揭晓的答案贴表情或撤回（GameAnswerReactionRequest，FEY-C-105），返回最新快照。
+   * 按要的状态写，重发不会多算；不影响计分。
+   */
+  answerReactions: (groupId: string, gameId: string, answerId: string) =>
+    `/api/groups/${groupId}/games/${gameId}/answers/${answerId}/reactions`,
+  /** POST 举报一份已揭晓的答案或它的 AI 结局（GameAnswerReportRequest）；新记下 201，同一人重复举报 200。 */
+  answerReports: (groupId: string, gameId: string, answerId: string) =>
+    `/api/groups/${groupId}/games/${gameId}/answers/${answerId}/reports`,
+  /** POST 群创建者隐藏一份已揭晓的答案（连同结局），返回最新快照；面板、引用、战报都只显示占位，不重算分数。 */
+  answerHide: (groupId: string, gameId: string, answerId: string) =>
+    `/api/groups/${groupId}/games/${gameId}/answers/${answerId}/hide`,
 } as const;
+
+/** 答案上能贴的表情（FEY-C-105）：固定这四个，按这个顺序显示。 */
+export const GAME_ANSWER_REACTIONS = ["😂", "👏", "🤯", "❤️"] as const;
+export type GameAnswerReactionEmoji = (typeof GAME_ANSWER_REACTIONS)[number];
+
+/** 一份答案上某个表情的计数；mine 是我贴了没有。 */
+export interface GameAnswerReaction {
+  emoji: GameAnswerReactionEmoji;
+  count: number;
+  mine: boolean;
+}
+
+/** active=true 贴上，false 撤回；已经是这个状态时什么都不改。 */
+export interface GameAnswerReactionRequest {
+  emoji: GameAnswerReactionEmoji;
+  active: boolean;
+}
+
+/** answer 举报答案本身；ending 举报 AI 写的结局。 */
+export type GameAnswerReportPart = "answer" | "ending";
+
+export interface GameAnswerReportRequest {
+  part: GameAnswerReportPart;
+}
+
+export interface GameAnswerReportResponse {
+  reported: true;
+}
+
+/**
+ * 引用到群聊（FEY-C-105）：发消息时带上对局和答案编号，服务端校验发的人看得到这份答案。
+ * 消息里只存编号，不存答案的副本：读的时候按当时的状态给内容，原答案被隐藏后就只剩占位。
+ */
+export interface GameQuoteRef {
+  gameId: string;
+  answerId: string;
+}
+
+/** 群聊消息上挂着的引用小卡：题名、作者、答案和结局；hidden 时 author、text、verdict、ending 都为空。 */
+export interface GameQuote {
+  gameId: string;
+  roundId: string;
+  roundNo: number;
+  answerId: string;
+  title: string;
+  hidden: boolean;
+  author: AuthorRef | null;
+  text: string | null;
+  verdict: GameVerdict | null;
+  ending: string | null;
+}
 
 /** 举报某一轮的题目：只能举报已经开始的轮次。结果不告诉举报人题目有没有下架。 */
 export interface GameScenarioReportRequest {
@@ -193,7 +256,10 @@ export interface GameScript {
   finale: GameFinale;
 }
 
-/** 已揭晓的一份答案。跳过的 text、verdict、ending、script 都为空，得 0 分。 */
+/**
+ * 已揭晓的一份答案。跳过的 text、verdict、ending、script 都为空，得 0 分。
+ * 被群创建者隐藏的（hidden）text、ending、script 都为空，没有回应，判定和得分照旧（不重算分数）。
+ */
 export interface GameRevealedAnswer {
   id: string;
   user: AuthorRef;
@@ -204,6 +270,9 @@ export interface GameRevealedAnswer {
   /** 演绎剧本；和答案、判定一样，本轮揭晓前不下发。 */
   script: GameScript | null;
   score: number;
+  hidden: boolean;
+  /** 表情回应（FEY-C-105），交了卷又没被隐藏的才有，四个表情按 GAME_ANSWER_REACTIONS 的顺序都在；其余为空。 */
+  reactions: GameAnswerReaction[];
 }
 
 /**
@@ -260,12 +329,28 @@ export interface GameStanding {
   quit: boolean;
 }
 
+/**
+ * 本局笑点（FEY-C-105）：结算时不同群友回应最多的那份答案（作者自己的回应不算；一样多时取先揭晓的、座位靠前的）。
+ * 结算时定下来，之后再有回应也不重排；没有任何回应时没有笑点。原答案被隐藏后不再给出。
+ */
+export interface GameHighlight {
+  answerId: string;
+  roundId: string;
+  roundNo: number;
+  user: AuthorRef;
+  text: string;
+  verdict: GameVerdict | null;
+  /** 结算时有几位群友回应。 */
+  reactors: number;
+}
+
 export interface GameReport {
   outcome: GameOutcome;
   champions: AuthorRef[];
   /** 按分数从高到低，同分按座位。 */
   standings: GameStanding[];
   createdAt: string;
+  highlight: GameHighlight | null;
 }
 
 export interface GameState {
@@ -297,6 +382,8 @@ export interface GameMe {
   seatStatus: GameSeatStatus | null;
   /** 本轮自己的交卷回执；还没交或不在作答、判定阶段为 null。 */
   currentAnswer: GameAnswerReceipt | null;
+  /** 能不能隐藏已揭晓的答案：群创建者（FEY-C-105）。 */
+  moderator: boolean;
 }
 
 export interface GameSnapshot {
