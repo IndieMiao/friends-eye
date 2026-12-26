@@ -13,7 +13,10 @@ import { createHash } from "node:crypto";
 import {
   type AuthorRef,
   GAME_ACTIVE_PHASES,
+  type GameAnswerReactionEmoji,
   type GameAnswerReceipt,
+  type GameAnswerReportPart,
+  type GameHighlight,
   type GameMe,
   type GameOutcome,
   type GamePhase,
@@ -30,6 +33,8 @@ import { and, asc, desc, eq, inArray, isNotNull, max, ne, sql } from "drizzle-or
 import type { Db } from "../db/index.js";
 import {
   type GameStandingRow,
+  gameAnswerReactions,
+  gameAnswerReports,
   gameAnswers,
   gameEvents,
   gameReports,
@@ -46,6 +51,7 @@ import { contentProblem } from "./game-content.js";
 import type { Judgement } from "./game-judge.js";
 import { bareStage, type GameScenario, pickScenarios, type ScenarioSource } from "./game-scenarios.js";
 import { fallbackScript, hideNicknamesFromHelper, performanceSeconds, planReveal, revealRules } from "./game-script.js";
+import { emptyReactions, loadAnswerReactions, pickHighlight, revealedAnswerIn } from "./game-social.js";
 import { requireMember } from "./groups.js";
 import { randomId } from "./secrets.js";
 import { cleanLine } from "./text.js";
@@ -588,6 +594,8 @@ export function settleGame(
     validRounds,
     reason === "short_handed",
   );
+  // 本局笑点（FEY-C-105）在结算这一刻定下来，之后再有回应也不重排已发布的战报。
+  const highlight = pickHighlight(tx, game.id);
   const inserted = tx
     .insert(gameReports)
     .values({
@@ -596,6 +604,8 @@ export function settleGame(
       standings: ranked.standings,
       championIds: ranked.championIds,
       createdAt: now,
+      highlightAnswerId: highlight?.answerId ?? null,
+      highlightReactors: highlight?.reactors ?? null,
     })
     .onConflictDoNothing()
     .run().changes;
@@ -802,6 +812,97 @@ export function abortGame(
   });
 }
 
+// ---------------------------------------------------------------------------------------------
+// 已揭晓答案上的互动（FEY-C-105）：表情回应、隐藏、举报。都不影响计分。
+
+/**
+ * 贴表情（active=true）或撤回（false）：只对已揭晓、交了卷、没被隐藏的答案；群成员都可以（含旁观者和作者本人）。
+ * 已经是要的状态时什么都不改；改了就把对局版本号加一，手机端按版本号收快照，不会被晚到的旧快照盖回去。
+ */
+export function setAnswerReaction(
+  db: Db,
+  groupId: string,
+  gameId: string,
+  answerId: string,
+  userId: string,
+  input: { emoji: GameAnswerReactionEmoji; active: boolean },
+  now: Date,
+): void {
+  inGameTx(db, groupId, userId, (tx) => {
+    const { answer, game } = revealedAnswerIn(tx, groupId, gameId, answerId, now);
+    if (answer.hiddenAt !== null) throw new ApiFailure(409, "game_answer_hidden", "这条内容已被隐藏");
+    const changed = input.active
+      ? tx
+          .insert(gameAnswerReactions)
+          .values({ answerId, userId, emoji: input.emoji, createdAt: now })
+          .onConflictDoNothing()
+          .run().changes
+      : tx
+          .delete(gameAnswerReactions)
+          .where(
+            and(
+              eq(gameAnswerReactions.answerId, answerId),
+              eq(gameAnswerReactions.userId, userId),
+              eq(gameAnswerReactions.emoji, input.emoji),
+            ),
+          )
+          .run().changes;
+    if (changed > 0) updateGame(tx, game, {});
+  });
+}
+
+/**
+ * 群创建者隐藏一份已揭晓的答案（连同 AI 结局和剧本）：面板、引用、战报都只显示占位，判定和得分不动。
+ * 已经隐藏的再点不算错。
+ */
+export function hideAnswer(db: Db, groupId: string, gameId: string, answerId: string, userId: string, now: Date): void {
+  inGameTx(db, groupId, userId, (tx) => {
+    const group = tx.select({ createdBy: groups.createdBy }).from(groups).where(eq(groups.id, groupId)).get();
+    const { answer, game } = revealedAnswerIn(tx, groupId, gameId, answerId, now);
+    if (group?.createdBy !== userId) throw new ApiFailure(403, "game_not_moderator", "只有群创建者能隐藏");
+    if (answer.hiddenAt !== null) return;
+    tx.update(gameAnswers).set({ hiddenAt: now, hiddenBy: userId }).where(eq(gameAnswers.id, answerId)).run();
+    const next = updateGame(tx, game, {});
+    logEvent(tx, next, "answer_hidden", now, { userId, role: "creator" });
+  });
+}
+
+/**
+ * 举报一份已揭晓的答案（answer）或它的 AI 结局（ending）。同一人对同一处只记一次，再来返回 created=false。
+ * 不能举报自己的答案；自己的结局是 AI 写的，可以举报。记下举报时的原文，运营者用 admin reports export 导出。
+ */
+export function reportAnswer(
+  db: Db,
+  groupId: string,
+  gameId: string,
+  answerId: string,
+  userId: string,
+  part: GameAnswerReportPart,
+  now: Date,
+): { created: boolean } {
+  return inGameTx(db, groupId, userId, (tx) => {
+    const { answer } = revealedAnswerIn(tx, groupId, gameId, answerId, now);
+    if (part === "answer" && answer.userId === userId) throw invalidInput("不能举报自己");
+    const snapshot = part === "answer" ? answer.text : answer.ending;
+    if (snapshot === null) throw invalidInput("这份答案没有结局");
+    const created = tx
+      .insert(gameAnswerReports)
+      .values({
+        id: randomId(),
+        answerId,
+        part,
+        reporterId: userId,
+        groupId,
+        reportedUserId: part === "answer" ? answer.userId : null,
+        snapshot,
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .run().changes;
+    return { created: created === 1 };
+  });
+}
+
 export interface AnswerInput {
   roundId: string;
   requestId: string;
@@ -974,6 +1075,14 @@ export function getGameSnapshot(
         .all()
     : [];
   const report = db.select().from(gameReports).where(eq(gameReports.gameId, game.id)).get();
+  const revealedRounds = new Set(rounds.filter((r) => r.status === "revealed").map((r) => r.id));
+  // 回应只给已揭晓、交了卷、没被隐藏的答案（FEY-C-105）。
+  const reactable = answers.filter((a) => revealedRounds.has(a.roundId) && a.status === "submitted" && !a.hiddenAt);
+  const reactionsOf = loadAnswerReactions(
+    db,
+    reactable.map((a) => a.id),
+    userId,
+  );
   const people = nicknames(db, [
     game.hostId,
     ...seats.map((s) => s.userId),
@@ -988,9 +1097,8 @@ export function getGameSnapshot(
     collecting ? answers.filter((a) => a.roundId === current.id && a.status !== "withdrawn").map((a) => a.userId) : [],
   );
   const scores = new Map<string, number>();
-  const revealedIds = new Set(rounds.filter((r) => r.status === "revealed").map((r) => r.id));
   for (const a of answers) {
-    if (revealedIds.has(a.roundId)) scores.set(a.userId, (scores.get(a.userId) ?? 0) + a.score);
+    if (revealedRounds.has(a.roundId)) scores.set(a.userId, (scores.get(a.userId) ?? 0) + a.score);
   }
   const seatNo = new Map(seats.map((s) => [s.userId, s.seatNo]));
 
@@ -1010,16 +1118,21 @@ export function getGameSnapshot(
             .sort((a, b) => (seatNo.get(a.userId) ?? 0) - (seatNo.get(b.userId) ?? 0))
             .map((a) => {
               const skipped = a.status === "skipped";
+              // 被群创建者隐藏的（FEY-C-105）：答案、结局、剧本都不下发，判定和得分照旧。
+              const hidden = !skipped && a.hiddenAt !== null;
+              const shown = !skipped && !hidden;
               return {
                 id: a.id,
                 user: ref(a.userId),
                 status: skipped ? "skipped" : "submitted",
-                text: skipped ? null : a.text,
+                text: shown ? a.text : null,
                 verdict: skipped ? null : a.verdict,
-                ending: skipped ? null : a.ending,
+                ending: shown ? a.ending : null,
                 // 升级前揭晓的答案没有剧本，按判定给兜底的。
-                script: skipped || !a.verdict ? null : (a.script ?? fallbackScript(a.verdict)),
+                script: !shown || !a.verdict ? null : (a.script ?? fallbackScript(a.verdict)),
                 score: a.score,
+                hidden,
+                reactions: shown ? (reactionsOf.get(a.id) ?? emptyReactions()) : [],
               };
             })
         : null;
@@ -1056,6 +1169,23 @@ export function getGameSnapshot(
     };
   });
 
+  // 本局笑点：原答案被隐藏后不再给出（战报移除笑点区）。
+  const highlightAnswer = report?.highlightAnswerId
+    ? answers.find((a) => a.id === report.highlightAnswerId && a.hiddenAt === null && a.text !== null)
+    : undefined;
+  const highlightRound = highlightAnswer ? rounds.find((r) => r.id === highlightAnswer.roundId) : undefined;
+  const highlight: GameHighlight | null =
+    highlightAnswer && highlightRound
+      ? {
+          answerId: highlightAnswer.id,
+          roundId: highlightRound.id,
+          roundNo: highlightRound.roundNo,
+          user: ref(highlightAnswer.userId),
+          text: highlightAnswer.text ?? "",
+          verdict: highlightAnswer.verdict,
+          reactors: report?.highlightReactors ?? 0,
+        }
+      : null;
   const reportInfo: GameReport | null = report
     ? {
         outcome: report.outcome,
@@ -1067,6 +1197,7 @@ export function getGameSnapshot(
           quit: s.quit,
         })),
         createdAt: report.createdAt.toISOString(),
+        highlight,
       }
     : null;
 
@@ -1093,10 +1224,12 @@ export function getGameSnapshot(
     collecting && current
       ? answers.find((a) => a.roundId === current.id && a.userId === userId && a.status !== "withdrawn")
       : undefined;
+  const group = db.select({ createdBy: groups.createdBy }).from(groups).where(eq(groups.id, groupId)).get();
   const me: GameMe = {
     role: mySeat?.status === "joined" ? (game.hostId === userId ? "host" : "player") : "spectator",
     seatStatus: mySeat?.status ?? null,
     currentAnswer: myAnswer ? toReceipt(myAnswer) : null,
+    moderator: group?.createdBy === userId,
   };
   return { serverTime, game: state, me };
 }

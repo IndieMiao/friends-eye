@@ -297,6 +297,11 @@ export const messages = sqliteTable(
      * 读写文字消息的地方（回应、撤回、举报、写进主页）都要先排除 notice 不为空的。
      */
     notice: text("notice", { enum: MESSAGE_NOTICES }),
+    /**
+     * 引用到群聊的游戏答案（FEY-C-105）：只存答案编号，不存副本；读的时候按答案当时的状态给内容，
+     * 原答案被隐藏后只剩占位。
+     */
+    gameAnswerId: text("game_answer_id").references((): AnySQLiteColumn => gameAnswers.id),
   },
   (t) => [
     index("messages_group_created_idx").on(t.groupId, t.createdAt),
@@ -886,6 +891,9 @@ export const gameAnswers = sqliteTable(
     script: text("script", { mode: "json" }).$type<GameScript>(),
     score: integer("score").notNull().default(0),
     createdAt: timestamp("created_at").notNull(),
+    /** 群创建者隐藏的时间（FEY-C-105）：面板、引用、战报都只显示占位，判定和得分不动。 */
+    hiddenAt: timestamp("hidden_at"),
+    hiddenBy: text("hidden_by").references(() => users.id),
   },
   (t) => [
     uniqueIndex("game_answers_round_user_idx").on(t.roundId, t.userId),
@@ -903,7 +911,59 @@ export const gameReports = sqliteTable("game_reports", {
   standings: text("standings", { mode: "json" }).notNull().$type<GameStandingRow[]>(),
   championIds: text("champion_ids", { mode: "json" }).notNull().$type<string[]>(),
   createdAt: timestamp("created_at").notNull(),
+  /** 本局笑点（FEY-C-105）：结算时不同群友回应最多的答案和回应人数；没有回应时为空。之后不重排。 */
+  highlightAnswerId: text("highlight_answer_id").references(() => gameAnswers.id),
+  highlightReactors: integer("highlight_reactors"),
 });
+
+/**
+ * 答案上的表情回应（FEY-C-105）：每人每份答案每个表情一行，撤回就删掉这一行。不影响计分，不发通知。
+ * 表情只有 GAME_ANSWER_REACTIONS 那四个。
+ */
+export const gameAnswerReactions = sqliteTable(
+  "game_answer_reactions",
+  {
+    answerId: text("answer_id")
+      .notNull()
+      .references(() => gameAnswers.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    emoji: text("emoji").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.answerId, t.userId, t.emoji] })],
+);
+
+/**
+ * 对已揭晓答案的举报（FEY-C-105）：part 是答案本身还是 AI 结局，同一人对同一处只记一次。
+ * snapshot 是举报时的原文，运营者用 admin reports export 一起导出。
+ */
+export const gameAnswerReports = sqliteTable(
+  "game_answer_reports",
+  {
+    id: text("id").primaryKey(),
+    answerId: text("answer_id")
+      .notNull()
+      .references(() => gameAnswers.id),
+    part: text("part", { enum: ["answer", "ending"] }).notNull(),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => users.id),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id),
+    /** 被举报的人：答案的作者；AI 结局没有作者，为空。 */
+    reportedUserId: text("reported_user_id").references(() => users.id),
+    snapshot: text("snapshot"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("game_answer_reports_reporter_idx").on(t.answerId, t.part, t.reporterId),
+    index("game_answer_reports_created_idx").on(t.createdAt),
+    check("game_answer_reports_part", sql`${t.part} in ('answer', 'ending')`),
+  ],
+);
 
 /**
  * 对局的关键事件，供以后统计（方案 7.1 的最少埋点）。不记答案原文和昵称：

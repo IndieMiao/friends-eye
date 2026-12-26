@@ -1,4 +1,4 @@
-import type { PhotoComment, TimelineItem } from "@friends-eye/shared";
+import type { GameQuote, PhotoComment, TimelineItem } from "@friends-eye/shared";
 import { useSyncExternalStore } from "react";
 import {
   isRetryable,
@@ -40,6 +40,11 @@ export interface MessageEntry extends EntryBase {
   text: string;
   /** 提到的人（定向回复一条消息时是原作者），他们各收到一条提及通知。 */
   mentions?: string[];
+  /**
+   * 引用到群聊的游戏答案（FEY-C-105）：发的时候只带对局和答案编号，服务端重新校验；
+   * 这里存一份引用小卡的内容，发送中、没发出去时气泡上方照样显示，重试时引用不丢。
+   */
+  gameQuote?: GameQuote;
   sent: TimelineItem | null;
 }
 
@@ -216,6 +221,9 @@ async function deliver(entry: OutboxEntry) {
           text: entry.text,
           clientId,
           ...(entry.mentions?.length ? { mentions: entry.mentions } : {}),
+          ...(entry.gameQuote
+            ? { gameQuote: { gameId: entry.gameQuote.gameId, answerId: entry.gameQuote.answerId } }
+            : {}),
         }),
         (sent) => ({ sent }),
       );
@@ -267,9 +275,16 @@ const fresh = (groupId: string) => ({
   retryable: true,
 });
 
-/** 返回这次发送的 clientId，页面用它找到原位那一条。 */
-export function queueMessage(groupId: string, text: string, mentions: string[] = []): string {
-  return add({ ...fresh(groupId), kind: "message", text, ...(mentions.length ? { mentions } : {}), sent: null });
+/** 返回这次发送的 clientId，页面用它找到原位那一条。gameQuote：引用到群聊的那份游戏答案（FEY-C-105）。 */
+export function queueMessage(groupId: string, text: string, mentions: string[] = [], gameQuote?: GameQuote): string {
+  return add({
+    ...fresh(groupId),
+    kind: "message",
+    text,
+    ...(mentions.length ? { mentions } : {}),
+    ...(gameQuote ? { gameQuote } : {}),
+    sent: null,
+  });
 }
 
 export function queueComment(groupId: string, photoId: string, text: string, replyTo: ReplyTarget | null): string {

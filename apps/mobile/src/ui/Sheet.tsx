@@ -13,6 +13,7 @@ import { useBackClose } from "../router/Router.js";
 import { Button, ErrorText, FailableAction } from "./atoms.js";
 import { reducedMotion } from "./fx.js";
 import { DRAG, DragVelocity } from "./gestures.js";
+import { Icon, type IconName } from "./Icon.js";
 import { List, Row } from "./List.js";
 
 /** 从把手往上拖超过这么多（像素）松手就展开（全部表情面板）。 */
@@ -353,6 +354,8 @@ export interface MenuItem {
   key: string;
   label: string;
   tone?: "danger";
+  /** 行尾的线条图标（举报的旗子、隐藏的划掉的眼睛），颜色跟着这一行。 */
+  icon?: IconName;
   onClick: () => void;
 }
 
@@ -377,7 +380,14 @@ export function MenuSheet({
     <Sheet label={label} ui="menu" onClose={onClose}>
       <List>
         {items.map((item) => (
-          <Row key={item.key} title={item.label} tone={item.tone ?? "default"} disabled={busy} onClick={item.onClick} />
+          <Row
+            key={item.key}
+            title={item.label}
+            tone={item.tone ?? "default"}
+            trailing={item.icon ? <Icon name={item.icon} /> : undefined}
+            disabled={busy}
+            onClick={item.onClick}
+          />
         ))}
       </List>
       {error ? <ErrorText>{error}</ErrorText> : null}

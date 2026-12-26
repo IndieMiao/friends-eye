@@ -9,6 +9,7 @@ import { Avatar, PhotoImage, SendState } from "../ui/atoms.js";
 import { Icon } from "../ui/Icon.js";
 import { BatchCount, type BatchSlide, PhotoCarousel, stackLayers } from "../ui/PhotoBatch.js";
 import { commentLabel, photoLabel, postTime } from "./chatText.js";
+import { GameQuoteCard } from "./gameSocial.js";
 import { useMessageRow } from "./messageRow.js";
 import {
   CommentRow,
@@ -423,6 +424,7 @@ function Bubble({
   children,
   foot,
   after,
+  lead,
   photo = false,
   to,
   stack,
@@ -440,6 +442,8 @@ function Bubble({
   children: ReactNode;
   foot: ReactNode;
   after?: ReactNode;
+  /** 气泡上方贴着的东西（引用到群聊的游戏答案小卡，FEY-C-105），气泡本身不变。 */
+  lead?: ReactNode;
   photo?: boolean;
   to?: string | undefined;
   /** 一批照片有几张：两张以上时相纸后面叠 1～2 张（FEY-C-87）。 */
@@ -469,6 +473,7 @@ function Bubble({
       {mine ? null : <Avatar name={author} id={authorId} size="s" />}
       <div className="message__stack">
         {mine || follow ? null : <span className="message__author">{author}</span>}
+        {lead}
         {photo ? (
           <PaperStack layers={stackLayers(stack)}>
             <div className="paper">
@@ -519,6 +524,7 @@ export function TextBubble({
       itemId={item.id}
       message={message}
       foot={message.strip}
+      lead={item.gameQuote ? <GameQuoteCard quote={item.gameQuote} /> : null}
     >
       {item.text}
     </Bubble>
@@ -552,6 +558,7 @@ export function PendingTextBubble({
       follow={follow}
       state={entry.status}
       message={message}
+      lead={entry.gameQuote ? <GameQuoteCard quote={entry.gameQuote} /> : null}
       foot={
         <SendState
           status={entry.status}

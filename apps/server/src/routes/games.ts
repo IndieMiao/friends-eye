@@ -1,5 +1,9 @@
 import {
+  GAME_ANSWER_REACTIONS,
   GAME_API_PATHS,
+  type GameAnswerReactionRequest,
+  type GameAnswerReportRequest,
+  type GameAnswerReportResponse,
   type GameAnswerRequest,
   type GameAnswerResponse,
   type GameScenarioReportRequest,
@@ -12,6 +16,7 @@ import { type RouteContext, textField } from "./context.js";
 
 type GroupParams = { Params: { groupId: string } };
 type GameParams = { Params: { groupId: string; gameId: string } };
+type AnswerParams = { Params: { groupId: string; gameId: string; answerId: string } };
 
 /** 手机端为每次提交生成的编号，重发时用来认出同一次提交。 */
 const requestIdField = { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" } as const;
@@ -101,6 +106,60 @@ export function registerGameRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const { user } = requireSession(db, request, ctx.now());
       const { groupId, gameId } = request.params;
       const result = games.reportScenario(groupId, gameId, user.id, request.body.roundId);
+      reply.code(result.created ? 201 : 200);
+      return { reported: true };
+    },
+  );
+
+  /** 给已揭晓的答案贴表情或撤回（FEY-C-105）：按要的状态写，返回最新快照。 */
+  app.post<AnswerParams & { Body: GameAnswerReactionRequest }>(
+    GAME_API_PATHS.answerReactions(":groupId", ":gameId", ":answerId"),
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["emoji", "active"],
+          additionalProperties: false,
+          properties: { emoji: { type: "string", enum: [...GAME_ANSWER_REACTIONS] }, active: { type: "boolean" } },
+        },
+      },
+    },
+    async (request): Promise<GameSnapshot> => {
+      const { user } = requireSession(db, request, ctx.now());
+      const { groupId, gameId, answerId } = request.params;
+      games.react(groupId, gameId, answerId, user.id, request.body);
+      return games.snapshot(groupId, gameId, user.id);
+    },
+  );
+
+  /** 群创建者隐藏一份已揭晓的答案（FEY-C-105），返回最新快照。 */
+  app.post<AnswerParams>(
+    GAME_API_PATHS.answerHide(":groupId", ":gameId", ":answerId"),
+    async (request): Promise<GameSnapshot> => {
+      const { user } = requireSession(db, request, ctx.now());
+      const { groupId, gameId, answerId } = request.params;
+      games.hide(groupId, gameId, answerId, user.id);
+      return games.snapshot(groupId, gameId, user.id);
+    },
+  );
+
+  /** 举报已揭晓的答案或它的 AI 结局（FEY-C-105）：新记下 201，同一人重复举报同一处 200。 */
+  app.post<AnswerParams & { Body: GameAnswerReportRequest }>(
+    GAME_API_PATHS.answerReports(":groupId", ":gameId", ":answerId"),
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["part"],
+          additionalProperties: false,
+          properties: { part: { type: "string", enum: ["answer", "ending"] } },
+        },
+      },
+    },
+    async (request, reply): Promise<GameAnswerReportResponse> => {
+      const { user } = requireSession(db, request, ctx.now());
+      const { groupId, gameId, answerId } = request.params;
+      const result = games.reportAnswer(groupId, gameId, answerId, user.id, request.body.part);
       reply.code(result.created ? 201 : 200);
       return { reported: true };
     },

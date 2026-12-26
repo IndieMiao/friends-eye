@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { GAME_DEFAULTS, type GameAnswerReceipt, type GameSnapshot } from "@friends-eye/shared";
+import {
+  GAME_DEFAULTS,
+  type GameAnswerReactionEmoji,
+  type GameAnswerReceipt,
+  type GameAnswerReportPart,
+  type GameSnapshot,
+} from "@friends-eye/shared";
 import type { Db } from "../db/index.js";
 import { isMetaInstruction } from "./game-content.js";
 import {
@@ -24,11 +30,14 @@ import {
   type GameEnv,
   type GameResult,
   getGameSnapshot,
+  hideAnswer,
   type JudgingWork,
   joinGame,
   leaveGame,
   needsAdvance,
   pendingJudging,
+  reportAnswer,
+  setAnswerReaction,
   startGameByHost,
   submitAnswer,
 } from "./games.js";
@@ -197,6 +206,33 @@ export class GameService {
   /** 举报某一轮的题目（FEY-C-106）：新题被举报到门槛就下架，之后的对局不会再抽到。 */
   reportScenario(groupId: string, gameId: string, userId: string, roundId: string): ScenarioReportResult {
     return reportScenario(this.db, { groupId, gameId, roundId, userId }, this.scenarioReportThreshold, this.now());
+  }
+
+  /** 给已揭晓的答案贴表情或撤回（FEY-C-105）。 */
+  react(
+    groupId: string,
+    gameId: string,
+    answerId: string,
+    userId: string,
+    input: { emoji: GameAnswerReactionEmoji; active: boolean },
+  ): void {
+    setAnswerReaction(this.db, groupId, gameId, answerId, userId, input, this.now());
+  }
+
+  /** 群创建者隐藏一份已揭晓的答案（FEY-C-105）。 */
+  hide(groupId: string, gameId: string, answerId: string, userId: string): void {
+    hideAnswer(this.db, groupId, gameId, answerId, userId, this.now());
+  }
+
+  /** 举报一份已揭晓的答案或它的 AI 结局（FEY-C-105）。 */
+  reportAnswer(
+    groupId: string,
+    gameId: string,
+    answerId: string,
+    userId: string,
+    part: GameAnswerReportPart,
+  ): { created: boolean } {
+    return reportAnswer(this.db, groupId, gameId, answerId, userId, part, this.now());
   }
 
   /** 定时任务：推进所有到点的对局，再发起等着的判定。单局出错只记日志，不影响别的局。 */

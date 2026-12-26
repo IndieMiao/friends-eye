@@ -1,6 +1,7 @@
 import {
   type AuthorRef,
   GAME_DEFAULTS,
+  type GameQuote,
   type GameRules,
   type GameSnapshot,
   type GameState,
@@ -25,6 +26,7 @@ import { Avatar, Button, FailableAction } from "../ui/atoms.js";
 import { Icon } from "../ui/Icon.js";
 import { List, Row } from "../ui/List.js";
 import { ConfirmSheet, Sheet, useSheetDismiss } from "../ui/Sheet.js";
+import { excerpt } from "./chatText.js";
 import {
   clockText,
   durationRangeText,
@@ -46,14 +48,27 @@ import { nudgeTimeline } from "./timelineData.js";
  * 群里的报名卡和战报（每局最多这两条系统消息，状态原位更新）；进行中时切换条下方的活动条。
  */
 
+/** 从笑点、引用点进面板时要定位的那一份答案（FEY-C-105）。 */
+export interface GameFocusTarget {
+  roundNo: number;
+  answerId: string;
+}
+
 interface GameUi {
   groupId: string;
   meId: string | null;
-  /** 打开某一局的面板。 */
-  openPanel: (gameId: string) => void;
+  /** 打开某一局的面板；带 focus 时直接到那一轮、定位那一条。 */
+  openPanel: (gameId: string, focus?: GameFocusTarget) => void;
+  /** 引用到群聊（FEY-C-105）：收起面板，群聊输入栏上方出现引用条，不自动发送。 */
+  quote: (quote: GameQuote) => void;
 }
 
-export const GameUiContext = createContext<GameUi>({ groupId: "", meId: null, openPanel: () => {} });
+export const GameUiContext = createContext<GameUi>({
+  groupId: "",
+  meId: null,
+  openPanel: () => {},
+  quote: () => {},
+});
 
 /** 游戏图标：浅主色圆角方块里主色线条的“出门”（不用 emoji）。 */
 export function GameIcon({ size = "m", muted = false }: { size?: "s" | "m" | "l"; muted?: boolean }) {
@@ -328,7 +343,7 @@ function InviteCard({ item, held }: { item: GameTimelineItem; held: HeldGame | n
   );
 }
 
-/** 战报（W23）：打完后发在最新位置的第二条系统消息；本局笑点在 FEY-C-105。 */
+/** 战报（W23）：打完后发在最新位置的第二条系统消息；有本局笑点时多一行，点了直达原答案（FEY-C-105）。 */
 function ReportCard({ item, held }: { item: GameTimelineItem; held: HeldGame | null }) {
   const { groupId, openPanel } = useContext(GameUiContext);
   const [again, setAgain] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
@@ -348,7 +363,7 @@ function ReportCard({ item, held }: { item: GameTimelineItem; held: HeldGame | n
     );
   }
   const { game } = held;
-  const report = game.report;
+  const { report } = held.game;
   const rematch = async () => {
     setAgain({ busy: true, error: null });
     const result = await startNewGame(groupId);
@@ -367,6 +382,24 @@ function ReportCard({ item, held }: { item: GameTimelineItem; held: HeldGame | n
           </span>
         ))}
       </p>
+      {report.highlight ? (
+        <button
+          type="button"
+          className="game-card__highlight"
+          onClick={() =>
+            report.highlight &&
+            openPanel(game.id, { roundNo: report.highlight.roundNo, answerId: report.highlight.answerId })
+          }
+        >
+          <span className="game-card__highlight-text">
+            <span className="game-card__highlight-title">
+              本局笑点 · {report.highlight.user.nickname}「{excerpt(report.highlight.text, 12)}」
+            </span>
+            <span className="game-card__highlight-count">{report.highlight.reactors} 人回应</span>
+          </span>
+          <Icon name="chevron" />
+        </button>
+      ) : null}
       <div className="actions actions--row">
         <Button variant="secondary" onClick={() => openPanel(game.id)}>
           看完整战报

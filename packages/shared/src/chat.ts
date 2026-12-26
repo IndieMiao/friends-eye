@@ -1,6 +1,7 @@
 /** 群聊时间线、照片、照片评论接口的路径、请求和返回体，前后端共用。 */
 
 import type { AuthorRef, GroupSummary } from "./account.js";
+import type { GameQuote, GameQuoteRef } from "./game.js";
 import type { ReactionSummary } from "./reactions.js";
 
 export const CHAT_API_PATHS = {
@@ -84,6 +85,8 @@ export interface TextTimelineItem {
   text: string;
   createdAt: string;
   reactions: ReactionSummary;
+  /** 引用到群聊的那份游戏答案（FEY-C-105）；普通消息没有这一项。 */
+  gameQuote?: GameQuote;
 }
 
 export interface PhotoTimelineItem {
@@ -169,6 +172,8 @@ export interface SendMessageRequest {
   clientId?: string;
   /** 提到的群成员编号，他们各收到一条提及通知；不在群里的会被忽略。 */
   mentions?: string[];
+  /** 引用一份已揭晓的游戏答案（FEY-C-105）：要看得到、没被隐藏，否则不发。 */
+  gameQuote?: GameQuoteRef;
 }
 
 /** 先传上去、还没发出的一张（photoUploads 的返回）。 */

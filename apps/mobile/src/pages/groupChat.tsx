@@ -1,5 +1,6 @@
 import {
   COMMENT_MAX_LENGTH,
+  type GameQuote,
   type GroupDetail,
   type GroupWelcomeResponse,
   MESSAGE_MAX_LENGTH,
@@ -77,8 +78,16 @@ import { useCommentRow } from "./commentRow.js";
 import { InvitePrompt } from "./contactInvite.js";
 import { contributeSearch } from "./contributeSource.js";
 import { IncomingPulls } from "./friends.js";
-import { GameBar, GameEntrySheet, GamePreviewSheet, GameTimelineCard, GameUiContext } from "./game.js";
+import {
+  GameBar,
+  GameEntrySheet,
+  type GameFocusTarget,
+  GamePreviewSheet,
+  GameTimelineCard,
+  GameUiContext,
+} from "./game.js";
 import { GamePanel } from "./gamePanel.js";
+import { quoteBar } from "./gameSocial.js";
 import { MessageActionsProvider, type ReplyRequest } from "./messageRow.js";
 import { LoadFailed, UnavailablePage } from "./parts.js";
 import { GroupPhotoWall, WallComposer } from "./photoWall.js";
@@ -507,11 +516,27 @@ export function GroupPage() {
   const [commenting, setCommenting] = useState<{ photo: PhotoInfo; replyTo: ReplyTarget | null } | null>(null);
   // 群活动（FEY-C-101）：输入栏“＋”弹出的群活动面板、预览，和打开着的那一局的游戏面板。
   const [gameSheet, setGameSheet] = useState<"entry" | "preview" | null>(null);
-  const [panelGameId, setPanelGameId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<{ gameId: string; focus: GameFocusTarget | null } | null>(null);
+  // 引用到群聊（FEY-C-105）：输入栏上方的引用条；取消就不发，输入框里原有的草稿不变。
+  const [quoting, setQuoting] = useState<GameQuote | null>(null);
+  const panelGameId = panel?.gameId ?? null;
   useGamePolling(groupId, panelGameId);
   const meId = me.state === "ok" ? me.data.id : null;
-  const gameUi = useMemo(() => ({ groupId, meId, openPanel: setPanelGameId }), [groupId, meId]);
   const input = useRef<HTMLInputElement>(null);
+  const gameUi = useMemo(
+    () => ({
+      groupId,
+      meId,
+      openPanel: (gameId: string, focus?: GameFocusTarget) => setPanel({ gameId, focus: focus ?? null }),
+      quote: (quote: GameQuote) => {
+        setPanel(null);
+        setReplying(null);
+        setQuoting(quote);
+        window.requestAnimationFrame(() => input.current?.focus());
+      },
+    }),
+    [groupId, meId],
+  );
   const actions = useMemo(
     () => ({
       reply: (request: ReplyRequest) => {
@@ -523,6 +548,7 @@ export function GroupPage() {
           setCommenting({ photo: request.photo, replyTo: null });
           return;
         }
+        setQuoting(null);
         setReplying(request);
         input.current?.focus();
       },
@@ -544,10 +570,13 @@ export function GroupPage() {
     saveGroupViewMode(groupId, next);
     setView(next);
     setReplying(null);
+    setQuoting(null);
     setCommenting(null);
   };
   const send = (text: string) => {
-    if (replying?.kind === "photo") {
+    if (quoting) {
+      queueMessage(groupId, text, [], quoting);
+    } else if (replying?.kind === "photo") {
       const clientId = queueComment(groupId, replying.photo.id, text, null);
       setPhotoReplies((list) => [...list, clientId]);
     } else if (replying?.kind === "text") {
@@ -557,6 +586,7 @@ export function GroupPage() {
       queueMessage(groupId, text);
     }
     setReplying(null);
+    setQuoting(null);
     setDraft("");
   };
   let footer: ReactNode = null;
@@ -569,7 +599,13 @@ export function GroupPage() {
         onSend={send}
         maxLength={replying?.kind === "photo" ? COMMENT_MAX_LENGTH : MESSAGE_MAX_LENGTH}
         inputRef={input}
-        quote={replying ? { text: replyQuote(replying), onCancel: () => setReplying(null) } : null}
+        quote={
+          quoting
+            ? { ...quoteBar(quoting), onCancel: () => setQuoting(null), cancelLabel: "取消引用" }
+            : replying
+              ? { text: replyQuote(replying), onCancel: () => setReplying(null) }
+              : null
+        }
         leading={<NavAction icon="camera" label="发照片" to={`${pathTo("compose")}?group=${groupId}`} />}
         trailing={
           <span className="composer__more">
@@ -626,7 +662,15 @@ export function GroupPage() {
           />
         ) : null}
         {gameSheet === "preview" ? <GamePreviewSheet groupId={groupId} onClose={() => setGameSheet(null)} /> : null}
-        {panelGameId ? <GamePanel groupId={groupId} gameId={panelGameId} onClose={() => setPanelGameId(null)} /> : null}
+        {panel ? (
+          <GamePanel
+            key={`${panel.gameId}:${panel.focus?.answerId ?? ""}`}
+            groupId={groupId}
+            gameId={panel.gameId}
+            focus={panel.focus}
+            onClose={() => setPanel(null)}
+          />
+        ) : null}
       </GameUiContext>
       {view === "wall" && !commenting ? (
         <FloatingLink to={`${pathTo("compose")}?group=${groupId}`} icon="camera" label="发照片" />
