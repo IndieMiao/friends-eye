@@ -38,6 +38,7 @@ import {
   type ReplyTarget,
   useDraft,
 } from "../state/drafts.js";
+import { useGamePolling } from "../state/game.js";
 import { noteHint, useGroupReactions, wantsLongPressHint } from "../state/groupReactions.js";
 import { type GroupViewId, readGroupView, saveGroupViewMode, saveViewAnchor } from "../state/groupView.js";
 import {
@@ -75,6 +76,8 @@ import { useCommentRow } from "./commentRow.js";
 import { InvitePrompt } from "./contactInvite.js";
 import { contributeSearch } from "./contributeSource.js";
 import { IncomingPulls } from "./friends.js";
+import { GameBar, GameEntrySheet, GamePreviewSheet, GameTimelineCard, GameUiContext } from "./game.js";
+import { GamePanel } from "./gamePanel.js";
 import { MessageActionsProvider, type ReplyRequest } from "./messageRow.js";
 import { LoadFailed, UnavailablePage } from "./parts.js";
 import { GroupPhotoWall, WallComposer } from "./photoWall.js";
@@ -358,6 +361,7 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
               </PhotoPost>,
             ];
           }
+          if (item.kind === "game") return [time, <GameTimelineCard key={item.id} item={item} />];
           if (item.kind === "notice")
             return [
               time,
@@ -480,6 +484,12 @@ export function GroupPage() {
   const [view, setView] = useState<GroupViewId>(() => readGroupView(groupId).view);
   // 照片墙里正在给哪张照片写评论：底部弹出评论输入条（FEY-C-10 A5）；长按缩略里的评论点“回复”时带上回复对象。
   const [commenting, setCommenting] = useState<{ photo: PhotoInfo; replyTo: ReplyTarget | null } | null>(null);
+  // 群活动（FEY-C-101）：输入栏“＋”弹出的群活动面板、预览，和打开着的那一局的游戏面板。
+  const [gameSheet, setGameSheet] = useState<"entry" | "preview" | null>(null);
+  const [panelGameId, setPanelGameId] = useState<string | null>(null);
+  useGamePolling(groupId, panelGameId);
+  const meId = me.state === "ok" ? me.data.id : null;
+  const gameUi = useMemo(() => ({ groupId, meId, openPanel: setPanelGameId }), [groupId, meId]);
   const input = useRef<HTMLInputElement>(null);
   const actions = useMemo(
     () => ({
@@ -540,6 +550,11 @@ export function GroupPage() {
         inputRef={input}
         quote={replying ? { text: replyQuote(replying), onCancel: () => setReplying(null) } : null}
         leading={<NavAction icon="camera" label="发照片" to={`${pathTo("compose")}?group=${groupId}`} />}
+        trailing={
+          <span className="composer__more">
+            <NavAction icon="plus" label="群活动" onClick={() => setGameSheet("entry")} />
+          </span>
+        }
       />
     );
   } else if (commenting) {
@@ -564,22 +579,34 @@ export function GroupPage() {
       toolbar={<Segmented label="展示模式" options={VIEW_OPTIONS} value={view} onChange={switchView} />}
       footer={footer}
     >
-      <MessageActionsProvider value={actions}>
-        <PhotoRepliesContext value={photoReplies}>
-          <SwipeViews
-            index={VIEW_ORDER.indexOf(view)}
-            count={VIEW_ORDER.length}
-            onSwitch={(next) => switchView(VIEW_ORDER[next] ?? view)}
-          >
-            <View
-              key={view}
-              groupId={groupId}
-              start={joinedNote(welcome, me, group.data)}
-              onRenamed={() => void refreshGroup()}
-            />
-          </SwipeViews>
-        </PhotoRepliesContext>
-      </MessageActionsProvider>
+      <GameUiContext value={gameUi}>
+        {view === "timeline" ? <GameBar groupId={groupId} /> : null}
+        <MessageActionsProvider value={actions}>
+          <PhotoRepliesContext value={photoReplies}>
+            <SwipeViews
+              index={VIEW_ORDER.indexOf(view)}
+              count={VIEW_ORDER.length}
+              onSwitch={(next) => switchView(VIEW_ORDER[next] ?? view)}
+            >
+              <View
+                key={view}
+                groupId={groupId}
+                start={joinedNote(welcome, me, group.data)}
+                onRenamed={() => void refreshGroup()}
+              />
+            </SwipeViews>
+          </PhotoRepliesContext>
+        </MessageActionsProvider>
+        {gameSheet === "entry" ? (
+          <GameEntrySheet
+            groupId={groupId}
+            onClose={() => setGameSheet(null)}
+            onPreview={() => setGameSheet("preview")}
+          />
+        ) : null}
+        {gameSheet === "preview" ? <GamePreviewSheet groupId={groupId} onClose={() => setGameSheet(null)} /> : null}
+        {panelGameId ? <GamePanel groupId={groupId} gameId={panelGameId} onClose={() => setPanelGameId(null)} /> : null}
+      </GameUiContext>
       {view === "wall" && !commenting ? (
         <FloatingLink to={`${pathTo("compose")}?group=${groupId}`} icon="camera" label="发照片" />
       ) : null}

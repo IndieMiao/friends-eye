@@ -125,7 +125,23 @@ export interface NoticeTimelineItem {
   name: string;
 }
 
-export type TimelineItem = TextTimelineItem | PhotoTimelineItem | WithdrawnTimelineItem | NoticeTimelineItem;
+/**
+ * 群活动的系统消息（FEY-C-100、FEY-C-101）：game_invite 发起时的报名卡，game_report 打完后的战报。
+ * 只带对局编号，卡片上的状态由手机端按对局快照显示（原位更新，不另发消息）；author 是发起人。
+ * 不能回应、撤回、举报或写进主页；一局最多这两条。
+ */
+export interface GameTimelineItem {
+  kind: "game";
+  id: string;
+  groupId: string;
+  author: AuthorRef;
+  createdAt: string;
+  notice: "game_invite" | "game_report";
+  gameId: string;
+}
+
+export type TimelineItem =
+  TextTimelineItem | PhotoTimelineItem | WithdrawnTimelineItem | NoticeTimelineItem | GameTimelineItem;
 
 /**
  * 时间线查询参数：不带游标读最新一页；before=条目编号 往前翻更早的；

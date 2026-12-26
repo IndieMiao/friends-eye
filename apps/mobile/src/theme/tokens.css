@@ -109,6 +109,31 @@
   --color-bg-preview: #f9f6f1;
   /* 可见范围预览的导航栏 */
   --color-overlay-preview: rgba(249, 246, 241, 0.86);
+  /*
+   * 群活动「这关怎么过？」演绎舞台（方案 A 2D 纸片剧场，FEY-C-99 设计稿第 3 版原型的布景色，FEY-C-101）。
+   * 只画在 canvas 里的布景和道具，不放正文文字；舞台上的字用 text / text-secondary，幕布用主色。
+   */
+  --color-stage-wall: #f3ede3;
+  --color-stage-floor: #e7dccb;
+  --color-stage-base: #d8cab3;
+  --color-stage-wood: #b98d5e;
+  --color-stage-counter: #d9b98f;
+  --color-stage-door: #8f6a48;
+  --color-stage-door-frame: #6d4f35;
+  --color-stage-door-dark: #3a2c22;
+  /* 道具纸片、身上的标签纸底（上面的字用 text-secondary，6.9） */
+  --color-stage-paper: #fff7e0;
+  --color-stage-item-a: #c98b6b;
+  --color-stage-item-b: #7f9c8f;
+  --color-stage-item-c: #c7a24a;
+  /* 门开时透出的暖光 */
+  --color-stage-glow: rgba(255, 240, 200, 0.55);
+  /* 聚光灯外压暗 */
+  --color-stage-dim: rgba(17, 17, 20, 0.26);
+  /* 纸片小人脚下的影子 */
+  --color-stage-shadow: rgba(17, 17, 20, 0.12);
+  /* 幕布褶子 */
+  --color-stage-fold: rgba(17, 17, 20, 0.12);
 
   /* 字体 */
   --font-family:
@@ -354,6 +379,16 @@
   /* 底部面板把手 36×5 */
   --grabber-width: 36px;
   --grabber-height: 5px;
+  /* 群活动（FEY-C-101）：演绎舞台 358×340、题目卡上的场景小图 358×112（设计稿 W10、A01–A12），按宽等比缩放 */
+  --stage-aspect: 358 / 340;
+  --stage-strip-aspect: 358 / 112;
+  /* 游戏图标的浅主色圆角方块：报名卡 36、预览页 64 */
+  --game-icon-size: 36px;
+  --game-icon-size-l: 64px;
+  /* 答案框最少 96 高 */
+  --answer-min-height: 96px;
+  /* 群内活动条 44 高，离切换条 4 */
+  --game-bar-height: 44px;
   /* 空状态：72 的浅灰圆里放 32 的线条图标 */
   --empty-size: 72px;
   --empty-icon-size: 32px;

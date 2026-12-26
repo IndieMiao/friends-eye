@@ -29,7 +29,10 @@ export type IconName =
   | "eye"
   | "comment"
   | "stack"
-  | "react-add";
+  | "react-add"
+  | "game"
+  | "clock"
+  | "lock";
 
 const PATHS: Record<IconName, ReactNode> = {
   photos: (
@@ -141,6 +144,25 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <rect x="7.5" y="7.5" width="13" height="12" rx="2" />
       <path d="M16.5 4.5h-11a2 2 0 0 0-2 2v9" />
+    </>
+  ),
+  // 群活动「这关怎么过？」：一扇门和往外走的箭头（FEY-C-99，不用 emoji）。
+  game: (
+    <>
+      <path d="M10.5 4.5h-5v15h5" />
+      <path d="M10 12h9.5M16 8.5l3.5 3.5-3.5 3.5" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
     </>
   ),
   // 回应条末尾的“添加”：虚线外圈的笑脸，表示“这里还能放一个表情”（FEY-C-94）。和输入栏的实线笑脸表情键区分开。

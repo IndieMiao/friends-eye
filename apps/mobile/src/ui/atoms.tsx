@@ -355,6 +355,8 @@ interface FieldProps {
   /** 出错原因：输入框描红边，下面一句红字。 */
   error?: string | null | undefined;
   disabled?: boolean;
+  /** 多行输入框右下角显示“已写字数/maxLength”（群活动的答案框）。 */
+  counter?: boolean;
 }
 
 /** 表单字段：标签 + 输入框，可带右侧按钮。 */
@@ -374,6 +376,7 @@ export function Field({
   action,
   error,
   disabled,
+  counter = false,
 }: FieldProps) {
   const id = useId();
   const errorId = `${id}-error`;
@@ -401,7 +404,14 @@ export function Field({
       <label className={hideLabel ? "visually-hidden" : "field__label"} htmlFor={id}>
         {label}
       </label>
-      {multiline ? (
+      {multiline && counter && maxLength ? (
+        <span className="field__box">
+          <textarea {...common} rows={3} />
+          <span className="field__count" aria-hidden="true">
+            {Array.from(value ?? "").length}/{maxLength}
+          </span>
+        </span>
+      ) : multiline ? (
         <textarea {...common} rows={3} />
       ) : action ? (
         <span className="field__bar">
@@ -511,12 +521,13 @@ export function PhotoFailed({ label, onRetry }: { label: string; onRetry: () => 
 interface SegmentedProps<T extends string> {
   /** 读屏念的这组切换的名字，如“展示模式”。 */
   label: string;
-  options: readonly { value: T; label: string }[];
+  /** disabled：还不能切过去（群活动还没开始的轮次）；mark：段名后面的主色小圆点（正在进行的那一轮）。 */
+  options: readonly { value: T; label: string; disabled?: boolean; mark?: boolean }[];
   value: T;
   onChange: (value: T) => void;
 }
 
-/** 两三段等宽的切换（群聊“聊天 / 照片墙”）：当前段实底高亮，点另一段立即切换，不用确认。 */
+/** 两到四段等宽的切换（群聊“聊天 / 照片墙”、群活动的轮次）：当前段实底高亮，点另一段立即切换，不用确认。 */
 export function Segmented<T extends string>({ label, options, value, onChange }: SegmentedProps<T>) {
   const index = Math.max(
     0,
@@ -530,11 +541,13 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
           type="button"
           className="segmented__item tap-target"
           aria-pressed={option.value === value}
+          disabled={option.disabled}
           onClick={() => {
             if (option.value !== value) onChange(option.value);
           }}
         >
           {option.label}
+          {option.mark ? <span className="segmented__mark" aria-hidden="true" /> : null}
         </button>
       ))}
     </fieldset>
