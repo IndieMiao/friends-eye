@@ -913,7 +913,8 @@ describe("答案上的互动（FEY-C-105）", () => {
   async function openRound() {
     openGroup();
     const report = await screen.findByRole("region", { name: "战报" });
-    fireEvent.click(within(report).getByRole("button", { name: "看完整战报" }));
+    // 战报卡先只有卡头，读到对局快照才有按钮（V-190）：等按钮出现再点。
+    fireEvent.click(await within(report).findByRole("button", { name: "看完整战报" }));
     const panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
     fireEvent.click(within(panel).getByRole("button", { name: "第 1 轮" }));
     return panel;
@@ -999,7 +1000,7 @@ describe("答案上的互动（FEY-C-105）", () => {
     expect(server.calls.some((call) => call.key === "POST /api/groups/g1/messages")).toBe(false);
 
     fireEvent.click(
-      within(await screen.findByRole("region", { name: "战报" })).getByRole("button", { name: "看完整战报" }),
+      await within(await screen.findByRole("region", { name: "战报" })).findByRole("button", { name: "看完整战报" }),
     );
     panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
     fireEvent.click(within(panel).getByRole("button", { name: "第 1 轮" }));
