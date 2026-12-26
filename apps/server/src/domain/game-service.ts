@@ -39,6 +39,7 @@ import {
   type ModelCallRecord,
   maxCallCostMicroCny,
 } from "./model-budget.js";
+import { DEFAULT_SCENARIO_REPORT_THRESHOLD, reportScenario, type ScenarioReportResult } from "./scenario-bank.js";
 
 /** 一份答案的判定结果；overBudget 表示因为本月费用到了上限没调模型。 */
 interface JudgeOutcome {
@@ -97,6 +98,8 @@ export interface GameServiceOptions {
   /** 模型费用的每月上限；不传就按 monthlyBudgetCny（默认 100 元）建一个（FEY-C-104，Q-99）。 */
   budget?: ModelBudget;
   monthlyBudgetCny?: number;
+  /** 新题被几个不同的人举报就下架（FEY-C-106），默认 1。 */
+  scenarioReportThreshold?: number;
   /** 定时任务和判定出错时记日志。 */
   onError?: (error: unknown) => void;
 }
@@ -114,6 +117,7 @@ export class GameService {
   private readonly verdictCache: VerdictCache;
   private readonly budget: ModelBudget;
   private readonly onError: (error: unknown) => void;
+  private readonly scenarioReportThreshold: number;
   private readonly inFlight = new Map<string, Promise<void>>();
 
   constructor(options: GameServiceOptions) {
@@ -125,6 +129,7 @@ export class GameService {
       options.budget ??
       new ModelBudget(options.db, options.monthlyBudgetCny ?? DEFAULT_MONTHLY_BUDGET_CNY, options.now);
     this.onError = options.onError ?? (() => {});
+    this.scenarioReportThreshold = options.scenarioReportThreshold ?? DEFAULT_SCENARIO_REPORT_THRESHOLD;
     const { reportRetentionDays, recentGamesToAvoid, ...rules } = GAME_DEFAULTS;
     this.env = {
       rules,
@@ -184,6 +189,11 @@ export class GameService {
     const result = submitAnswer(this.db, this.env, groupId, gameId, userId, input, this.now());
     this.resumeJudging();
     return result;
+  }
+
+  /** 举报某一轮的题目（FEY-C-106）：新题被举报到门槛就下架，之后的对局不会再抽到。 */
+  reportScenario(groupId: string, gameId: string, userId: string, roundId: string): ScenarioReportResult {
+    return reportScenario(this.db, { groupId, gameId, roundId, userId }, this.scenarioReportThreshold, this.now());
   }
 
   /** 定时任务：推进所有到点的对局，再发起等着的判定。单局出错只记日志，不影响别的局。 */

@@ -2,6 +2,8 @@ import {
   GAME_API_PATHS,
   type GameAnswerRequest,
   type GameAnswerResponse,
+  type GameScenarioReportRequest,
+  type GameScenarioReportResponse,
   type GameSnapshot,
 } from "@friends-eye/shared";
 import type { FastifyInstance } from "fastify";
@@ -79,6 +81,28 @@ export function registerGameRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const result = games.answer(groupId, gameId, user.id, request.body);
       reply.code(result.created ? 201 : 200);
       return { receipt: result.receipt, snapshot: games.snapshot(groupId, gameId, user.id) };
+    },
+  );
+
+  /** 举报某一轮的题目（FEY-C-106）：新题被举报到门槛就下架。 */
+  app.post<GameParams & { Body: GameScenarioReportRequest }>(
+    GAME_API_PATHS.scenarioReports(":groupId", ":gameId"),
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["roundId"],
+          additionalProperties: false,
+          properties: { roundId: idField },
+        },
+      },
+    },
+    async (request, reply): Promise<GameScenarioReportResponse> => {
+      const { user } = requireSession(db, request, ctx.now());
+      const { groupId, gameId } = request.params;
+      const result = games.reportScenario(groupId, gameId, user.id, request.body.roundId);
+      reply.code(result.created ? 201 : 200);
+      return { reported: true };
     },
   );
 }
