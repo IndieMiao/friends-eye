@@ -53,6 +53,8 @@ describe("readConfig", () => {
       account: DEFAULT_ACCOUNT_SETTINGS,
       photos: DEFAULT_PHOTO_SETTINGS,
       reactions: DEFAULT_REACTION_SETTINGS,
+      gameJudge: { kind: "placeholder" },
+      modelMonthlyBudgetCny: 100,
     });
   });
 
@@ -67,6 +69,8 @@ describe("readConfig", () => {
       account: DEFAULT_ACCOUNT_SETTINGS,
       photos: DEFAULT_PHOTO_SETTINGS,
       reactions: DEFAULT_REACTION_SETTINGS,
+      gameJudge: { kind: "placeholder" },
+      modelMonthlyBudgetCny: 100,
     });
   });
 
