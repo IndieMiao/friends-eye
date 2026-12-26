@@ -110,8 +110,15 @@
     {
       "idx": 15,
       "version": "6",
-      "when": 1798304660272,
-      "tag": "0015_game_reveal_script",
+      "when": 1798304054656,
+      "tag": "0015_scenario_bank",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798306165201,
+      "tag": "0016_game_reveal_script",
       "breakpoints": true
     }
   ]

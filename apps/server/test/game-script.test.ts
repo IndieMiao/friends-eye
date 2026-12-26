@@ -391,6 +391,29 @@ describe("揭晓时长按人数算（设计说明第 S.1 节）", () => {
     expect(snap.game?.rounds[0]?.reveal?.turnSeconds).toBe(6);
     expect(new Date(snap.game?.deadlineAt ?? 0).getTime() - w.t.clock.now.getTime()).toBe((2 + 6 * 2 + 1 + 10) * 1000);
   });
+
+  it("升级前开的轮次没存舞台：即使题库里这题现在有道具，裁判也只拿到出口，引用道具的剧情换兜底", async () => {
+    const stages: unknown[] = [];
+    const inner = scriptedJudge();
+    const w = await world(["阿森"], {
+      judge: {
+        async judge(req) {
+          stages.push(req.scenario.stage);
+          return inner.judge.judge(req);
+        },
+      },
+    });
+    const gameId = await startedGame(w);
+    w.t.database.db.run(sql`update game_rounds set scenario_stage = null where game_id = ${gameId}`);
+    await playRound(w, gameId, ["脱身", "被困"]);
+    expect(stages).toEqual([
+      { id: "", props: [], exits: ["door"] },
+      { id: "", props: [], exits: ["door"] },
+    ]);
+    const round = (await snapshotOf(w, gameId)).game?.rounds[0];
+    expect(round?.scenario.stage).toBeNull();
+    expect(round?.answers?.map((a) => a.script)).toEqual([fallbackScript("escaped"), fallbackScript("stuck")]);
+  });
 });
 
 describe("揭晓前不透露剧情", () => {

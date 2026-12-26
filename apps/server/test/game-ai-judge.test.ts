@@ -620,6 +620,7 @@ describe("用量和费用", () => {
     expect(Object.keys(rows[0] ?? {}).sort()).toEqual(
       [
         "attempt",
+        "batch_id",
         "cache_hit_tokens",
         "completion_tokens",
         "cost_micro_cny",

@@ -30,6 +30,7 @@ const TABLES = [
   "game_events",
   "game_reports",
   "game_rounds",
+  "game_scenarios",
   "game_seats",
   "games",
   "gesture_settings",
@@ -48,6 +49,9 @@ const TABLES = [
   "reaction_removals",
   "reactions",
   "reports",
+  "scenario_batches",
+  "scenario_rejections",
+  "scenario_reports",
   "sessions",
   "super_reaction_views",
   "super_reactions",
@@ -711,11 +715,64 @@ describe("大模型调用记账表的迁移（FEY-C-104）", () => {
   });
 });
 
-describe("演绎剧本和揭晓安排的迁移（FEY-C-108）", () => {
-  it("在已到 FEY-C-104 的库上升级：已揭晓的答案没有剧本，读出来按判定给兜底剧本，没有演绎时间表", () => {
+describe("题库和 AI 动态出题的迁移（FEY-C-106）", () => {
+  it("在已有模型调用记账的库上升级：原有记账不动、批次为空；题库题名唯一，来源和状态只能是规定的几种", () => {
     const path = tempDbPath();
     const old = openDatabase(path);
     runMigrations(old.db, migrationsUpTo("0014_ai_model_calls"));
+    old.close();
+    expect(tableNames(path)).not.toContain("game_scenarios");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1);
+      insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1);
+      insert into games (id, group_id, host_id, phase, rules, created_at) values ('game1','g1','u1','settled','{}',2);
+      insert into ai_model_calls (id, purpose, game_id, round_no, attempt, model, outcome, cost_micro_cny, elapsed_ms, created_at)
+        values ('c1','game_judge','game1',1,1,'deepseek-flash','ok',100,10,3);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+
+    const check = new Database(path);
+    expect(check.prepare("select id, purpose, batch_id from ai_model_calls").all()).toEqual([
+      { id: "c1", purpose: "game_judge", batch_id: null },
+    ]);
+    check.exec(`insert into scenario_batches (id, status, requested, started_at) values ('b1','done',5,4)`);
+    expect(() =>
+      check.exec(`insert into scenario_batches (id, status, requested, started_at) values ('b2','paused',5,4)`),
+    ).toThrow(/CHECK/);
+    check.exec(`
+      insert into ai_model_calls (id, purpose, batch_id, attempt, model, outcome, cost_micro_cny, elapsed_ms, created_at)
+        values ('c2','scenario_generate','b1',1,'deepseek-flash','ok',100,10,5);
+    `);
+    const insert = check.prepare(
+      `insert into game_scenarios (id, version, source, status, title, title_key, scene, goal, rule, conditions, solutions,
+         judging_points, difficulty, flavor, batch_id, created_at)
+       values (?, 1, ?, ?, '题', ?, '题面', '目标', '规则', '[]', '[]', '[]', '易', '生活', null, 6)`,
+    );
+    insert.run("s1", "curated", "active", "k1");
+    insert.run("s2", "generated", "removed", "k2");
+    expect(() => insert.run("s3", "curated", "active", "k1")).toThrow(/UNIQUE/);
+    expect(() => insert.run("s4", "invented", "active", "k4")).toThrow(/CHECK/);
+    expect(() => insert.run("s5", "curated", "hidden", "k5")).toThrow(/CHECK/);
+    const report = check.prepare(
+      `insert into scenario_reports (id, scenario_id, game_id, round_no, reporter_id, created_at) values (?, 's1', 'game1', 1, 'u1', 7)`,
+    );
+    report.run("r1");
+    expect(() => report.run("r2")).toThrow(/UNIQUE/);
+    check.close();
+  });
+});
+
+describe("演绎剧本和揭晓安排的迁移（FEY-C-108）", () => {
+  it("在已到 FEY-C-106 的库上升级：已揭晓的答案没有剧本，读出来按判定给兜底剧本，没有演绎时间表", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0015_scenario_bank"));
     old.close();
 
     const seed = new Database(path);

@@ -4,7 +4,8 @@
  * - 每次调用记一行 ai_model_calls，费用在记账时按官方价目算好存下（百万分之一元）。
  * - 发请求前先按“单次最多花多少”预留额度：本月已花 + 正在进行的预留 + 这一次 ≤ 上限才发，所以不会超支。
  *   预留只在本进程的内存里，请求结束记账后就放掉。
- * - 本月按北京时间算（DeepSeek 按北京时间计费、分高峰低谷）。AI 动态出题（FEY-C-106）也用这里记账，计入同一个上限。
+ * - 本月按北京时间算（DeepSeek 按北京时间计费、分高峰低谷）。AI 动态出题（FEY-C-106）也用这里记账，计入同一个上限；
+ *   预留只在本进程内存里，所以出题必须在后端进程里、和 AI 裁判共用同一个 ModelBudget 实例（index.ts），不能另起进程跑。
  */
 import { gte, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
@@ -92,6 +93,8 @@ export interface ModelCallRecord {
   purpose: string;
   gameId?: string | null;
   roundNo?: number | null;
+  /** AI 动态出题的批次（FEY-C-106）。 */
+  batchId?: string | null;
   attempt: number;
   model: string;
   outcome: (typeof MODEL_CALL_OUTCOMES)[number];
@@ -151,6 +154,7 @@ export class ModelBudget {
           purpose: record.purpose,
           gameId: record.gameId ?? null,
           roundNo: record.roundNo ?? null,
+          batchId: record.batchId ?? null,
           attempt: record.attempt,
           model: record.model,
           outcome: record.outcome,

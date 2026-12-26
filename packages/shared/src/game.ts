@@ -87,7 +87,18 @@ export const GAME_API_PATHS = {
   abort: (groupId: string, gameId: string) => `/api/groups/${groupId}/games/${gameId}/abort`,
   /** POST 交卷或跳过（GameAnswerRequest）。 */
   answers: (groupId: string, gameId: string) => `/api/groups/${groupId}/games/${gameId}/answers`,
+  /** POST 举报某一轮的题目（GameScenarioReportRequest，FEY-C-106）；新记下 201，同一人重复举报同一道题 200。 */
+  scenarioReports: (groupId: string, gameId: string) => `/api/groups/${groupId}/games/${gameId}/scenario-reports`,
 } as const;
+
+/** 举报某一轮的题目：只能举报已经开始的轮次。结果不告诉举报人题目有没有下架。 */
+export interface GameScenarioReportRequest {
+  roundId: string;
+}
+
+export interface GameScenarioReportResponse {
+  reported: true;
+}
 
 /**
  * recruiting 报名中 → answering 作答中 → judging 判定中 → revealing 揭晓中 → 下一轮 answering，或 settled 已结算。

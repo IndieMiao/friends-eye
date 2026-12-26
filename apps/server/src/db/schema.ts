@@ -934,7 +934,8 @@ export const MODEL_CALL_OUTCOMES = ["ok", "format", "unsafe", "refused", "timeou
 
 /**
  * 调用外部大模型的每一次请求（FEY-C-104），用来按局统计次数、用量和费用，也是每月费用上限的依据。
- * purpose 是用途：game_judge 群活动的 AI 裁判（带对局和轮次）；AI 动态出题（FEY-C-106）等以后的用途也记在这里，计入同一个上限。
+ * purpose 是用途：game_judge 群活动的 AI 裁判（带对局和轮次）；scenario_generate、scenario_check 是 AI 动态出题（FEY-C-106）
+ * 的生成和用裁判检查自带解法（带批次），计入同一个上限。
  * 不记答案原文、结局和成员。cost_micro_cny 是调用时按官方价目估算的费用（百万分之一元）：
  * 有用量按用量算，超时、出错没拿到用量的按单次上限估（宁可多算）。
  */
@@ -945,6 +946,8 @@ export const aiModelCalls = sqliteTable(
     purpose: text("purpose").notNull(),
     gameId: text("game_id").references(() => games.id),
     roundNo: integer("round_no"),
+    /** AI 动态出题（FEY-C-106）这一批的编号；AI 裁判为空。 */
+    batchId: text("batch_id").references(() => scenarioBatches.id),
     /** 同一件事的第几次尝试，1 是第一次，2 是重试。 */
     attempt: integer("attempt").notNull(),
     model: text("model").notNull(),
@@ -962,6 +965,114 @@ export const aiModelCalls = sqliteTable(
   (t) => [
     index("ai_model_calls_game_idx").on(t.gameId, t.roundNo),
     index("ai_model_calls_created_idx").on(t.createdAt),
+    index("ai_model_calls_batch_idx").on(t.batchId),
     check("ai_model_calls_outcome", sql`${t.outcome} in ('ok', 'format', 'unsafe', 'refused', 'timeout', 'error')`),
   ],
+);
+
+/** 题目来源：curated 是人写的题库（FEY-C-103），generated 是 AI 动态出题生成、检查通过的“新题”（FEY-C-106）。 */
+export const SCENARIO_SOURCES = ["curated", "generated"] as const;
+
+/**
+ * 「这关怎么过？」的题库（FEY-C-106）。每局开局时从 status=active 的题里抽；下架（removed）的不再抽到，
+ * 已经开局的那几轮按 game_rounds 里存的题名和题面照常进行。
+ * title_key 是规整后的题名（去空白和标点、全角转半角、转小写），唯一，用来防止题名重复。
+ */
+export const gameScenarios = sqliteTable(
+  "game_scenarios",
+  {
+    id: text("id").primaryKey(),
+    version: integer("version").notNull(),
+    source: text("source", { enum: SCENARIO_SOURCES }).notNull(),
+    status: text("status", { enum: ["active", "removed"] }).notNull(),
+    title: text("title").notNull(),
+    titleKey: text("title_key").notNull(),
+    /** 给玩家看的题面。 */
+    scene: text("scene").notNull(),
+    goal: text("goal").notNull(),
+    /** 一条硬规则。 */
+    rule: text("rule").notNull(),
+    conditions: text("conditions", { mode: "json" }).notNull().$type<string[]>(),
+    /** 至少两种可行解，只给裁判和运营者看：[{ answer, why }]。 */
+    solutions: text("solutions", { mode: "json" }).notNull().$type<{ answer: string; why: string }[]>(),
+    judgingPoints: text("judging_points", { mode: "json" }).notNull().$type<string[]>(),
+    difficulty: text("difficulty").notNull(),
+    flavor: text("flavor").notNull(),
+    /** 生成它的那一批（新题才有）。 */
+    batchId: text("batch_id").references(() => scenarioBatches.id),
+    createdAt: timestamp("created_at").notNull(),
+    removedAt: timestamp("removed_at"),
+    /** report 被举报自动下架；operator 运营者下架。 */
+    removedReason: text("removed_reason", { enum: ["report", "operator"] }),
+  },
+  (t) => [
+    uniqueIndex("game_scenarios_title_key_idx").on(t.titleKey),
+    index("game_scenarios_status_idx").on(t.status),
+    check("game_scenarios_source", sql`${t.source} in ('curated', 'generated')`),
+    check("game_scenarios_status", sql`${t.status} in ('active', 'removed')`),
+  ],
+);
+
+/**
+ * AI 动态出题的每一批（FEY-C-106）：running 进行中；done 做完（可能一道都没通过）；failed 生成请求失败或后端中途重启；
+ * over_budget 本月模型费用到了上限，没有发请求。用量和费用按 batch_id 在 ai_model_calls 里汇总。
+ */
+export const scenarioBatches = sqliteTable(
+  "scenario_batches",
+  {
+    id: text("id").primaryKey(),
+    status: text("status", { enum: ["running", "done", "failed", "over_budget"] }).notNull(),
+    /** 这一批要生成几道。 */
+    requested: integer("requested").notNull(),
+    /** 模型实际给了几道候选。 */
+    received: integer("received").notNull().default(0),
+    accepted: integer("accepted").notNull().default(0),
+    rejected: integer("rejected").notNull().default(0),
+    /** failed 时的原因（不含钥匙和模型原文）。 */
+    error: text("error"),
+    startedAt: timestamp("started_at").notNull(),
+    finishedAt: timestamp("finished_at"),
+  },
+  (t) => [
+    index("scenario_batches_started_idx").on(t.startedAt),
+    check("scenario_batches_status", sql`${t.status} in ('running', 'done', 'failed', 'over_budget')`),
+  ],
+);
+
+/** 检查没通过的候选题：不进题库，记下原因和模型给的原样内容，供运营者查看（admin scenarios rejections）。 */
+export const scenarioRejections = sqliteTable(
+  "scenario_rejections",
+  {
+    id: text("id").primaryKey(),
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => scenarioBatches.id),
+    /** 候选题的题名（没有就为空）。 */
+    title: text("title"),
+    /** 原因码，见 scenario-generator.ts 的 RejectionReason。 */
+    reason: text("reason").notNull(),
+    /** 说明哪一项不行，例如哪个字段、哪种解法。 */
+    detail: text("detail").notNull(),
+    candidate: text("candidate", { mode: "json" }).$type<unknown>(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [index("scenario_rejections_batch_idx").on(t.batchId)],
+);
+
+/** 玩家对题目的举报（FEY-C-106）：同一人对同一道题只记一次；新题被举报到门槛就下架。 */
+export const scenarioReports = sqliteTable(
+  "scenario_reports",
+  {
+    id: text("id").primaryKey(),
+    scenarioId: text("scenario_id").notNull(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    roundNo: integer("round_no").notNull(),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("scenario_reports_scenario_reporter_idx").on(t.scenarioId, t.reporterId)],
 );

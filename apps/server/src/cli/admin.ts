@@ -3,6 +3,10 @@
 //   pnpm --filter @friends-eye/server admin reports export [--since 2026-12-01T00:00:00Z] > reports.jsonl
 //   pnpm --filter @friends-eye/server admin db backup --to /backup/friends-eye.db
 //   pnpm --filter @friends-eye/server admin games usage [--since 2026-12-01T00:00:00Z] > usage.jsonl
+//   pnpm --filter @friends-eye/server admin scenarios batches [--since …] > batches.jsonl
+//   pnpm --filter @friends-eye/server admin scenarios rejections [--since …] > rejections.jsonl
+//   pnpm --filter @friends-eye/server admin scenarios remove <题目编号>
+//   pnpm --filter @friends-eye/server admin scenarios restore <题目编号>
 // 打包部署后同样的命令是 node dist/src/cli/admin-main.js …（见 docs/deploy.md）。
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -16,9 +20,11 @@ import { listGameJudgeUsage } from "../domain/game-usage.js";
 import { createGroupCode } from "../domain/groups.js";
 import { ModelBudget } from "../domain/model-budget.js";
 import { exportReports } from "../domain/reports.js";
+import { bankSummary, removeScenario, restoreScenario, seedCuratedScenarios } from "../domain/scenario-bank.js";
+import { listBatchUsage, listRejections } from "../domain/scenario-generator.js";
 
 const USAGE =
-  "用法：admin group-code create [--uses <次数>] [--days <天数>]\n      admin reports export [--since <ISO 时间>]\n      admin db backup --to <备份文件>\n      admin games usage [--since <ISO 时间>]";
+  "用法：admin group-code create [--uses <次数>] [--days <天数>]\n      admin reports export [--since <ISO 时间>]\n      admin db backup --to <备份文件>\n      admin games usage [--since <ISO 时间>]\n      admin scenarios batches|rejections [--since <ISO 时间>]\n      admin scenarios remove|restore <题目编号>";
 
 export interface CliIo {
   out: (line: string) => void;
@@ -54,6 +60,8 @@ export function runAdmin(argv: string[], env: NodeJS.ProcessEnv, io: CliIo, now:
   if (resource === "reports" && action === "export") return exportReportsCommand(parsed.values.since, env, io);
   if (resource === "db" && action === "backup") return backupCommand(parsed.values.to, env, io);
   if (resource === "games" && action === "usage") return gameUsageCommand(parsed.values.since, env, io, now);
+  if (resource === "scenarios")
+    return scenariosCommand(action, parsed.positionals[2], parsed.values.since, env, io, now);
   if (resource !== "group-code" || action !== "create") {
     io.err(USAGE);
     return 2;
@@ -131,6 +139,76 @@ function gameUsageCommand(sinceRaw: unknown, env: NodeJS.ProcessEnv, io: CliIo, 
       const cost = rows.reduce((sum, r) => sum + r.costCny, 0);
       io.err(`共 ${rows.length} 局、${calls} 次模型调用，估算费用 ¥${cost.toFixed(4)}。`);
       const month = new ModelBudget(database.db, config.modelMonthlyBudgetCny, () => now).spentThisMonth() / 1_000_000;
+      io.err(`本月（北京时间）模型费用 ¥${month.toFixed(4)}，上限 ¥${config.modelMonthlyBudgetCny}。`);
+    } finally {
+      database.close();
+    }
+    return 0;
+  } catch (error) {
+    io.err((error as Error).message);
+    return 1;
+  }
+}
+
+/**
+ * 题库和 AI 动态出题（FEY-C-106），只在主机上用，没有对外的接口：
+ * - batches：每批一行 JSON（状态、要几道、收到几道、通过几道、拒收几道、模型调用次数、token、估算费用），
+ *   最后在标准错误里写合计、题库概况和本月（北京时间）模型费用；
+ * - rejections：没通过检查的候选题，每条一行 JSON（批次、题名、原因码、说明、模型给的原样内容）；
+ * - remove / restore：下架或重新上架一道题（人写的题和新题都可以），之后开的局按新状态抽题。
+ * 出题本身不在这里跑：每月费用上限的预留只在后端进程内存里，另起进程会各算各的。
+ */
+function scenariosCommand(
+  action: string | undefined,
+  id: string | undefined,
+  sinceRaw: unknown,
+  env: NodeJS.ProcessEnv,
+  io: CliIo,
+  now: Date,
+): number {
+  if (action !== "batches" && action !== "rejections" && action !== "remove" && action !== "restore") {
+    io.err(USAGE);
+    return 2;
+  }
+  if ((action === "remove" || action === "restore") && (id === undefined || id === "")) {
+    io.err(`要写题目编号\n${USAGE}`);
+    return 2;
+  }
+  const since = parseSince(sinceRaw, io);
+  if (since === null) return 2;
+  try {
+    const config = readConfig(env);
+    const database = openDatabaseFile(config.databasePath);
+    try {
+      runMigrations(database.db);
+      seedCuratedScenarios(database.db, now);
+      const db = database.db;
+      if (action === "remove" || action === "restore") {
+        const changed =
+          action === "remove" ? removeScenario(db, id as string, "operator", now) : restoreScenario(db, id as string);
+        if (!changed) {
+          io.err(`没有找到${action === "remove" ? "在架上" : "已下架"}的题目 ${id}`);
+          return 1;
+        }
+        io.out(`已${action === "remove" ? "下架" : "重新上架"} ${id}，之后开的局按这个抽题。`);
+        return 0;
+      }
+      if (action === "rejections") {
+        const rows = listRejections(db, { since });
+        for (const row of rows) io.out(JSON.stringify(row));
+        io.err(`共 ${rows.length} 道候选题没通过检查。`);
+        return 0;
+      }
+      const rows = listBatchUsage(db, { since });
+      for (const row of rows) io.out(JSON.stringify(row));
+      const accepted = rows.reduce((sum, r) => sum + r.accepted, 0);
+      const cost = rows.reduce((sum, r) => sum + r.costCny, 0);
+      io.err(`共 ${rows.length} 批，通过 ${accepted} 道，估算费用 ¥${cost.toFixed(4)}。`);
+      const summary = bankSummary(db)
+        .map((r) => `${r.source === "curated" ? "人写" : "新题"}${r.status === "active" ? "在架" : "下架"} ${r.n} 道`)
+        .join("，");
+      io.err(`题库：${summary}。`);
+      const month = new ModelBudget(db, config.modelMonthlyBudgetCny, () => now).spentThisMonth() / 1_000_000;
       io.err(`本月（北京时间）模型费用 ¥${month.toFixed(4)}，上限 ¥${config.modelMonthlyBudgetCny}。`);
     } finally {
       database.close();

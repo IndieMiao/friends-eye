@@ -44,7 +44,7 @@ import type { Q } from "./accounts.js";
 import { ApiFailure, invalidInput } from "./errors.js";
 import { contentProblem } from "./game-content.js";
 import type { Judgement } from "./game-judge.js";
-import { type GameScenario, pickScenarios, type ScenarioSource } from "./game-scenarios.js";
+import { bareStage, type GameScenario, pickScenarios, type ScenarioSource } from "./game-scenarios.js";
 import { fallbackScript, hideNicknamesFromHelper, performanceSeconds, planReveal, revealRules } from "./game-script.js";
 import { requireMember } from "./groups.js";
 import { randomId } from "./secrets.js";
@@ -96,6 +96,22 @@ function gameInGroup(q: Q, groupId: string, gameId: string, now: Date): GameRow 
   if (!game) throw notFound();
   if (game.expiresAt !== null && game.expiresAt.getTime() <= now.getTime()) throw notFound();
   return game;
+}
+
+/**
+ * 某人看得到的某一轮（举报题目用，FEY-C-106）：要是群成员，对局在这个群、没过回看期，这一轮已经开始（下发过题目）。
+ * 不是成员 403；其余找不到的一律 404，不暴露没开始的轮次的题目。
+ */
+export function visibleRound(q: Q, groupId: string, gameId: string, roundId: string, userId: string, now: Date) {
+  requireMember(q, groupId, userId);
+  const game = gameInGroup(q, groupId, gameId, now);
+  const round = q
+    .select()
+    .from(gameRounds)
+    .where(and(eq(gameRounds.id, roundId), eq(gameRounds.gameId, game.id)))
+    .get();
+  if (!round || round.status === "pending") throw new ApiFailure(404, "not_found", "找不到这一轮");
+  return round;
 }
 
 function reload(q: Q, gameId: string): GameRow {
@@ -389,13 +405,18 @@ export function pendingJudging(db: Db, env: GameEnv): JudgingWork[] {
     roundId: round.id,
     roundNo: round.roundNo,
     deadlineAt: game.deadlineAt ?? new Date(0),
-    scenario: env.scenarios.list().find((s) => s.id === round.scenarioId && s.version === round.scenarioVersion) ?? {
-      id: round.scenarioId,
-      version: round.scenarioVersion,
-      title: round.scenarioTitle,
-      prompt: round.scenarioPrompt,
-      judgeNotes: "",
-      stage: round.scenarioStage ?? { id: "", props: [], exits: ["door"] },
+    scenario: {
+      ...((env.scenarios.find
+        ? env.scenarios.find(round.scenarioId, round.scenarioVersion)
+        : env.scenarios.list().find((s) => s.id === round.scenarioId && s.version === round.scenarioVersion)) ?? {
+        id: round.scenarioId,
+        version: round.scenarioVersion,
+        title: round.scenarioTitle,
+        prompt: round.scenarioPrompt,
+        judgeNotes: "",
+      }),
+      // 舞台用开局时存下的那份，和下发给手机的一致；升级前开的局没存，不给道具，剧情只能指向出口。
+      stage: round.scenarioStage ?? bareStage(),
     },
     answers: db
       .select({ id: gameAnswers.id, text: gameAnswers.text })
