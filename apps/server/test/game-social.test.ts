@@ -93,7 +93,7 @@ async function revealedRound(w: World, texts: [string, string, string] = ["脱�
   const snap = await snapshotOf(w, gameId, w.host);
   const round = snap.game?.rounds[0];
   expect(round?.status).toBe("revealed");
-  const idOf = (nickname: string) => round?.answers?.find((a) => a.user.nickname === nickname)?.id ?? "";
+  const idOf = (nickname: string) => round?.answers?.find((a) => a.user?.nickname === nickname)?.id ?? "";
   return { gameId, roundId: round?.id ?? "", qiao: idOf("小乔"), sen: idOf("阿森"), he: idOf("阿禾") };
 }
 
@@ -246,6 +246,7 @@ describe("引用到群聊", () => {
       answerId: sen,
       title: expect.any(String),
       hidden: false,
+      expired: false,
       author: { id: who(w, 0).userId, nickname: "阿森" },
       text: "被困乙",
       verdict: "stuck",
@@ -363,5 +364,119 @@ describe("举报和隐藏", () => {
       ["game_ending", "小乔", null, "脱身：脱身甲"],
     ]);
     expect(exported.every((r) => r.reason === null && r.targetId !== "")).toBe(true);
+  });
+});
+
+/** 把第 1 轮已揭晓的这局再打两轮直到结算（回应不影响计分）。 */
+async function settle(w: World, gameId: string) {
+  for (let round = 2; round <= 3; round++) {
+    await passReveal(w, gameId);
+    await answer(w, gameId, w.host, "被困");
+    await answer(w, gameId, who(w, 0), "被困");
+    await answer(w, gameId, who(w, 1), "被困");
+    await w.t.games.idle();
+  }
+  await passReveal(w, gameId);
+}
+
+const expiresAtOf = (w: World, gameId: string) =>
+  w.t.database.db.get<{ n: number | null }>(sql`select expires_at as n from games where id = ${gameId}`)?.n ?? null;
+
+const quoteIn = (items: TimelineItem[], text: string) => {
+  const item = items.find((i) => i.kind === "text" && i.text === text);
+  return item?.kind === "text" ? item.gameQuote : undefined;
+};
+
+describe("过期和被隐藏的答案统一不外露（FEY-C-111）", () => {
+  it("对局过了回看期，群聊里的引用小卡只剩题名和占位，不给作者、原文和结局；回看期内照常", async () => {
+    const w = await world();
+    const { gameId, sen } = await revealedRound(w);
+    expect((await quote(w, who(w, 2), { gameId, answerId: sen }, "笑死")).statusCode).toBe(201);
+    await settle(w, gameId);
+    const expiresAt = expiresAtOf(w, gameId);
+    expect(expiresAt).not.toBeNull();
+
+    // 回看期最后一刻：引用、快照都照常，分数不变。
+    w.t.clock.now = new Date((expiresAt ?? 0) - 1);
+    const inside = quoteIn(await timeline(w, who(w, 1)), "笑死");
+    expect(inside).toMatchObject({
+      hidden: false,
+      expired: false,
+      author: { id: who(w, 0).userId, nickname: "阿森" },
+      text: "被困乙",
+      verdict: "stuck",
+      ending: "门没开。",
+    });
+    const snap = await snapshotOf(w, gameId, who(w, 1));
+    expect(answerIn(snap, sen)).toMatchObject({ user: { nickname: "阿森" }, text: "被困乙", hidden: false });
+    expect(snap.game?.report?.standings.map((s) => [s.user.nickname, s.score])).toEqual([
+      ["小乔", 1],
+      ["阿禾", 1],
+      ["阿森", 0],
+    ]);
+
+    // 到了回看期：面板 404，引用小卡也只剩占位。
+    w.t.clock.now = new Date(expiresAt ?? 0);
+    expect((await request(w, "GET", GAME_API_PATHS.game(w.groupId, gameId), who(w, 1))).statusCode).toBe(404);
+    for (const viewer of [w.host, ...w.members]) {
+      const items = await timeline(w, viewer);
+      expect(quoteIn(items, "笑死")).toEqual({
+        gameId,
+        roundId: expect.any(String),
+        roundNo: 1,
+        answerId: sen,
+        title: expect.any(String),
+        hidden: false,
+        expired: true,
+        author: null,
+        text: null,
+        verdict: null,
+        ending: null,
+      });
+      expect(JSON.stringify(items)).not.toContain("被困乙");
+      expect(JSON.stringify(items)).not.toContain("门没开。");
+    }
+    // 过了回看期也不能再引用。
+    expect((await quote(w, who(w, 2), { gameId, answerId: sen }, "再引用")).statusCode).toBe(404);
+  });
+
+  it("被隐藏的答案在快照里不带作者，排在本轮其余答案后面；引用小卡、战报也拿不到作者和正文；分数不变", async () => {
+    const w = await world();
+    const { gameId, sen, qiao, he } = await revealedRound(w);
+    const nan = who(w, 2);
+    await react(w, gameId, sen, nan, "😂");
+    expect((await quote(w, nan, { gameId, answerId: sen }, "笑死")).statusCode).toBe(201);
+    await settle(w, gameId);
+    const before = (await snapshotOf(w, gameId, w.host)).game;
+    expect(before?.report?.highlight?.answerId).toBe(sen);
+    // 隐藏前按座位：小乔、阿森、阿禾。
+    expect(before?.rounds[0]?.answers?.map((a) => a.id)).toEqual([qiao, sen, he]);
+
+    expect((await request(w, "POST", GAME_API_PATHS.answerHide(w.groupId, gameId, sen), w.host)).statusCode).toBe(200);
+    const senId = who(w, 0).userId;
+    for (const viewer of [w.host, ...w.members]) {
+      const game = (await snapshotOf(w, gameId, viewer)).game;
+      const answers = game?.rounds[0]?.answers ?? [];
+      // 没被隐藏的按座位在前，被隐藏的在后，不带作者。
+      expect(answers.map((a) => a.id)).toEqual([qiao, he, sen]);
+      const hidden = answerIn({ serverTime: "", game: game ?? null, me: null }, sen);
+      expect(hidden).toMatchObject({ user: null, hidden: true, text: null, ending: null, script: null, reactions: [] });
+      expect(JSON.stringify(hidden)).not.toContain(senId);
+      expect(JSON.stringify(hidden)).not.toContain("阿森");
+      // 战报：笑点不再给出，排名和分数照旧。
+      expect(game?.report?.highlight).toBeNull();
+      expect(game?.report?.standings).toEqual(before?.report?.standings);
+      expect(game?.seats.map((s) => s.score)).toEqual(before?.seats.map((s) => s.score));
+      expect(JSON.stringify(game)).not.toContain("被困乙");
+      // 引用小卡：只剩题名和占位。
+      const items = await timeline(w, viewer);
+      expect(quoteIn(items, "笑死")).toMatchObject({ hidden: true, expired: false, author: null, text: null });
+      expect(JSON.stringify(items)).not.toContain("被困乙");
+    }
+    // 别的答案照常带作者和正文。
+    const after = (await snapshotOf(w, gameId, nan)).game;
+    const firstRound = { serverTime: "", game: after ?? null, me: null };
+    expect(answerIn(firstRound, he)).toMatchObject({ user: { nickname: "阿禾" }, text: "脱身丙", hidden: false });
+    expect(answerIn(firstRound, qiao)).toMatchObject({ user: { nickname: "小乔" }, text: "脱身甲" });
   });
 });

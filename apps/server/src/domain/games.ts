@@ -1039,6 +1039,24 @@ function nicknames(q: Q, ids: readonly string[]): Map<string, AuthorRef> {
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
+type AnswerRow = typeof gameAnswers.$inferSelect;
+
+const isHiddenAnswer = (a: AnswerRow) => a.status === "submitted" && a.hiddenAt !== null;
+
+/**
+ * 一轮已揭晓答案的排列：没被隐藏的按座位；被隐藏的不带作者（FEY-C-111），排在后面并按答案编号排，
+ * 免得按座位顺序就能对出是谁的。
+ */
+function revealedOrder(seatNo: ReadonlyMap<string, number>) {
+  return (a: AnswerRow, b: AnswerRow) => {
+    const hiddenA = isHiddenAnswer(a);
+    const hiddenB = isHiddenAnswer(b);
+    if (hiddenA !== hiddenB) return hiddenA ? 1 : -1;
+    if (hiddenA) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    return (seatNo.get(a.userId) ?? 0) - (seatNo.get(b.userId) ?? 0);
+  };
+}
+
 /**
  * 某个人看到的对局快照（gameId 为 null 时取本群进行中的那一局，没有就是 game=null）。
  * 只下发已经开始的轮次；答案、判定、结局、演绎剧本和出场顺序只在本轮揭晓后下发；揭晓前本人只拿得到自己的回执，别人只看到交没交。
@@ -1114,27 +1132,25 @@ export function getGameSnapshot(
     const mine = answers.filter((a) => a.roundId === r.id && a.status !== "withdrawn");
     const revealed: GameRevealedAnswer[] | null =
       r.status === "revealed"
-        ? mine
-            .sort((a, b) => (seatNo.get(a.userId) ?? 0) - (seatNo.get(b.userId) ?? 0))
-            .map((a) => {
-              const skipped = a.status === "skipped";
-              // 被群创建者隐藏的（FEY-C-105）：答案、结局、剧本都不下发，判定和得分照旧。
-              const hidden = !skipped && a.hiddenAt !== null;
-              const shown = !skipped && !hidden;
-              return {
-                id: a.id,
-                user: ref(a.userId),
-                status: skipped ? "skipped" : "submitted",
-                text: shown ? a.text : null,
-                verdict: skipped ? null : a.verdict,
-                ending: shown ? a.ending : null,
-                // 升级前揭晓的答案没有剧本，按判定给兜底的。
-                script: !shown || !a.verdict ? null : (a.script ?? fallbackScript(a.verdict)),
-                score: a.score,
-                hidden,
-                reactions: shown ? (reactionsOf.get(a.id) ?? emptyReactions()) : [],
-              };
-            })
+        ? mine.sort(revealedOrder(seatNo)).map((a) => {
+            const skipped = a.status === "skipped";
+            // 被群创建者隐藏的（FEY-C-105）：作者（FEY-C-111）、答案、结局、剧本都不下发，判定和得分照旧。
+            const hidden = isHiddenAnswer(a);
+            const shown = !skipped && !hidden;
+            return {
+              id: a.id,
+              user: hidden ? null : ref(a.userId),
+              status: skipped ? "skipped" : "submitted",
+              text: shown ? a.text : null,
+              verdict: skipped ? null : a.verdict,
+              ending: shown ? a.ending : null,
+              // 升级前揭晓的答案没有剧本，按判定给兜底的。
+              script: !shown || !a.verdict ? null : (a.script ?? fallbackScript(a.verdict)),
+              score: a.score,
+              hidden,
+              reactions: shown ? (reactionsOf.get(a.id) ?? emptyReactions()) : [],
+            };
+          })
         : null;
     const plan = r.status === "revealed" ? r.revealPlan : null;
     const reveal: GameRevealPlan | null =

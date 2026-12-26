@@ -42,6 +42,9 @@ export function useGameToast(): [ReactNode, ShowToast] {
 
 const VERDICT_WORD: Record<GameVerdict, string> = { escaped: "脱身", stuck: "被困" };
 
+/** 对局过了回看期的引用小卡只写这句（FEY-C-111），样式和被隐藏的占位一样。 */
+export const GAME_QUOTE_EXPIRED = "已过回看期";
+
 /** 群聊里引用小卡、输入栏引用条要用的内容。 */
 export function quoteOf(gameId: string, round: GameRoundInfo, answer: GameRevealedAnswer): GameQuote {
   return {
@@ -51,6 +54,7 @@ export function quoteOf(gameId: string, round: GameRoundInfo, answer: GameReveal
     answerId: answer.id,
     title: round.scenario.title,
     hidden: false,
+    expired: false,
     author: answer.user,
     text: answer.text,
     verdict: answer.verdict,
@@ -103,8 +107,9 @@ export function AnswerCard({
     const timer = window.setTimeout(() => setRing(false), FOCUS_RING_MS);
     return () => window.clearTimeout(timer);
   }, [focused]);
-  if (answer.hidden) return <HiddenAnswer ref={box} focused={focused} answerId={answer.id} />;
-  const mine = answer.user.id === meId;
+  const { user } = answer;
+  if (answer.hidden || !user) return <HiddenAnswer ref={box} focused={focused} answerId={answer.id} />;
+  const mine = user.id === meId;
   return (
     <article
       ref={box}
@@ -115,8 +120,8 @@ export function AnswerCard({
       data-ring={(focused && ring) || undefined}
     >
       <div className="game-answer-card__who">
-        <Avatar name={answer.user.nickname} id={answer.user.id} me={mine} size="card" />
-        <span className="game-answer-card__name">{answer.user.nickname}</span>
+        <Avatar name={user.nickname} id={user.id} me={mine} size="card" />
+        <span className="game-answer-card__name">{user.nickname}</span>
         {verdict}
       </div>
       {answer.text ? <p className="game-answer-card__text">{answer.text}</p> : null}
@@ -238,7 +243,7 @@ function AnswerActions({ held, round, answer }: { held: HeldGame; round: GameRou
   };
 
   const items: MenuItem[] = [
-    ...(answer.user.id !== meId
+    ...(answer.user && answer.user.id !== meId
       ? [
           {
             key: "answer",
@@ -352,10 +357,21 @@ export function HighlightCard({ highlight, onOpen }: { highlight: GameHighlight;
 /**
  * 气泡上方贴着的引用小卡：左边 3 的主色竖线、“这关怎么过？ · 失物招领处”、“阿森：答案”、结局；点了打开面板定位到那一轮那一条。
  * 原答案被隐藏后变灰竖线和“这条内容已被隐藏”，不再显示副本。
+ * 对局过了回看期（FEY-C-111）也是灰竖线和“已过回看期”，面板已经打不开，所以点不了。
  */
 export function GameQuoteCard({ quote }: { quote: GameQuote }) {
   const { openPanel } = useContext(GameUiContext);
   const verdict = quote.verdict ? `${VERDICT_WORD[quote.verdict]}。` : "";
+  if (quote.expired)
+    return (
+      <div className="game-quote" data-hidden data-expired>
+        <span className="game-quote__label">
+          <GameQuoteMark />
+          {GAME_NAME} · {quote.title}
+        </span>
+        <span className="game-quote__text">{GAME_QUOTE_EXPIRED}</span>
+      </div>
+    );
   return (
     <button
       type="button"

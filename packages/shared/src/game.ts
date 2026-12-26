@@ -140,7 +140,10 @@ export interface GameQuoteRef {
   answerId: string;
 }
 
-/** 群聊消息上挂着的引用小卡：题名、作者、答案和结局；hidden 时 author、text、verdict、ending 都为空。 */
+/**
+ * 群聊消息上挂着的引用小卡：题名、作者、答案和结局。
+ * hidden（原答案被群创建者隐藏）或 expired（对局过了回看期，FEY-C-111）时 author、text、verdict、ending 都为空，只显示占位。
+ */
 export interface GameQuote {
   gameId: string;
   roundId: string;
@@ -148,6 +151,8 @@ export interface GameQuote {
   answerId: string;
   title: string;
   hidden: boolean;
+  /** 对局过了回看期：和面板、单条答案接口一样按“不存在”处理，不给原文和结局。 */
+  expired: boolean;
   author: AuthorRef | null;
   text: string | null;
   verdict: GameVerdict | null;
@@ -258,11 +263,13 @@ export interface GameScript {
 
 /**
  * 已揭晓的一份答案。跳过的 text、verdict、ending、script 都为空，得 0 分。
- * 被群创建者隐藏的（hidden）text、ending、script 都为空，没有回应，判定和得分照旧（不重算分数）。
+ * 被群创建者隐藏的（hidden）user、text、ending、script 都为空，没有回应，判定和得分照旧（不重算分数）；
+ * 为了不按座位顺序对出作者，被隐藏的排在本轮其余答案后面（FEY-C-111）。
  */
 export interface GameRevealedAnswer {
   id: string;
-  user: AuthorRef;
+  /** 作者；被隐藏的为空（FEY-C-111）。 */
+  user: AuthorRef | null;
   status: "submitted" | "skipped";
   text: string | null;
   verdict: GameVerdict | null;

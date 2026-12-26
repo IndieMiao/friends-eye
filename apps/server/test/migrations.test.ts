@@ -608,7 +608,7 @@ describe("一批照片的迁移（FEY-C-87）", () => {
 
     const upgraded = openDatabase(path);
     expect(() => runMigrations(upgraded.db)).not.toThrow();
-    const { items } = listTimeline(upgraded.db, "g1", "u1", { limit: 10 });
+    const { items } = listTimeline(upgraded.db, "g1", "u1", { limit: 10 }, new Date());
     expect(items).toMatchObject([
       {
         kind: "photo",
@@ -658,7 +658,7 @@ describe("群活动对局的迁移（FEY-C-100）", () => {
 
     const upgraded = openDatabase(path);
     expect(() => runMigrations(upgraded.db)).not.toThrow();
-    const { items } = listTimeline(upgraded.db, "g1", "u1", { limit: 10 });
+    const { items } = listTimeline(upgraded.db, "g1", "u1", { limit: 10 }, new Date());
     expect(items.map((item) => item.kind)).toEqual(["text", "notice"]);
     upgraded.close();
 

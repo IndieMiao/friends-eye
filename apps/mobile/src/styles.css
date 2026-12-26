@@ -4382,8 +4382,13 @@ body:has(.press-veil) .shell .shell__main {
   background: var(--color-accent);
 }
 
-.game-quote:active {
+button.game-quote:active {
   background: var(--color-surface-pressed);
+}
+
+/* 过了回看期的引用小卡点不了（FEY-C-111） */
+.game-quote[data-expired] {
+  cursor: default;
 }
 
 .game-quote__label {

@@ -360,7 +360,7 @@ describe("揭晓时长按人数算（设计说明第 S.1 节）", () => {
       const gameId = await startedGame(w);
       await playRound(w, gameId, ["甲", "乙", "丙"]);
       const round = (await snapshotOf(w, gameId)).game?.rounds[0];
-      const bySeat = new Map(round?.answers?.map((a) => [a.id, a.user.nickname]));
+      const bySeat = new Map(round?.answers?.map((a) => [a.id, a.user?.nickname]));
       orders.push((round?.reveal?.order ?? []).map((id) => bySeat.get(id)).join(","));
       await t?.close();
       t = undefined;

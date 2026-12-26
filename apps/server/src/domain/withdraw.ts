@@ -63,7 +63,7 @@ function withdrawOwnMessage(
       // 系统提示（改群名）不是消息，撤不回（FEY-C-88）。
       if (row.notice !== null) throw forbidden();
       markMessageWithdrawn(tx, row.id, user.id, "author", now);
-      return { item: getTimelineItem(tx, row.id, user.id), removedPhotoId: row.photoId };
+      return { item: getTimelineItem(tx, row.id, user.id, now), removedPhotoId: row.photoId };
     },
     { behavior: "immediate" },
   );

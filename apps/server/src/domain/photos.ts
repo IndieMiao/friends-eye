@@ -38,9 +38,9 @@ export interface PhotoUpload {
 }
 
 /** 已经存在的同 clientId 照片；顺带确认还是成员。 */
-export function existingPhotoPost(db: Db, groupId: string, user: UserRow, clientId: string | undefined) {
+export function existingPhotoPost(db: Db, groupId: string, user: UserRow, clientId: string | undefined, now: Date) {
   requireJoinedAt(db, groupId, user.id);
-  return clientId === undefined ? null : findByClientId(db, groupId, user.id, clientId);
+  return clientId === undefined ? null : findByClientId(db, groupId, user.id, clientId, now);
 }
 
 /**
@@ -57,7 +57,7 @@ export async function postPhoto(
   now: () => Date,
 ): Promise<Created<TimelineItem>> {
   const caption = cleanCaption(upload.caption);
-  const before = existingPhotoPost(db, groupId, user, upload.clientId);
+  const before = existingPhotoPost(db, groupId, user, upload.clientId, now());
   if (before) return { value: before, created: false };
 
   const processed = await processImage(upload.image, limits);
@@ -70,7 +70,7 @@ export async function postPhoto(
         // 处理图片期间可能被移出群，或者同一个 clientId 的另一次请求先写进去了。
         requireJoinedAt(tx, groupId, user.id);
         if (upload.clientId !== undefined) {
-          const existing = findByClientId(tx, groupId, user.id, upload.clientId);
+          const existing = findByClientId(tx, groupId, user.id, upload.clientId, now());
           if (existing) return { value: existing, created: false };
         }
         const createdAt = now();
@@ -99,7 +99,7 @@ export async function postPhoto(
             createdAt,
           })
           .run();
-        return { value: getTimelineItem(tx, messageId, user.id), created: true };
+        return { value: getTimelineItem(tx, messageId, user.id, createdAt), created: true };
       },
       { behavior: "immediate" },
     );
@@ -208,7 +208,7 @@ export function postPhotoBatch(
     (tx) => {
       requireJoinedAt(tx, groupId, user.id);
       if (input.clientId !== undefined) {
-        const existing = findByClientId(tx, groupId, user.id, input.clientId);
+        const existing = findByClientId(tx, groupId, user.id, input.clientId, now);
         if (existing) return { value: existing, created: false };
       }
       const rows = tx
@@ -263,7 +263,7 @@ export function postPhotoBatch(
           createdAt: now,
         })
         .run();
-      return { value: getTimelineItem(tx, messageId, user.id), created: true };
+      return { value: getTimelineItem(tx, messageId, user.id, now), created: true };
     },
     { behavior: "immediate" },
   );

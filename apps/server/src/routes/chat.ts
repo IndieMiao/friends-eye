@@ -135,9 +135,10 @@ export function registerChatRoutes(app: FastifyInstance, ctx: RouteContext): voi
       },
     },
     async (request): Promise<TimelineResponse> => {
-      const { user } = requireSession(db, request, ctx.now());
+      const now = ctx.now();
+      const { user } = requireSession(db, request, now);
       const { before, after, limit = CHAT_DEFAULTS.pageSize } = request.query;
-      return listTimeline(db, request.params.groupId, user.id, { before, after, limit });
+      return listTimeline(db, request.params.groupId, user.id, { before, after, limit }, now);
     },
   );
 

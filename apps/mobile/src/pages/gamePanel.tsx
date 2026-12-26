@@ -154,7 +154,11 @@ export function GamePanel({
         const cue = cueAt(current, clock);
         subtitle = `${roundLabel} · ${cueLabel(cue, castOf(current).length)}`;
         right = (
-          <CastRow seats={castSeats(current)} meId={meId} current={cue.part === "turn" ? cue.answer.user.id : null} />
+          <CastRow
+            seats={castSeats(current)}
+            meId={meId}
+            current={cue.part === "turn" ? (cue.answer.user?.id ?? null) : null}
+          />
         );
         body = <PerformanceBody held={held} round={current} clock={clock} cue={cue} />;
         foot = (
@@ -357,14 +361,11 @@ function CastRow({
   );
 }
 
+/** 右上角的出场名单；被隐藏的不带作者（FEY-C-111），不列出来。 */
 function castSeats(round: GameRoundInfo): GameSeat[] {
-  return castOf(round).map((answer, index) => ({
-    user: answer.user,
-    seatNo: index + 1,
-    status: "joined",
-    score: 0,
-    answered: true,
-  }));
+  return castOf(round).flatMap((answer, index) =>
+    answer.user ? [{ user: answer.user, seatNo: index + 1, status: "joined" as const, score: 0, answered: true }] : [],
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -735,8 +736,12 @@ function PerformanceBody({
     caption = (
       <div className="game-turn">
         <div className="game-turn__who">
-          <Avatar name={answer.user.nickname} id={answer.user.id} me={answer.user.id === meId} size="s" />
-          <span className="game-turn__name">{answer.user.nickname}</span>
+          {answer.user ? (
+            <>
+              <Avatar name={answer.user.nickname} id={answer.user.id} me={answer.user.id === meId} size="s" />
+              <span className="game-turn__name">{answer.user.nickname}</span>
+            </>
+          ) : null}
           {finale || reduced ? <VerdictChip answer={answer} /> : null}
         </div>
         {/* 念办法：逐字出现，底色和总览里的答案卡一样，不带光标（FEY-C-99#71 b 条） */}
@@ -759,8 +764,14 @@ function PerformanceBody({
       <ul className="game-results">
         {castOf(round).map((answer) => (
           <li key={answer.id} className="game-results__row">
-            <Avatar name={answer.user.nickname} id={answer.user.id} me={answer.user.id === meId} size="s" />
-            <span className="game-results__name">{answer.user.nickname}</span>
+            {answer.user ? (
+              <>
+                <Avatar name={answer.user.nickname} id={answer.user.id} me={answer.user.id === meId} size="s" />
+                <span className="game-results__name">{answer.user.nickname}</span>
+              </>
+            ) : (
+              <span className="game-results__name">这条内容已被隐藏</span>
+            )}
             <VerdictChip answer={answer} />
           </li>
         ))}
@@ -828,9 +839,12 @@ function RoundOverview({
     );
   }
   const answers = round.answers ?? [];
-  const answered = new Set(answers.map((answer) => answer.user.id));
-  // 截止时没交的（不在答案里）标“超时”，退出的标“已退出”
-  const missingSeats = round.status === "revealed" ? game.seats.filter((seat) => !answered.has(seat.user.id)) : [];
+  const answered = new Set(answers.flatMap((answer) => (answer.user ? [answer.user.id] : [])));
+  // 截止时没交的（不在答案里）标“超时”，退出的标“已退出”。
+  // 有被隐藏的答案时不带作者（FEY-C-111），分不出谁没交、谁是被隐藏的那位，这一轮就不列。
+  const anyHidden = answers.some((answer) => answer.user === null);
+  const missingSeats =
+    round.status === "revealed" && !anyHidden ? game.seats.filter((seat) => !answered.has(seat.user.id)) : [];
   return (
     <>
       {onReplay ? (
@@ -890,7 +904,7 @@ function RoundOverview({
 function roundMarks(game: GameState, userId: string): ("escaped" | "stuck" | "none")[] {
   return Array.from({ length: game.rules.rounds }, (_, index) => {
     const round = game.rounds.find((candidate) => candidate.roundNo === index + 1);
-    const answer = round?.answers?.find((candidate) => candidate.user.id === userId);
+    const answer = round?.answers?.find((candidate) => candidate.user?.id === userId);
     if (!answer || answer.status === "skipped" || !answer.verdict) return "none";
     return answer.verdict;
   });
