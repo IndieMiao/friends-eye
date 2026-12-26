@@ -163,9 +163,13 @@ export function useGamePolling(groupId: string, panelGameId: string | null): voi
     if (panelGameId) void loadGame(groupId, panelGameId);
     else void loadGroupGame(groupId);
   }, [groupId, panelGameId]);
+  // 面板开着的是已经结束的一局（看完整战报）：读一次就够了，不再 2 秒轮询一个不会再变的快照（V-186 建议）。
+  const panelHeld = useGame(panelGameId);
+  const panelEnded = panelHeld !== null && !isActive(panelHeld.game);
   useEffect(() => {
     // 进群、打开面板、收起面板时都先读一次实时状态，再按各自的间隔读。
     read();
+    if (panelEnded) return;
     const timer = window.setInterval(read, panelGameId ? GAME_PANEL_POLL_MS : CHAT_POLL_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") read();
@@ -175,7 +179,7 @@ export function useGamePolling(groupId: string, panelGameId: string | null): voi
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [read, panelGameId]);
+  }, [read, panelGameId, panelEnded]);
 
   // 面板收起时，到截止时间读一次：报名卡、活动条跟上阶段变化。
   useEffect(() => {

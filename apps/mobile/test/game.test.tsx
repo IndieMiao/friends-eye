@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { burstVisible, burstWords, cueAt, typedLength } from "../src/pages/gameReveal.js";
+import { planBlocking, type StageActor } from "../src/pages/gameStage.js";
 import { stageActors } from "../src/pages/gameStageView.js";
 import { durationRangeText, durationText, gameSeconds } from "../src/pages/gameText.js";
 import { draftKeys, readDraft, writeDraft } from "../src/state/drafts.js";
@@ -223,8 +224,59 @@ describe("演绎时间表和剧本（方案 A）", () => {
     expect(typedLength("一二三四五六", 6 * 0.37, 6)).toBe(6);
     expect(burstWords("小禾、禾苗、睡神、路痴、话痨、夜猫")).toHaveLength(6);
     expect(burstWords("打给阿森")).toEqual([]);
+    // 带逗号的普通台词、两段的不拆
+    expect(burstWords("喂，开门")).toEqual([]);
+    expect(burstWords("先敲门，再大喊救命，然后等着")).toEqual([]);
     for (let k = 0; k < 3; k += 0.05) expect(burstVisible(8, k).length).toBeLessThanOrEqual(4);
     expect(burstVisible(8, 1.9)).toEqual([4, 5, 6, 7]);
+  });
+});
+
+describe("舞台走位不叠人（V-187）", () => {
+  const actor = (key: string, finale: StageActor["script"]["finale"], prop: string | null = "door"): StageActor => ({
+    key,
+    initial: key,
+    tone: "--color-avatar-1",
+    verdict: ["exit_door", "carried_out", "slip_out", "disguise_walk"].includes(finale) ? "escaped" : "stuck",
+    script: { beats: [{ actor: "self", action: "walk_to", prop, line: "走向门口" }], finale },
+  });
+
+  it("被困留在台上的人让开门口、彼此错开；后上场的人走位避开他们", () => {
+    const actors = [
+      actor("笼", "caged"),
+      actor("出", "exit_door"),
+      actor("睡", "fall_asleep"),
+      actor("挡", "door_refuse"),
+      actor("回", "loop_back"),
+      actor("再", "exit_door"),
+      actor("柜", "caged", "radio"),
+      actor("又", "caged", "radio"),
+    ];
+    const plan = planBlocking(actors, SCENARIO.stage.props);
+    const rests = plan.flatMap((item) => (item.rest ? [item.rest] : []));
+    expect(rests).toHaveLength(6);
+    // 留下的人不站在门口（门口 318，留两个身位），彼此不叠；睡倒的是横躺着的，半宽 36
+    const half = (index: number) => (actors[index]?.script.finale === "fall_asleep" ? 36 : 15);
+    const taken = plan.flatMap((item, index) => (item.rest ? [{ ...item.rest, half: half(index) }] : []));
+    for (const rest of rests) expect(rest.x).toBeLessThanOrEqual(318 - 60);
+    const bows = plan.flatMap((item) => (item.bow ? [{ ...item.bow, half: 15 }] : []));
+    expect(bows).toHaveLength(2);
+    const all = [...taken, ...bows];
+    for (const [i, a] of all.entries())
+      for (const b of all.slice(i + 1))
+        expect(Math.abs(a.x - b.x) >= a.half + b.half || Math.abs(a.y - b.y) >= 40, JSON.stringify([a, b])).toBe(true);
+    // 后上场的人每一拍站的位置都不和已经留下的人叠在一起
+    plan.forEach((item, index) => {
+      const earlier = plan.slice(0, index).flatMap((other) => (other.rest ? [other.rest] : []));
+      for (const point of item.path)
+        for (const rest of earlier)
+          expect(Math.abs(point.x - rest.x) >= 30 || Math.abs(point.y - rest.y) >= 40, `${actors[index]?.key}`).toBe(
+            true,
+          );
+    });
+    // 脱身的人仍然走到门口出门
+    expect(plan[1]?.path.at(-1)).toEqual({ x: 318, y: 272 });
+    expect(plan[5]?.path.at(-1)).toEqual({ x: 318, y: 272 });
   });
 });
 
@@ -634,5 +686,72 @@ describe("结算（W22、W23）", () => {
     ]);
     fireEvent.click(within(panel).getByRole("button", { name: "再来一局" }));
     await waitFor(() => expect(server.calls.some((call) => call.key === "POST /api/groups/g1/game")).toBe(true));
+  });
+});
+
+describe("已结束的对局、卡片变高（V-186、V-187）", () => {
+  const cancelled = game({ phase: "cancelled", revision: 4, deadlineAt: null, endedAt: iso(-5) });
+  const routes = () => ({
+    "GET /api/groups/g1": GROUP,
+    "GET /api/me": { body: ANAN },
+    "GET /api/groups/g1/messages": timeline(INVITE),
+    "GET /api/groups/g1/game": { body: snap(null, null) },
+    "GET /api/groups/g1/games/game1": { body: snap(cancelled, SPECTATOR) },
+  });
+
+  it("面板打开的是已经结束的一局：读到以后不再每 2 秒轮询", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const server = fakeServer(routes() as never);
+      openGroup();
+      const card = await screen.findByRole("region", { name: "这关怎么过？" });
+      await within(card).findByText("已取消");
+      fireEvent.click(within(card).getByRole("button", { name: "打开这关怎么过？" }));
+      const panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
+      expect(within(panel).getAllByText("小乔取消了这局").length).toBeGreaterThan(0);
+      const reads = () => server.calls.filter((call) => call.key === "GET /api/groups/g1/games/game1").length;
+      const before = reads();
+      await act(async () => {
+        vi.advanceTimersByTime(GAME_PANEL_POLL_MS * 5);
+      });
+      expect(reads()).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("停在最下面时，群活动卡片读到快照变高了也接着滚到最下面；往上翻着的不动", async () => {
+    const observed: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observed.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    fakeServer(routes() as never);
+    openGroup();
+    await screen.findByRole("region", { name: "这关怎么过？" });
+    expect(observed.length).toBeGreaterThan(0);
+    const scrollTo = vi.mocked(window.scrollTo);
+    scrollTo.mockClear();
+    act(() => {
+      for (const callback of observed) callback();
+    });
+    expect(scrollTo).toHaveBeenCalled();
+    // 往上翻了：不再拉回最下面
+    Object.defineProperty(document.documentElement, "scrollHeight", { value: 5000, configurable: true });
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    scrollTo.mockClear();
+    act(() => {
+      for (const callback of observed) callback();
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    Reflect.deleteProperty(document.documentElement, "scrollHeight");
   });
 });

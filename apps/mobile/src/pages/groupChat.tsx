@@ -15,6 +15,7 @@ import {
   type ComponentType,
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -276,6 +277,19 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
     const item = element ? items.find((candidate) => candidate.id === element.dataset.itemId) : undefined;
     saveViewAnchor(groupId, "timeline", item ? { itemId: item.id, createdAt: item.createdAt } : null);
   }, loaded);
+  // 停在最下面时，后读到内容的群活动卡片变高了也接着停在最下面（V-187）：内容变高不触发滚动事件，
+  // 所以按最后一次滚动时在不在底部算；第一次读到时滚到底算在底部。
+  const pinned = useRef(true);
+  useEffect(() => {
+    const onScroll = () => {
+      pinned.current = isAtEnd();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  const keepAtEnd = useCallback(() => {
+    if (pinned.current) scrollToEnd();
+  }, []);
   // 发出新内容、或者没发出去时滚到最底下，让原位的状态和“重试”看得见。
   const pendingKey = pending.map((entry) => `${entry.clientId}:${entry.status}`).join(",");
   useEffect(() => {
@@ -361,7 +375,7 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
               </PhotoPost>,
             ];
           }
-          if (item.kind === "game") return [time, <GameTimelineCard key={item.id} item={item} />];
+          if (item.kind === "game") return [time, <GameTimelineCard key={item.id} item={item} onResize={keepAtEnd} />];
           if (item.kind === "notice")
             return [
               time,

@@ -335,17 +335,100 @@ function benchSpot(index: number, count: number): { x: number; y: number } {
 
 const ESCAPED_FINALES: readonly GameFinale[] = ["exit_door", "carried_out", "slip_out", "disguise_walk"];
 
+const isEscaped = (actor: StageActor) => actor.verdict === "escaped" || ESCAPED_FINALES.includes(actor.script.finale);
+
 /** 同一个位置停了几个人时按出场顺序左右错开（每人 28）。 */
 const spread = (index: number) => ((index % 4) - 1.5) * 28;
 
-/** 结局之后停在哪（被困的人留在舞台上，按出场顺序错开，不叠在一起）。 */
-function restingPose(actor: StageActor, from: { x: number; y: number }, index: number): Pose {
+type Point = { x: number; y: number };
+
+/**
+ * 每位演员的走位，按出场顺序排好（FEY-C-101 V-187）：被困后留在台上的人（笼子、睡着、被门挡回）占住一个位置，
+ * 后上场的人走位避开这些位置，留下的人也不站在门口，脱身的人出门时不会和他们叠在一起。
+ */
+interface Blocking {
+  /** 每拍开始时的位置，最后一项是结局开始时的位置。 */
+  path: Point[];
+  /** 结局后留在地上的位置；脱身离场、被贴上货架的为 null。 */
+  rest: Point | null;
+  /** 脱身的人谢幕时回到门口站在哪（被困的为 null）。 */
+  bow: Point | null;
+}
+
+/** 和已经留在台上的人相距多少以内算叠在一起（一个纸片小人宽 30、头到脚约 60）。 */
+const CLEAR_X = 30;
+const CLEAR_Y = 40;
+
+/** 留在台上的人最靠右站到哪：门口这两个身位留给出门的人。 */
+const STAY_MAX_X = DOOR_SPOT.x - CLEAR_X * 2;
+
+/** 台上占着的一块：站着的半宽 15，睡倒（横躺）的半宽 36。 */
+interface Taken extends Point {
+  half: number;
+}
+
+const STAND_HALF = CLEAR_X / 2;
+const LYING_HALF = 36;
+
+/** 台上从哪到哪能站人（左边是长凳那头，右边是门口）。 */
+const FLOOR_MIN_X = 40;
+/** 地上站满时退到前排（离观众近一排）。 */
+const FRONT_ROW_Y = 318;
+
+/**
+ * 找离 p 最近、不和 occupied 里任何人叠着的位置：同一排里从近到远每 6 试一次，不超过 maxX；
+ * 这一排站满了就到前排找。half 是自己的半宽。
+ */
+function clearOf(p: Point, occupied: readonly Taken[], maxX: number = DOOR_SPOT.x, half = STAND_HALF): Point {
+  const free = (x: number, y: number) =>
+    occupied.every((o) => Math.abs(o.x - x) >= o.half + half || Math.abs(o.y - y) >= CLEAR_Y);
+  for (const y of [p.y, FRONT_ROW_Y]) {
+    const from = clamp(p.x, FLOOR_MIN_X, maxX);
+    for (let d = 0; d <= maxX - FLOOR_MIN_X; d += 6) {
+      for (const x of [from - d, from + d]) if (x >= FLOOR_MIN_X && x <= maxX && free(x, y)) return { x, y };
+    }
+  }
+  return p;
+}
+
+const STAY_FINALES: readonly GameFinale[] = ["caged", "fall_asleep", "door_refuse", "loop_back"];
+
+export function planBlocking(actors: readonly StageActor[], props: readonly GameProp[]): Blocking[] {
+  const spots = propSpots(props);
+  const occupied: Taken[] = [];
+  const plans = actors.map((actor, index) => {
+    const path = beatPath(actor, spots).map((point) => clearOf(point, occupied));
+    const end = path.at(-1) ?? CENTER;
+    const finale = actor.script.finale;
+    const half = finale === "fall_asleep" ? LYING_HALF : STAND_HALF;
+    let rest: Point | null = null;
+    if (finale === "caged" || finale === "fall_asleep") {
+      // 原地被困；站在门口的让到门边，门口留给后面要出门的人
+      rest = clearOf({ x: Math.min(end.x, STAY_MAX_X), y: end.y }, occupied, STAY_MAX_X - (half - STAND_HALF), half);
+    } else if (STAY_FINALES.includes(finale)) {
+      rest = clearOf({ x: CENTER.x + spread(index), y: CENTER.y }, occupied, STAY_MAX_X);
+    }
+    if (rest) occupied.push({ ...rest, half });
+    return { path, rest, bow: null as Point | null, escaped: isEscaped(actor) };
+  });
+  // 谢幕：脱身的人从门口往左排开，避开留在台上的人
+  for (const plan of plans) {
+    if (!plan.escaped) continue;
+    plan.bow = clearOf({ x: DOOR_SPOT.x - 18, y: 284 }, occupied);
+    occupied.push({ ...plan.bow, half: STAND_HALF });
+  }
+  return plans.map(({ path, rest, bow }) => ({ path, rest, bow }));
+}
+
+/** 结局之后停在哪（被困的人留在舞台上自己的位置，不和别人叠在一起）。 */
+function restingPose(actor: StageActor, blocking: Blocking, index: number): Pose {
   const finale = actor.script.finale;
   if (finale === "tagged_shelf") return { ...restPose(SHELF_TOP.x + spread(index) * 0.9, SHELF_TOP.y), tag: true };
-  if (finale === "caged") return { ...restPose(from.x, from.y), cage: 1 };
-  if (finale === "fall_asleep") return { ...restPose(from.x, from.y), lying: true };
-  if (finale === "door_refuse" || finale === "loop_back") return restPose(CENTER.x + spread(index), CENTER.y);
-  return { ...restPose(from.x, from.y), gone: true, alpha: 0 };
+  const at = blocking.rest ?? blocking.path.at(-1) ?? CENTER;
+  if (finale === "caged") return { ...restPose(at.x, at.y), cage: 1 };
+  if (finale === "fall_asleep") return { ...restPose(at.x, at.y), lying: true };
+  if (blocking.rest) return restPose(at.x, at.y);
+  return { ...restPose(at.x, at.y), gone: true, alpha: 0 };
 }
 
 interface Timing {
@@ -390,6 +473,7 @@ function actorPose(
   t: number,
   timing: Timing,
   spots: readonly PropSpot[],
+  blocking: Blocking,
   fx: SetEffects,
   reduced: boolean,
 ): { pose: Pose; helper: HelperPose | null; burst: Burst | null; stamp: { k: number; ok: boolean } | null } {
@@ -397,9 +481,8 @@ function actorPose(
   const s0 = turnStart(timing, index);
   const per = timing.turn;
   const lt = t - s0;
-  const path = beatPath(actor, spots);
-  const end = path.at(-1) ?? CENTER;
-  const escaped = actor.verdict === "escaped" || ESCAPED_FINALES.includes(actor.script.finale);
+  const { path } = blocking;
+  const escaped = isEscaped(actor);
   if (lt < 0) return { pose: restPose(home.x, home.y), helper: null, burst: null, stamp: null };
   if (lt >= per) {
     // 谢幕：脱身的人回到门口
@@ -407,13 +490,17 @@ function actorPose(
     if (escaped && t >= closeAt) {
       const k = reduced ? 1 : clamp((t - closeAt) / 0.5);
       return {
-        pose: { ...restPose(300 - index * 22, 284), alpha: k, hop: Math.abs(Math.sin(k * Math.PI * 2)) * 4 },
+        pose: {
+          ...restPose(blocking.bow?.x ?? DOOR_SPOT.x, blocking.bow?.y ?? 284),
+          alpha: k,
+          hop: Math.abs(Math.sin(k * Math.PI * 2)) * 4,
+        },
         helper: null,
         burst: null,
         stamp: null,
       };
     }
-    return { pose: restingPose(actor, end, index), helper: null, burst: null, stamp: null };
+    return { pose: restingPose(actor, blocking, index), helper: null, burst: null, stamp: null };
   }
 
   const pose = restPose(CENTER.x, CENTER.y);
@@ -426,7 +513,7 @@ function actorPose(
 
   // 减少动态效果：不走位，直接停在结局那一刻，文字一次给全。
   if (reduced) {
-    const rest = restingPose(actor, end, index);
+    const rest = restingPose(actor, blocking, index);
     const finalBeat = actor.script.beats.at(-1);
     return {
       pose: {
@@ -532,11 +619,19 @@ function actorPose(
   } else if (finale === "door_refuse" || finale === "loop_back") {
     const go = ease(clamp(k / 0.35));
     const out = lerp(at.x, DOOR_SPOT.x, go);
-    pose.x = lerp(out, CENTER.x + spread(index), k2);
-    pose.y = lerp(lerp(at.y, DOOR_SPOT.y, go), CENTER.y, k2);
+    const back = blocking.rest ?? CENTER;
+    pose.x = lerp(out, back.x, k2);
+    pose.y = lerp(lerp(at.y, DOOR_SPOT.y, go), back.y, k2);
     if (finale === "door_refuse") fx.doorShake = k < 0.4;
     else pose.alpha = k < 0.35 ? 1 - go * 0.6 : 0.4 + k2 * 0.6;
-  } else if (finale === "caged") {
+  } else if (finale === "caged" || finale === "fall_asleep") {
+    // 先让到自己留下的位置（门口让开），再关笼子或睡倒
+    const stay = blocking.rest ?? at;
+    const side = ease(clamp(k / 0.3));
+    pose.x = lerp(at.x, stay.x, side);
+    pose.y = lerp(at.y, stay.y, side);
+  }
+  if (finale === "caged") {
     pose.cage = clamp((k - 0.3) / 0.3);
   } else if (finale === "fall_asleep") {
     pose.lying = k > 0.4;
@@ -644,7 +739,9 @@ function drawBurst(ctx: Ctx, p: StagePalette, burst: Burst) {
     const age = burst.k - wordIndex * BURST_STEP_SECONDS;
     const pop = clamp(age / 0.12);
     const angle = -Math.PI * 0.85 + (slot * (Math.PI * 0.7)) / 3;
-    const x = clamp(burst.x + Math.cos(angle) * 70, 30, STAGE_W - 30);
+    // 弧心收进画面里，走到门口、货架边时气泡也不挤在一边（V-187 建议）
+    const cx = clamp(burst.x, 100, STAGE_W - 100);
+    const x = cx + Math.cos(angle) * 70;
     const y = Math.max(16, burst.y + Math.sin(angle) * 34);
     ctx.save();
     ctx.globalAlpha = pop;
@@ -721,10 +818,20 @@ export function drawStage(ctx: Ctx, p: StagePalette, frame: StageFrame): void {
     return;
   }
   const t = frame.t ?? 0;
+  const blocking = planBlocking(frame.actors, frame.props);
   const posed = frame.actors.map((actor, index) => ({
     actor,
     index,
-    ...actorPose(actor, index, t, timing, spots, fx, frame.reduced),
+    ...actorPose(
+      actor,
+      index,
+      t,
+      timing,
+      spots,
+      blocking[index] ?? { path: [CENTER], rest: null, bow: null },
+      fx,
+      frame.reduced,
+    ),
   }));
   drawSet(ctx, p, spots, fx, t);
   for (const item of posed) {

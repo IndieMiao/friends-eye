@@ -6,7 +6,7 @@ import {
   type GameState,
   type GameTimelineItem,
 } from "@friends-eye/shared";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { ApiFailure } from "../api/client.js";
 import { createGame, type GameAction, gameAction } from "../api/game.js";
 import {
@@ -382,14 +382,25 @@ function ReportCard({ item, held }: { item: GameTimelineItem; held: HeldGame | n
 }
 
 /** 时间线上的一条群活动消息：报名卡或战报。手上没有这一局时读一次。 */
-export function GameTimelineCard({ item }: { item: GameTimelineItem }) {
+export function GameTimelineCard({ item, onResize }: { item: GameTimelineItem; onResize?: () => void }) {
   const { groupId } = useContext(GameUiContext);
   useGameLoaded(groupId, item.gameId);
   const held = useGame(item.gameId);
-  return item.notice === "game_report" ? (
-    <ReportCard item={item} held={held} />
-  ) : (
-    <InviteCard item={item} held={held} />
+  const box = useRef<HTMLDivElement>(null);
+  const resized = useRef(onResize);
+  resized.current = onResize;
+  // 卡片读到快照、换了阶段时会变高（V-187）：告诉群聊页，原来停在最下面的就再滚到底。
+  useEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => resized.current?.());
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="game-card-slot" ref={box}>
+      {item.notice === "game_report" ? <ReportCard item={item} held={held} /> : <InviteCard item={item} held={held} />}
+    </div>
   );
 }
 

@@ -67,13 +67,18 @@ export function typedLength(text: string, local: number, turnSeconds: number): n
   return Math.min(chars, Math.ceil(((local - start) / span) * chars));
 }
 
-/** 外号气泡（设计说明 A09、FEY-C-99#71 c 条）：一拍的气泡写成“甲、乙、丙”时拆开，沿弧线依次弹出。 */
+/** 拆成外号气泡至少要几段、每段最多几个字：“喂，开门”这样带逗号的普通台词不拆（V-187 建议）。 */
+export const BURST_MIN_WORDS = 3;
+export const BURST_WORD_MAX_CHARS = 4;
+
+/** 外号气泡（设计说明 A09、FEY-C-99#71 c 条）：一拍的气泡写成“甲、乙、丙”这样一串短词时拆开，沿弧线依次弹出。 */
 export function burstWords(line: string): string[] {
   const words = line
     .split(/[、,，/]/)
     .map((word) => word.trim())
     .filter(Boolean);
-  return words.length >= 2 ? words : [];
+  const short = words.every((word) => Array.from(word).length <= BURST_WORD_MAX_CHARS);
+  return words.length >= BURST_MIN_WORDS && short ? words : [];
 }
 
 /** 同屏最多几个外号气泡，后面的把前面的挤掉；每个停多久（秒）。 */
