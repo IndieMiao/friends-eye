@@ -110,6 +110,16 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_AI_MONTHLY_BUDGET_CNY`       | 外部大模型每月费用上限（元，北京时间按月算），可以带小数。到上限就不再调模型，那一轮按“裁判掉线”处理 | `100`                      |
 | `FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS` | 单次请求最多等几毫秒（全轮 12 秒，留一次重试的时间），正整数                                         | `5500`                     |
 
+题库和 AI 动态出题（做法见 `docs/plans/C-106.md`）。后端启动时自动把人写的 100 道题导入题库，每局从题库里在架的题抽；默认不出新题，`FEY_SCENARIO_GENERATION=deepseek` 才在后端进程里定时生成，钥匙、模型和接口地址用上表的 `FEY_DEEPSEEK_*`，费用计入同一个每月上限：
+
+| 环境变量                                 | 作用                                                       | 默认值   |
+| ---------------------------------------- | ---------------------------------------------------------- | -------- |
+| `FEY_SCENARIO_GENERATION`                | `off` 不出新题，`deepseek` 用 DeepSeek 定时出题            | `off`    |
+| `FEY_SCENARIO_GENERATION_INTERVAL_HOURS` | 每隔几小时生成一批（从上一批开始算，时间存在库里），正整数 | `24`     |
+| `FEY_SCENARIO_GENERATION_BATCH_SIZE`     | 每批生成几道候选题，1 到 10                                | `5`      |
+| `FEY_SCENARIO_GENERATION_TIMEOUT_MS`     | 一次生成请求最多等几毫秒，正整数                           | `180000` |
+| `FEY_SCENARIO_REPORT_THRESHOLD`          | 新题被几个不同的人举报就下架（人写的题只记下举报），正整数 | `1`      |
+
 后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
 
 ## 运营命令
@@ -140,6 +150,17 @@ pnpm --filter @friends-eye/server admin db backup --to /backup/friends-eye.db
 pnpm --filter @friends-eye/server admin games usage > usage.jsonl
 pnpm --filter @friends-eye/server admin games usage --since 2026-12-01T00:00:00Z
 ```
+
+题库和 AI 动态出题（见 `docs/plans/C-106.md`）：每批的用量和费用、没通过检查的候选题和原因、下架或重新上架一道题：
+
+```sh
+pnpm --filter @friends-eye/server admin scenarios batches > batches.jsonl      # 每批一行，最后写合计、题库概况和本月已花多少
+pnpm --filter @friends-eye/server admin scenarios rejections --since 2026-12-01T00:00:00Z
+pnpm --filter @friends-eye/server admin scenarios remove <题目编号>
+pnpm --filter @friends-eye/server admin scenarios restore <题目编号>
+```
+
+出题只在后端进程里跑，没有手动出题的命令（每月上限的预留只在后端进程内存里）。
 
 命令读写 `DATABASE_PATH` 指向的数据库，和后端用的是同一个。账号与邀请接口的清单见 `docs/plans/C-8.md`，隐私、屏蔽、举报与撤回见 `docs/plans/C-23.md`。
 

@@ -100,6 +100,7 @@ FEY_TRUST_PROXY=127.0.0.1,::1
 | `FEY_AI_MONTHLY_BUDGET_CNY`   | 外部大模型每月最多花多少元（北京时间按月算），到上限就不再调模型，那一轮按“裁判掉线”处理、不计分，不会超支。见第 10 节                        | `100`                 |
 | `FEY_DEEPSEEK_API_KEY_FILE`   | DeepSeek 接口钥匙所在的文件（只放钥匙一行），`FEY_GAME_JUDGE=deepseek` 时它和下一行必须设一个。见第 10 节、第 11.2 节                         | 不设                  |
 | `FEY_DEEPSEEK_API_KEY`        | 直接写钥匙（不用钥匙文件时）。和 `FEY_DEEPSEEK_API_KEY_FILE` 只能设一个。不进仓库、不进部署包                                                 | 不设                  |
+| `FEY_SCENARIO_GENERATION`     | AI 动态出题：`off` 不出新题，`deepseek` 在后端进程里定时生成新题，检查通过的进题库。钥匙和 AI 裁判共用，费用计入同一个上限。见第 10 节        | `off`                 |
 
 邀请次数、有效天数、试码频率、照片大小上限、表情回应和超级回应等业务上的默认值都能用环境变量改，完整清单在仓库 `README.md` 的环境变量表。值写错（比如该是正整数却写了 0）时后端拒绝启动，并在日志里写明是哪个变量。
 
@@ -298,6 +299,16 @@ FEY_DEEPSEEK_API_KEY_FILE=/etc/friends-eye/secrets/deepseek-api-key
 
 钥匙文件建成 `root:friends-eye`、`0440`（`sudo install -d -m 750 -g friends-eye /etc/friends-eye/secrets`，再把钥匙写进文件后 `sudo chown root:friends-eye … && sudo chmod 0440 …`），后端的用户读得到，别的用户读不到；钥匙不要写进仓库、部署包或聊天记录。也可以不用文件，直接在环境变量文件里写 `FEY_DEEPSEEK_API_KEY=<钥匙>`（环境变量文件按第 3 节是 `640`），两个只能设一个。文件读不了、是空的或两个都设了，后端拒绝启动，日志里写明原因（不打印钥匙）。换钥匙：改文件内容再重启。启动日志里 `gameJudge` 显示 `deepseek:deepseek-flash` 就是接上了（日志不打印钥匙）。只设钥匙、不设 `FEY_GAME_JUDGE=deepseek` 不会调模型。模型名、接口地址、单次超时和内容安全审核的配置项见仓库 `README.md` 的环境变量表，一般不用改。费用每月最多 `FEY_AI_MONTHLY_BUDGET_CNY` 元（默认 100，按北京时间的自然月）：发请求前先按单次最多花多少预留额度，到上限就不再调模型，那一轮显示“裁判掉线”、不计分，下个月 1 日自动恢复；要提前恢复就调高这个数再重启。每局用了多少、本月花了多少：`node dist/src/cli/admin-main.js games usage`（每局一行，最后写合计、本月已花和上限）。要停用就删掉 `FEY_GAME_JUDGE` 这一行再重启，回到占位结局；进行中的对局照常走完。
 
+**AI 动态出题（FEY-C-106）**：题库默认只有人写的 100 道题（每次启动自动导入，已有的不重复导入）。要让后端定时用 DeepSeek 出新题，先照上一段配好钥匙（`FEY_DEEPSEEK_API_KEY_FILE`，同一把），再加一行 `FEY_SCENARIO_GENERATION=deepseek` 并重启。默认每 24 小时一批、每批 5 道（`FEY_SCENARIO_GENERATION_INTERVAL_HOURS`、`FEY_SCENARIO_GENERATION_BATCH_SIZE`，从来没生成过就在启动后马上生成第一批）。每道候选题检查字段、题名重复和内容，再把自带的每种解法交给 AI 裁判，都判为脱身才进题库，标为新题；没通过的记下原因。生成和检查的费用和 AI 裁判一起算每月上限，到上限就不再生成，已经进题库的题照常抽。启动日志里 `scenarioGeneration` 显示 `deepseek:deepseek-flash 每 24 小时 5 道` 就是开了。新题被玩家举报一次就下架（`FEY_SCENARIO_REPORT_THRESHOLD` 可调），人写的题被举报只记下。查看和处理：
+
+```sh
+… node dist/src/cli/admin-main.js scenarios batches            # 每批一行：通过几道、拒收几道、调用次数、token、估算费用；最后写题库概况和本月已花
+… node dist/src/cli/admin-main.js scenarios rejections         # 没通过的候选题和原因
+… node dist/src/cli/admin-main.js scenarios remove <题目编号>  # 下架一道题；restore 重新上架
+```
+
+出题只在后端进程里跑，不要另起进程或定时脚本去出题：每月上限的预留只记在后端进程的内存里，另起进程会各算各的、可能超支。要停用就删掉 `FEY_SCENARIO_GENERATION` 这一行再重启。
+
 **超级回应的每日次数**：内测期间默认不限次数，手机端全部表情面板和长按蓄力时的次数显示“∞”。要恢复限制，在环境变量文件里加一行 `FEY_SUPER_REACTIONS_LIMITED=true`（每天几次用 `FEY_SUPER_REACTIONS_PER_DAY` 调，默认 5），再 `sudo systemctl restart friends-eye`；当天已经发过的也算进次数，按 `FEY_SUPER_REACTION_TIME_ZONE` 的 0 点恢复。手机端按后端返回的次数显示，不用重新打包。删掉这一行（或改成 `false`）再重启就又不限。
 
 其他命令（同样的前缀）：
@@ -354,6 +365,14 @@ curl -s http://127.0.0.1:3000/api/health
 | `FEY_AI_MONTHLY_BUDGET_CNY` | 一般不用加。默认每月 100 元（Q-99），到上限不再调模型                                                                             |
 
 接上后 `sudo systemctl restart friends-eye`，看启动日志里 `gameJudge` 是 `deepseek:deepseek-flash`、`modelMonthlyBudgetCny` 是 100。开一局交卷，揭晓里的结局不再是“（占位结局……）”的固定文字；`node dist/src/cli/admin-main.js games usage` 能看到这一局的调用次数和费用。
+
+### 11.3 升到带题库和 AI 动态出题的版本（FEY-C-106）
+
+**数据库**：启动时自动执行新迁移 `0015_scenario_bank`：新建题库表、出题批次表、拒收记录表和题目举报表，大模型调用记账表加一列批次。只加表、加列，不改旧数据；回滚照第 11 节用升级前的备份恢复。第一次启动时把人写的 100 道题导入题库，之后的对局从这 100 道题里抽，不再用 6 道占位题。
+
+**环境变量**：原来的原样保留。不加 `FEY_SCENARIO_GENERATION` 就不出新题、不多花钱；要出新题见第 10 节。
+
+**升级后检查**：`node dist/src/cli/admin-main.js scenarios batches` 的最后几行写着“题库：人写在架 100 道”。
 
 ## 12. 排查
 

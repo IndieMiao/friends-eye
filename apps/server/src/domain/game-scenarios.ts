@@ -11,11 +11,42 @@ export interface GameScenario {
   prompt: string;
   /** 内部判定要点，只给裁判，不下发给手机。 */
   judgeNotes: string;
+  /** 题库（FEY-C-103、FEY-C-106）的题才有：目标、硬规则、可用条件，一起发给裁判。占位题没有。 */
+  goal?: string;
+  rule?: string;
+  conditions?: readonly string[];
 }
 
+/** 题库里一道题的完整内容（FEY-C-103 定下的格式）。 */
+export interface BankScenario {
+  /** 人写题库里的题号；新题没有。 */
+  no?: number;
+  id: string;
+  version: number;
+  difficulty: string;
+  flavor: string;
+  sample?: boolean;
+  title: string;
+  /** 给玩家看的题面。 */
+  scene: string;
+  goal: string;
+  rule: string;
+  conditions: readonly string[];
+  /** 至少两种可行解，只给裁判和运营者看。 */
+  solutions: readonly { answer: string; why: string }[];
+  judgingPoints: readonly string[];
+  invalidExample?: { answer: string; verdict: string; reasonCode: string; why: string };
+}
+
+/** 题目的难度和口味（FEY-C-103）。 */
+export const SCENARIO_DIFFICULTIES = ["易", "中", "难"] as const;
+export const SCENARIO_FLAVORS = ["生活", "文字游戏", "脑洞", "童话"] as const;
+
 export interface ScenarioSource {
-  /** 当前可用的全部题目。 */
+  /** 当前可用的全部题目（开局从这里抽）。 */
   list(): readonly GameScenario[];
+  /** 按编号和版本找一道题，下架了的也找得到（已经开局的轮次判定时用）；没有就用 list() 里找。 */
+  find?(id: string, version: number): GameScenario | undefined;
 }
 
 export const PLACEHOLDER_SCENARIOS: readonly GameScenario[] = [

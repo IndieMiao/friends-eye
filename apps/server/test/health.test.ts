@@ -54,6 +54,8 @@ describe("readConfig", () => {
       photos: DEFAULT_PHOTO_SETTINGS,
       reactions: DEFAULT_REACTION_SETTINGS,
       gameJudge: { kind: "placeholder" },
+      scenarioGeneration: { kind: "off" },
+      scenarioReportThreshold: 1,
       modelMonthlyBudgetCny: 100,
     });
   });
@@ -70,6 +72,8 @@ describe("readConfig", () => {
       photos: DEFAULT_PHOTO_SETTINGS,
       reactions: DEFAULT_REACTION_SETTINGS,
       gameJudge: { kind: "placeholder" },
+      scenarioGeneration: { kind: "off" },
+      scenarioReportThreshold: 1,
       modelMonthlyBudgetCny: 100,
     });
   });

@@ -15,6 +15,13 @@ import {
   type DeepSeekSafetyLevel,
 } from "./domain/deepseek-judge.js";
 import { DEFAULT_MONTHLY_BUDGET_CNY, hasModelPrice } from "./domain/model-budget.js";
+import {
+  DEFAULT_GENERATION_BATCH_SIZE,
+  DEFAULT_GENERATION_INTERVAL_HOURS,
+  DEFAULT_GENERATION_TIMEOUT_MS,
+  DEFAULT_SCENARIO_REPORT_THRESHOLD,
+  MAX_GENERATION_BATCH_SIZE,
+} from "./domain/scenario-defaults.js";
 
 export interface AccountSettings {
   inviteMaxUses: number;
@@ -84,15 +91,33 @@ export type TrustProxy = false | string[];
  * 群活动「这关怎么过？」用哪个裁判（FEY-C-104）。默认 placeholder：占位结局，不调模型、不花钱。
  * 设成 deepseek 才接 DeepSeek，这时钥匙必须在服务器的环境变量里（不进仓库）。
  */
-export type GameJudgeConfig =
-  | { kind: "placeholder" }
+export type GameJudgeConfig = { kind: "placeholder" } | ({ kind: "deepseek" } & DeepSeekConfig);
+
+/** 连 DeepSeek 的设置（AI 裁判和 AI 动态出题共用同一把钥匙和同一个模型）。 */
+export interface DeepSeekConfig {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  safetyCheck: DeepSeekSafetyLevel;
+  /** AI 裁判单次请求最多等多久。 */
+  attemptTimeoutMs: number;
+}
+
+/**
+ * AI 动态出题（FEY-C-106）。默认 off：不生成，题库只有人写的题和以前生成的新题。
+ * 设成 deepseek 才在后端进程里定时生成，钥匙和 AI 裁判共用；生成和检查的费用计入同一个每月上限。
+ */
+export type ScenarioGenerationConfig =
+  | { kind: "off" }
   | {
       kind: "deepseek";
-      apiKey: string;
-      baseUrl: string;
-      model: string;
-      safetyCheck: DeepSeekSafetyLevel;
-      attemptTimeoutMs: number;
+      deepseek: DeepSeekConfig;
+      /** 每隔多少小时生成一批。 */
+      intervalHours: number;
+      /** 每批生成几道候选题。 */
+      batchSize: number;
+      /** 一次生成请求最多等多久。 */
+      timeoutMs: number;
     };
 
 export interface ServerConfig {
@@ -108,7 +133,10 @@ export interface ServerConfig {
   photos: PhotoSettings;
   reactions: ReactionSettings;
   gameJudge: GameJudgeConfig;
-  /** 外部大模型每月最多花多少元（北京时间按月算，FEY-C-104 按 Q-99）。到上限就停用 AI 裁判，AI 动态出题也计入。 */
+  scenarioGeneration: ScenarioGenerationConfig;
+  /** 新题被几个不同的人举报就下架（FEY-C-106）。 */
+  scenarioReportThreshold: number;
+  /** 外部大模型每月最多花多少元（北京时间按月算，FEY-C-104 按 Q-99）。到上限就停用 AI 裁判和 AI 动态出题，两者都计入。 */
   modelMonthlyBudgetCny: number;
 }
 
@@ -280,7 +308,7 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * DeepSeek 的钥匙：FEY_DEEPSEEK_API_KEY_FILE 指向的文件（推荐，文件只给后端的用户读），或者直接写在 FEY_DEEPSEEK_API_KEY 里。
  * 两个只能设一个。文件里只放钥匙一行，首尾空白和换行会去掉。报错信息里不带钥匙。
  */
-function readDeepSeekApiKey(env: NodeJS.ProcessEnv, readFile: (path: string) => string): string {
+function readDeepSeekApiKey(env: NodeJS.ProcessEnv, readFile: (path: string) => string, enabledBy: string): string {
   const file = env.FEY_DEEPSEEK_API_KEY_FILE?.trim() ?? "";
   const direct = env.FEY_DEEPSEEK_API_KEY?.trim() ?? "";
   if (file !== "" && direct !== "") {
@@ -298,25 +326,23 @@ function readDeepSeekApiKey(env: NodeJS.ProcessEnv, readFile: (path: string) => 
     if (apiKey === "") throw new Error(`FEY_DEEPSEEK_API_KEY_FILE 指向的文件 ${file} 是空的`);
   }
   if (apiKey === "") {
-    throw new Error("FEY_GAME_JUDGE=deepseek 时要设 FEY_DEEPSEEK_API_KEY_FILE（钥匙文件）或 FEY_DEEPSEEK_API_KEY");
+    throw new Error(`${enabledBy} 时要设 FEY_DEEPSEEK_API_KEY_FILE（钥匙文件）或 FEY_DEEPSEEK_API_KEY`);
   }
   if (/\s/.test(apiKey)) throw new Error("DeepSeek 的钥匙里不能有空白（钥匙文件里只放钥匙一行）");
   return apiKey;
 }
 
 /**
- * FEY_GAME_JUDGE：placeholder（默认）或 deepseek。deepseek 时读钥匙（见 readDeepSeekApiKey，必填）、
- * FEY_DEEPSEEK_BASE_URL、FEY_DEEPSEEK_MODEL、FEY_DEEPSEEK_SAFETY_CHECK（high 或 low）、FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS。
- * 报错信息里不带钥匙。readFile 可注入，测试里用。
+ * 连 DeepSeek 的设置：钥匙（见 readDeepSeekApiKey，必填）、FEY_DEEPSEEK_BASE_URL、FEY_DEEPSEEK_MODEL、
+ * FEY_DEEPSEEK_SAFETY_CHECK（high 或 low）、FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS。enabledBy 是打开它的那个设置，写进报错。
+ * 报错信息里不带钥匙。
  */
-export function readGameJudgeConfig(
-  env: NodeJS.ProcessEnv = process.env,
-  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
-): GameJudgeConfig {
-  const kind = env.FEY_GAME_JUDGE?.trim() || "placeholder";
-  if (kind === "placeholder") return { kind };
-  if (kind !== "deepseek") throw new Error(`FEY_GAME_JUDGE 只能是 placeholder 或 deepseek，当前是 ${kind}`);
-  const apiKey = readDeepSeekApiKey(env, readFile);
+function readDeepSeekConfig(
+  env: NodeJS.ProcessEnv,
+  readFile: (path: string) => string,
+  enabledBy: string,
+): DeepSeekConfig {
+  const apiKey = readDeepSeekApiKey(env, readFile, enabledBy);
   const baseUrl = env.FEY_DEEPSEEK_BASE_URL?.trim() || DEEPSEEK_DEFAULT_BASE_URL;
   let parsed: URL;
   try {
@@ -341,12 +367,47 @@ export function readGameJudgeConfig(
     throw new Error(`FEY_DEEPSEEK_MODEL=${model} 没有登记价格（domain/model-budget.ts），无法按每月上限控制费用`);
   }
   return {
-    kind,
     apiKey,
     baseUrl,
     model,
     safetyCheck,
     attemptTimeoutMs: readPositiveInt(env, "FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS", DEEPSEEK_DEFAULT_ATTEMPT_TIMEOUT_MS),
+  };
+}
+
+/** FEY_GAME_JUDGE：placeholder（默认）或 deepseek（读 readDeepSeekConfig 的设置）。readFile 可注入，测试里用。 */
+export function readGameJudgeConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): GameJudgeConfig {
+  const kind = env.FEY_GAME_JUDGE?.trim() || "placeholder";
+  if (kind === "placeholder") return { kind };
+  if (kind !== "deepseek") throw new Error(`FEY_GAME_JUDGE 只能是 placeholder 或 deepseek，当前是 ${kind}`);
+  return { kind, ...readDeepSeekConfig(env, readFile, "FEY_GAME_JUDGE=deepseek") };
+}
+
+/**
+ * FEY_SCENARIO_GENERATION：off（默认）或 deepseek。deepseek 时读 readDeepSeekConfig 的设置（和 AI 裁判同一把钥匙），
+ * 另有 FEY_SCENARIO_GENERATION_INTERVAL_HOURS（默认 24）、FEY_SCENARIO_GENERATION_BATCH_SIZE（默认 5，最多 10）、
+ * FEY_SCENARIO_GENERATION_TIMEOUT_MS（默认 180000）。
+ */
+export function readScenarioGenerationConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): ScenarioGenerationConfig {
+  const kind = env.FEY_SCENARIO_GENERATION?.trim() || "off";
+  if (kind === "off") return { kind };
+  if (kind !== "deepseek") throw new Error(`FEY_SCENARIO_GENERATION 只能是 off 或 deepseek，当前是 ${kind}`);
+  const batchSize = readPositiveInt(env, "FEY_SCENARIO_GENERATION_BATCH_SIZE", DEFAULT_GENERATION_BATCH_SIZE);
+  if (batchSize > MAX_GENERATION_BATCH_SIZE) {
+    throw new Error(`FEY_SCENARIO_GENERATION_BATCH_SIZE 最多 ${MAX_GENERATION_BATCH_SIZE}，当前是 ${batchSize}`);
+  }
+  return {
+    kind,
+    deepseek: readDeepSeekConfig(env, readFile, "FEY_SCENARIO_GENERATION=deepseek"),
+    intervalHours: readPositiveInt(env, "FEY_SCENARIO_GENERATION_INTERVAL_HOURS", DEFAULT_GENERATION_INTERVAL_HOURS),
+    batchSize,
+    timeoutMs: readPositiveInt(env, "FEY_SCENARIO_GENERATION_TIMEOUT_MS", DEFAULT_GENERATION_TIMEOUT_MS),
   };
 }
 
@@ -398,6 +459,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     photos: readPhotoSettings(env),
     reactions: readReactionSettings(env),
     gameJudge: readGameJudgeConfig(env),
+    scenarioGeneration: readScenarioGenerationConfig(env),
+    scenarioReportThreshold: readPositiveInt(env, "FEY_SCENARIO_REPORT_THRESHOLD", DEFAULT_SCENARIO_REPORT_THRESHOLD),
     modelMonthlyBudgetCny: readModelMonthlyBudget(env),
   };
 }

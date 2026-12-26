@@ -95,6 +95,22 @@ function gameInGroup(q: Q, groupId: string, gameId: string, now: Date): GameRow 
   return game;
 }
 
+/**
+ * 某人看得到的某一轮（举报题目用，FEY-C-106）：要是群成员，对局在这个群、没过回看期，这一轮已经开始（下发过题目）。
+ * 不是成员 403；其余找不到的一律 404，不暴露没开始的轮次的题目。
+ */
+export function visibleRound(q: Q, groupId: string, gameId: string, roundId: string, userId: string, now: Date) {
+  requireMember(q, groupId, userId);
+  const game = gameInGroup(q, groupId, gameId, now);
+  const round = q
+    .select()
+    .from(gameRounds)
+    .where(and(eq(gameRounds.id, roundId), eq(gameRounds.gameId, game.id)))
+    .get();
+  if (!round || round.status === "pending") throw new ApiFailure(404, "not_found", "找不到这一轮");
+  return round;
+}
+
 function reload(q: Q, gameId: string): GameRow {
   const game = q.select().from(games).where(eq(games.id, gameId)).get();
   if (!game) throw new Error(`对局 ${gameId} 不见了`);
@@ -385,7 +401,9 @@ export function pendingJudging(db: Db, env: GameEnv): JudgingWork[] {
     roundId: round.id,
     roundNo: round.roundNo,
     deadlineAt: game.deadlineAt ?? new Date(0),
-    scenario: env.scenarios.list().find((s) => s.id === round.scenarioId && s.version === round.scenarioVersion) ?? {
+    scenario: (env.scenarios.find
+      ? env.scenarios.find(round.scenarioId, round.scenarioVersion)
+      : env.scenarios.list().find((s) => s.id === round.scenarioId && s.version === round.scenarioVersion)) ?? {
       id: round.scenarioId,
       version: round.scenarioVersion,
       title: round.scenarioTitle,

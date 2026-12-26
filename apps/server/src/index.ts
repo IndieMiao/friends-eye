@@ -6,6 +6,13 @@ import { runMigrations } from "./db/migrate.js";
 import { createDeepSeekJudge } from "./domain/deepseek-judge.js";
 import { GameService, startGameClock } from "./domain/game-service.js";
 import { ModelBudget } from "./domain/model-budget.js";
+import { DbScenarioSource, seedCuratedScenarios } from "./domain/scenario-bank.js";
+import {
+  createDeepSeekScenarioModel,
+  failInterruptedBatches,
+  ScenarioGenerator,
+  startScenarioGeneration,
+} from "./domain/scenario-generator.js";
 import { defaultStaticDir } from "./http/static.js";
 import { LocalDiskPhotoStore } from "./storage/photo-store.js";
 
@@ -20,12 +27,21 @@ runMigrations(database.db);
 // 出错时记到后端日志里（app 在下面建好之后才会用到）。
 // 裁判默认是占位结局；FEY_GAME_JUDGE=deepseek 时接 DeepSeek（FEY-C-104），钥匙只从环境变量读。
 // 模型费用每月上限（Q-99，默认 100 元）：到上限就不再调模型，那一轮按裁判掉线处理。
+// 题库（FEY-C-106）：每次启动导入人写的 100 道题（FEY-C-103，已有的不重复导入），开局从库里上架的题抽。
+// AI 动态出题默认关（FEY_SCENARIO_GENERATION=deepseek 才开），在本进程里定时生成，钥匙和 AI 裁判共用。
+// 每月费用上限的预留只在本进程内存里，所以 AI 裁判和出题必须共用下面这一个 ModelBudget。
 const judgeConfig = config.gameJudge;
+const generationConfig = config.scenarioGeneration;
 const now = () => new Date();
+seedCuratedScenarios(database.db, now());
+failInterruptedBatches(database.db, now());
+const budget = new ModelBudget(database.db, config.modelMonthlyBudgetCny, now);
 const games = new GameService({
   db: database.db,
   now,
-  budget: new ModelBudget(database.db, config.modelMonthlyBudgetCny, now),
+  budget,
+  env: { scenarios: new DbScenarioSource(database.db) },
+  scenarioReportThreshold: config.scenarioReportThreshold,
   ...(judgeConfig.kind === "deepseek"
     ? {
         judge: createDeepSeekJudge({
@@ -53,19 +69,57 @@ const app = buildApp(
   // 放在反向代理后面时按 FEY_TRUST_PROXY 认真实客户端地址（限次数按它算），见 docs/deploy.md。
   { logger: true, trustProxy: config.trustProxy },
 );
+let generator: ScenarioGenerator | null = null;
+let stopGeneration = () => {};
+if (generationConfig.kind === "deepseek") {
+  const { deepseek } = generationConfig;
+  generator = new ScenarioGenerator({
+    db: database.db,
+    now,
+    budget,
+    model: createDeepSeekScenarioModel({
+      apiKey: deepseek.apiKey,
+      baseUrl: deepseek.baseUrl,
+      model: deepseek.model,
+      safetyCheck: deepseek.safetyCheck,
+      timeoutMs: generationConfig.timeoutMs,
+    }),
+    judge: createDeepSeekJudge({
+      apiKey: deepseek.apiKey,
+      baseUrl: deepseek.baseUrl,
+      model: deepseek.model,
+      safetyCheck: deepseek.safetyCheck,
+      attemptTimeoutMs: deepseek.attemptTimeoutMs,
+    }),
+    batchSize: generationConfig.batchSize,
+  });
+}
 app.log.info(
   {
     version: APP_VERSION,
     staticDir: staticDir ?? null,
     gameJudge: judgeConfig.kind === "deepseek" ? `deepseek:${judgeConfig.model}` : "placeholder",
+    scenarioGeneration:
+      generationConfig.kind === "deepseek"
+        ? `deepseek:${generationConfig.deepseek.model} 每 ${generationConfig.intervalHours} 小时 ${generationConfig.batchSize} 道`
+        : "off",
     modelMonthlyBudgetCny: config.modelMonthlyBudgetCny,
   },
   "friends-eye 后端启动",
 );
 const stopGameClock = startGameClock(games, GAME_CLOCK_INTERVAL_MS);
+if (generator && generationConfig.kind === "deepseek") {
+  const running = generator;
+  stopGeneration = startScenarioGeneration(running, {
+    intervalMs: generationConfig.intervalHours * 60 * 60 * 1000,
+    onError: (error) => app.log.error(error, "AI 动态出题出错"),
+  });
+}
 app.addHook("onClose", async () => {
   stopGameClock();
+  stopGeneration();
   await games.idle();
+  await generator?.close();
   database.close();
 });
 
