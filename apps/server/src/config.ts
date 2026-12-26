@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import {
   ACCOUNT_DEFAULTS,
@@ -276,17 +277,46 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * FEY_GAME_JUDGE：placeholder（默认）或 deepseek。deepseek 时读 FEY_DEEPSEEK_API_KEY（必填）、
- * FEY_DEEPSEEK_BASE_URL、FEY_DEEPSEEK_MODEL、FEY_DEEPSEEK_SAFETY_CHECK（high 或 low）、FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS。
- * 报错信息里不带钥匙。
+ * DeepSeek 的钥匙：FEY_DEEPSEEK_API_KEY_FILE 指向的文件（推荐，文件只给后端的用户读），或者直接写在 FEY_DEEPSEEK_API_KEY 里。
+ * 两个只能设一个。文件里只放钥匙一行，首尾空白和换行会去掉。报错信息里不带钥匙。
  */
-export function readGameJudgeConfig(env: NodeJS.ProcessEnv = process.env): GameJudgeConfig {
+function readDeepSeekApiKey(env: NodeJS.ProcessEnv, readFile: (path: string) => string): string {
+  const file = env.FEY_DEEPSEEK_API_KEY_FILE?.trim() ?? "";
+  const direct = env.FEY_DEEPSEEK_API_KEY?.trim() ?? "";
+  if (file !== "" && direct !== "") {
+    throw new Error("FEY_DEEPSEEK_API_KEY_FILE 和 FEY_DEEPSEEK_API_KEY 只能设一个");
+  }
+  let apiKey = direct;
+  if (file !== "") {
+    try {
+      apiKey = readFile(file).trim();
+    } catch (error) {
+      throw new Error(
+        `读不了 FEY_DEEPSEEK_API_KEY_FILE 指向的文件 ${file}（${(error as NodeJS.ErrnoException).code ?? "出错"}）`,
+      );
+    }
+    if (apiKey === "") throw new Error(`FEY_DEEPSEEK_API_KEY_FILE 指向的文件 ${file} 是空的`);
+  }
+  if (apiKey === "") {
+    throw new Error("FEY_GAME_JUDGE=deepseek 时要设 FEY_DEEPSEEK_API_KEY_FILE（钥匙文件）或 FEY_DEEPSEEK_API_KEY");
+  }
+  if (/\s/.test(apiKey)) throw new Error("DeepSeek 的钥匙里不能有空白（钥匙文件里只放钥匙一行）");
+  return apiKey;
+}
+
+/**
+ * FEY_GAME_JUDGE：placeholder（默认）或 deepseek。deepseek 时读钥匙（见 readDeepSeekApiKey，必填）、
+ * FEY_DEEPSEEK_BASE_URL、FEY_DEEPSEEK_MODEL、FEY_DEEPSEEK_SAFETY_CHECK（high 或 low）、FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS。
+ * 报错信息里不带钥匙。readFile 可注入，测试里用。
+ */
+export function readGameJudgeConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): GameJudgeConfig {
   const kind = env.FEY_GAME_JUDGE?.trim() || "placeholder";
   if (kind === "placeholder") return { kind };
   if (kind !== "deepseek") throw new Error(`FEY_GAME_JUDGE 只能是 placeholder 或 deepseek，当前是 ${kind}`);
-  const apiKey = env.FEY_DEEPSEEK_API_KEY?.trim() ?? "";
-  if (apiKey === "") throw new Error("FEY_GAME_JUDGE=deepseek 时要设 FEY_DEEPSEEK_API_KEY");
-  if (/\s/.test(apiKey)) throw new Error("FEY_DEEPSEEK_API_KEY 里不能有空白");
+  const apiKey = readDeepSeekApiKey(env, readFile);
   const baseUrl = env.FEY_DEEPSEEK_BASE_URL?.trim() || DEEPSEEK_DEFAULT_BASE_URL;
   let parsed: URL;
   try {

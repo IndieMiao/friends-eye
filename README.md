@@ -102,7 +102,8 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | 环境变量                          | 作用                                                                                                 | 默认值                     |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------- |
 | `FEY_GAME_JUDGE`                  | 用哪个裁判：`placeholder` 占位结局，`deepseek` 接 DeepSeek                                           | `placeholder`              |
-| `FEY_DEEPSEEK_API_KEY`            | DeepSeek 的接口钥匙。`FEY_GAME_JUDGE=deepseek` 时必填，只写在服务器的环境变量文件里                  | 不设                       |
+| `FEY_DEEPSEEK_API_KEY_FILE`       | DeepSeek 接口钥匙所在的文件（只放钥匙一行）。`FEY_GAME_JUDGE=deepseek` 时它和下一行必须设一个        | 不设                       |
+| `FEY_DEEPSEEK_API_KEY`            | 直接写钥匙（不用文件时），只写在服务器的环境变量文件里；和上一行只能设一个                           | 不设                       |
 | `FEY_DEEPSEEK_MODEL`              | 模型名（DeepSeek 官方文档里的名字）                                                                  | `deepseek-flash`           |
 | `FEY_DEEPSEEK_BASE_URL`           | 接口地址，只许 https（本机调试才可以用 http）                                                        | `https://api.deepseek.com` |
 | `FEY_DEEPSEEK_SAFETY_CHECK`       | 平台的内容安全审核：`high` 打开，`low` 只用平台默认的检查                                            | `high`                     |

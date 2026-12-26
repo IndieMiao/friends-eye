@@ -1,7 +1,7 @@
 /**
  * AI 裁判接 DeepSeek（FEY-C-104）。全部用模拟的模型接口，不调真接口、不用真钥匙。
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { GAME_API_PATHS, GAME_DEFAULTS, type GameSnapshot } from "@friends-eye/shared";
@@ -774,6 +774,48 @@ describe("结果解析和配置", () => {
         FEY_DEEPSEEK_MODEL: "gpt-x",
       }),
     ).toThrow(/没有登记价格/);
+  });
+
+  it("钥匙可以放在文件里（FEY_DEEPSEEK_API_KEY_FILE），和直接写钥匙只能二选一；报错不带钥匙", () => {
+    const dir = mkdtempSync(joinPath(tmpdir(), "fey-key-"));
+    dirs.push(dir);
+    const keyFile = joinPath(dir, "deepseek-api-key");
+    writeFileSync(keyFile, "sk-from-file\n", { mode: 0o440 });
+    const base = { FEY_GAME_JUDGE: "deepseek" };
+    expect(readGameJudgeConfig({ ...base, FEY_DEEPSEEK_API_KEY_FILE: keyFile })).toMatchObject({
+      kind: "deepseek",
+      apiKey: "sk-from-file",
+      model: "deepseek-flash",
+    });
+    expect(readConfig({ ...base, FEY_DEEPSEEK_API_KEY_FILE: keyFile }).gameJudge).toMatchObject({
+      apiKey: "sk-from-file",
+    });
+    const errors: string[] = [];
+    for (const env of [
+      { ...base, FEY_DEEPSEEK_API_KEY_FILE: keyFile, FEY_DEEPSEEK_API_KEY: "sk-direct" },
+      { ...base, FEY_DEEPSEEK_API_KEY_FILE: joinPath(dir, "missing") },
+      { ...base, FEY_DEEPSEEK_API_KEY_FILE: keyFile, FEY_DEEPSEEK_MODEL: "gpt-x" },
+    ]) {
+      try {
+        readGameJudgeConfig(env);
+        errors.push("没有报错");
+      } catch (error) {
+        errors.push((error as Error).message);
+      }
+    }
+    expect(errors[0]).toMatch(/只能设一个/);
+    expect(errors[1]).toMatch(/读不了 FEY_DEEPSEEK_API_KEY_FILE.*ENOENT/);
+    expect(errors[2]).toMatch(/没有登记价格/);
+    for (const message of errors) {
+      expect(message).not.toContain("sk-from-file");
+      expect(message).not.toContain("sk-direct");
+    }
+    writeFileSync(joinPath(dir, "empty"), "\n");
+    expect(() => readGameJudgeConfig({ ...base, FEY_DEEPSEEK_API_KEY_FILE: joinPath(dir, "empty") })).toThrow(/是空的/);
+    // 注入的读文件函数（不碰磁盘）。
+    expect(readGameJudgeConfig({ ...base, FEY_DEEPSEEK_API_KEY_FILE: "/x" }, () => "  sk-injected  ")).toMatchObject({
+      apiKey: "sk-injected",
+    });
   });
 
   it("每月费用上限默认 100 元，可以用 FEY_AI_MONTHLY_BUDGET_CNY 改（可以带小数）", () => {
