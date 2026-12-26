@@ -770,6 +770,54 @@ describe("已结束的对局、卡片变高（V-186、V-187）", () => {
     expect(scrollTo).not.toHaveBeenCalled();
     Reflect.deleteProperty(document.documentElement, "scrollHeight");
   });
+
+  it.each([
+    ["页面比屏幕高", 5000],
+    ["卡片还没读到、整页不满一屏", 0],
+  ])("上次停在本页第一条、这一页有群活动卡片：回来后卡片变高也不跳到最新处（%s，FEY-C-109）", async (_case, height) => {
+    const observed: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observed.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const first = {
+      kind: "text",
+      id: "m0",
+      groupId: "g1",
+      author: XIAOQIAO,
+      text: "下午谁有空",
+      createdAt: "2026-12-20T13:05:00.000Z",
+      reactions: { closed: false, counts: [] },
+    };
+    window.localStorage.setItem(
+      "fey.groupView.g1",
+      JSON.stringify({ view: "timeline", anchors: { timeline: { itemId: "m0", createdAt: first.createdAt } } }),
+    );
+    // 回到第一条时停在顶部，回到顶部不会触发滚动事件；不满一屏时按位置算还“在最下面”。
+    Object.defineProperty(document.documentElement, "scrollHeight", { value: height, configurable: true });
+    try {
+      fakeServer({ ...routes(), "GET /api/groups/g1/messages": timeline(first, INVITE) } as never);
+      openGroup();
+      await screen.findByText("下午谁有空");
+      await screen.findByRole("region", { name: "这关怎么过？" });
+      expect(observed.length).toBeGreaterThan(0);
+      const scrollTo = vi.mocked(window.scrollTo);
+      if (height > 0) expect(scrollTo).not.toHaveBeenCalledWith(0, height);
+      scrollTo.mockClear();
+      act(() => {
+        for (const callback of observed) callback();
+      });
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document.documentElement, "scrollHeight");
+    }
+  });
 });
 
 describe("答案上的互动（FEY-C-105）", () => {
