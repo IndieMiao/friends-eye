@@ -445,6 +445,8 @@ describe("作答（W10–W16b、E01）", () => {
       fireEvent.click(await screen.findByRole("button", { name: /这关怎么过？ · 第 1\/3 轮/ }));
       const panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
       const reads = () => server.calls.filter((call) => call.key === "GET /api/groups/g1/games/game1").length;
+      // 打开面板马上读一次实时状态
+      await waitFor(() => expect(reads()).toBeGreaterThanOrEqual(1));
       const before = reads();
       await act(async () => {
         vi.advanceTimersByTime(GAME_PANEL_POLL_MS * 3);

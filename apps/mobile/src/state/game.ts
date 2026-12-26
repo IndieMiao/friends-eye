@@ -1,5 +1,5 @@
 import { GAME_ACTIVE_PHASES, type GameSnapshot, type GameState } from "@friends-eye/shared";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ApiResult } from "../api/client.js";
 import { fetchGame, fetchGroupGame } from "../api/game.js";
 import { CHAT_POLL_MS, nudgeTimeline } from "../pages/timelineData.js";
@@ -163,11 +163,9 @@ export function useGamePolling(groupId: string, panelGameId: string | null): voi
     if (panelGameId) void loadGame(groupId, panelGameId);
     else void loadGroupGame(groupId);
   }, [groupId, panelGameId]);
-  const first = useRef(true);
-
   useEffect(() => {
-    if (first.current || !panelGameId) read();
-    first.current = false;
+    // 进群、打开面板、收起面板时都先读一次实时状态，再按各自的间隔读。
+    read();
     const timer = window.setInterval(read, panelGameId ? GAME_PANEL_POLL_MS : CHAT_POLL_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") read();
