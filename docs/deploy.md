@@ -1,6 +1,6 @@
 # friends-eye 部署说明
 
-适用版本：0.3.1。部署包里也带着这份说明（`DEPLOY.md`）。
+适用版本：0.4.0。部署包里也带着这份说明（`DEPLOY.md`）。
 
 一台机器上跑一个后端进程：它同时提供接口（`/api/...`）和手机端页面，数据存在一个 SQLite 文件和一个照片目录里。对外由 HTTPS 反向代理（Caddy 或 nginx）接进来，后端本身只监听本机。
 
@@ -28,12 +28,12 @@ pnpm release
 `pnpm release` 依次做这些事：检查各包版本号一致 → `pnpm build`（类型检查、编译后端、构建手机端）→ 取后端的生产依赖 → 组装 → 打包并算 SHA-256。产出在 `release/`：
 
 ```
-release/friends-eye-0.3.1-linux-x64.tar.gz          部署包
-release/friends-eye-0.3.1-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
-release/friends-eye-0.3.1/                          打包用的临时目录，可以删
+release/friends-eye-0.4.0-linux-x64.tar.gz          部署包
+release/friends-eye-0.4.0-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
+release/friends-eye-0.4.0/                          打包用的临时目录，可以删
 ```
 
-包解开是一个目录 `friends-eye-0.3.1/`：
+包解开是一个目录 `friends-eye-0.4.0/`：
 
 ```
 dist/src/        后端（编译好的 JS）
@@ -51,7 +51,7 @@ DEPLOY.md        本说明
 
 | 放什么               | 位置                                    | 属主                       |
 | -------------------- | --------------------------------------- | -------------------------- |
-| 程序（每版一个目录） | `/opt/friends-eye/releases/0.3.1/`      | root，只读即可             |
+| 程序（每版一个目录） | `/opt/friends-eye/releases/0.4.0/`      | root，只读即可             |
 | 当前版本             | `/opt/friends-eye/current` → 上面的目录 | root                       |
 | 数据库               | `/var/lib/friends-eye/friends-eye.db`   | friends-eye                |
 | 照片                 | `/var/lib/friends-eye/photos/`          | friends-eye                |
@@ -59,11 +59,11 @@ DEPLOY.md        本说明
 
 ```sh
 # 校验并解开
-sha256sum -c friends-eye-0.3.1-linux-x64.tar.gz.sha256
+sha256sum -c friends-eye-0.4.0-linux-x64.tar.gz.sha256
 sudo mkdir -p /opt/friends-eye/releases
-sudo tar -xzf friends-eye-0.3.1-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.3.1 /opt/friends-eye/releases/0.3.1
-sudo ln -sfn /opt/friends-eye/releases/0.3.1 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.4.0-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.4.0 /opt/friends-eye/releases/0.4.0
+sudo ln -sfn /opt/friends-eye/releases/0.4.0 /opt/friends-eye/current
 
 # 运行用户和数据目录（数据目录要能写，程序目录不用）
 sudo useradd --system --home /var/lib/friends-eye --shell /usr/sbin/nologin friends-eye
@@ -324,9 +324,9 @@ FEY_DEEPSEEK_API_KEY_FILE=/etc/friends-eye/secrets/deepseek-api-key
 
 ```sh
 # 先备份（第 9 节），再解开新版本
-sudo tar -xzf friends-eye-0.3.1-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.3.1 /opt/friends-eye/releases/0.3.1
-sudo ln -sfn /opt/friends-eye/releases/0.3.1 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.4.0-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.4.0 /opt/friends-eye/releases/0.4.0
+sudo ln -sfn /opt/friends-eye/releases/0.4.0 /opt/friends-eye/current
 sudo systemctl restart friends-eye
 curl -s http://127.0.0.1:3000/api/health
 ```
@@ -351,28 +351,57 @@ curl -s http://127.0.0.1:3000/api/health
 
 **升级后检查**：`/api/health` 返回 `{"status":"ok"}`；手机端 关于我 › 设置 › 关于 里版本是 0.3.1；原来的账号不用重新登录，群、消息、照片和表情回应都在。
 
-### 11.2 升到带 AI 裁判的版本（FEY-C-104）
+### 11.2 从 0.3.1 升到 0.4.0
 
-**数据库**：启动时自动执行新迁移 `0014_ai_model_calls`：新建大模型调用记账表，每次调用记一行（用途、对局和轮次、模型、结果、token、费用），用来按局算费用和控制每月上限。不记答案、结局和成员。只加表，不改旧数据；回滚照第 11 节用升级前的备份恢复。
+0.4.0 加了群活动「这关怎么过？」：群聊里开一局、AI 裁判（默认不开）、答案上的表情回应和引用、题库和 AI 动态出题（默认不开）。
 
-**环境变量**：原来的原样保留。不加下面这些，群活动「这关怎么过？」照旧用占位结局，不调模型、不花钱。要接 AI 裁判：
+**升级前先备份**：照第 9 节备份数据库和照片目录。这次带五条新迁移，回滚只能靠这份备份。
 
-| 配置项                      | 要不要动                                                                                                                          |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `FEY_GAME_JUDGE`            | 加一行 `FEY_GAME_JUDGE=deepseek`                                                                                                  |
-| `FEY_DEEPSEEK_API_KEY_FILE` | 加一行，指向钥匙文件，比如测试服上的 `/etc/friends-eye/secrets/deepseek-api-key`（`root:friends-eye`、`0440`）                    |
-| `FEY_DEEPSEEK_MODEL`        | 一般不用加。默认 `deepseek-flash`（所有者选的 DeepSeek Flash 4.1）；只能用登记了价格的模型（`deepseek-flash`、`deepseek-v4-pro`） |
-| `FEY_AI_MONTHLY_BUDGET_CNY` | 一般不用加。默认每月 100 元（Q-99），到上限不再调模型                                                                             |
+**数据库**：启动时自动执行五条新迁移，不用手动做什么：
 
-接上后 `sudo systemctl restart friends-eye`，看启动日志里 `gameJudge` 是 `deepseek:deepseek-flash`、`modelMonthlyBudgetCny` 是 100。开一局交卷，揭晓里的结局不再是“（占位结局……）”的固定文字；`node dist/src/cli/admin-main.js games usage` 能看到这一局的调用次数和费用。
+- `0013_group_games`：新建对局、座位、轮次、答案、战报和对局事件表（FEY-C-100）。
+- `0014_ai_model_calls`：新建大模型调用记账表，每次调用记一行（用途、对局和轮次、模型、结果、token、费用），用来按局算费用和控制每月上限。不记答案、结局和成员（FEY-C-104）。
+- `0015_scenario_bank`：新建题库表、出题批次表、拒收记录表和题目举报表，记账表加一列批次（FEY-C-106）。
+- `0016_game_reveal_script`：轮次表加舞台和演绎时间表两列，答案表加剧本一列（FEY-C-108）。
+- `0017_game_answer_social`：新建答案表情回应表和答案举报表；答案表加隐藏两列，战报表加本局笑点两列，消息表加一列引用的答案（FEY-C-105）。
 
-### 11.3 升到带题库和 AI 动态出题的版本（FEY-C-106）
+只加表、加列，0.3.1 的账号、群、消息、照片和回应都不动。
 
-**数据库**：启动时自动执行新迁移 `0015_scenario_bank`：新建题库表、出题批次表、拒收记录表和题目举报表，大模型调用记账表加一列批次。只加表、加列，不改旧数据；回滚照第 11 节用升级前的备份恢复。第一次启动时把人写的 100 道题导入题库，之后的对局从这 100 道题里抽，不再用 6 道占位题。
+**题库**：第一次启动时把人写的 100 道题导入题库（日志里没有单独的一行，几秒内完成），之后每次启动只补新的、不重复导入。对局从这 100 道题里抽。
 
-**环境变量**：原来的原样保留。不加 `FEY_SCENARIO_GENERATION` 就不出新题、不多花钱；要出新题见第 10 节。
+**环境变量**：原来的环境变量文件原样保留，包括测试阶段的 `FEY_GROUP_CODE_REQUIRED=false`。什么都不加时，「这关怎么过？」用占位结局（不调模型、不花钱），也不出新题。新加的配置项：
 
-**升级后检查**：`node dist/src/cli/admin-main.js scenarios batches` 的最后几行写着“题库：人写在架 100 道”。
+| 配置项                      | 要不要动                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `FEY_GAME_JUDGE`            | 接 AI 裁判时加一行 `FEY_GAME_JUDGE=deepseek`；不加就是占位结局                                                                       |
+| `FEY_DEEPSEEK_API_KEY_FILE` | 接 AI 裁判或打开出题时加一行，指向钥匙文件，比如测试服上的 `/etc/friends-eye/secrets/deepseek-api-key`（`root:friends-eye`、`0440`） |
+| `FEY_SCENARIO_GENERATION`   | 打开 AI 动态出题时加一行 `FEY_SCENARIO_GENERATION=deepseek`；不加就不出新题                                                          |
+| `FEY_DEEPSEEK_MODEL`        | 一般不用加。默认 `deepseek-flash`（所有者选的 DeepSeek Flash 4.1）；只能用登记了价格的模型（`deepseek-flash`、`deepseek-v4-pro`）    |
+| `FEY_AI_MONTHLY_BUDGET_CNY` | 一般不用加。默认每月 100 元（Q-99），AI 裁判和出题合用，到上限不再调模型                                                             |
+
+其余可调的（出题间隔和道数、举报几次下架、单次超时等）见第 10 节和仓库 `README.md` 的环境变量表，一般不用改。
+
+**接 AI 裁判（FEY-C-104）**：照第 10 节放好钥匙文件，在环境变量文件里加 `FEY_GAME_JUDGE=deepseek` 和 `FEY_DEEPSEEK_API_KEY_FILE=…` 两行，`sudo systemctl restart friends-eye`。启动日志“friends-eye 后端启动”那一行里 `gameJudge` 是 `deepseek:deepseek-flash`、`modelMonthlyBudgetCny` 是 100。开一局交卷，揭晓里的结局不再是“（占位结局，AI 裁判接入后换成真实结局）”；`node dist/src/cli/admin-main.js games usage` 能看到这一局的调用次数和费用。
+
+**打开 AI 动态出题（FEY-C-106）**：钥匙和 AI 裁判共用一把，所以先照上一段配好 `FEY_DEEPSEEK_API_KEY_FILE`，再加一行 `FEY_SCENARIO_GENERATION=deepseek` 并重启（设了出题却没设钥匙，后端拒绝启动）。同一行启动日志里 `scenarioGeneration` 是 `deepseek:deepseek-flash 每 24 小时 5 道`（没打开时是 `off`）。第一次打开时启动后马上出第一批，之后每 24 小时一批；`node dist/src/cli/admin-main.js scenarios batches` 看每批通过几道、花了多少。
+
+**升级后检查**：
+
+- `/api/health` 返回 `{"status":"ok"}`；启动日志里 `version` 是 `0.4.0`，`gameJudge`、`scenarioGeneration` 和上面配的一致（没配钥匙时是 `placeholder`、`off`）。
+- 手机端 关于我 › 设置 › 关于 里版本是 0.4.0；原来的账号不用重新登录，群、消息、照片和表情回应都在。
+- `node dist/src/cli/admin-main.js scenarios batches` 标准错误的最后几行写着“题库：人写在架 100 道”。
+- 群聊输入栏的“＋”里能开「这关怎么过？」。
+
+**回滚到 0.3.1**：
+
+```sh
+sudo systemctl stop friends-eye
+sudo ln -sfn /opt/friends-eye/releases/0.3.1 /opt/friends-eye/current
+# 再照第 9 节“恢复”，用升级前的备份恢复数据库和照片目录
+sudo systemctl start friends-eye
+```
+
+不能只换回旧程序：迁移只往前走，升级后的库里多了新表和新列。用备份恢复后，升级后发的消息、照片和开过的局都会丢掉。回滚后环境变量文件里新加的 `FEY_GAME_JUDGE`、`FEY_SCENARIO_GENERATION` 等行 0.3.1 不认，留着也不影响。
 
 ## 12. 排查
 
