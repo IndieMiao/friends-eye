@@ -137,6 +137,10 @@
 - 禁用（`--opacity-disabled` 0.4）按 WCAG 不计入对比度要求。
 - 新增颜色或改值后跑 `pnpm --filter @friends-eye/mobile exec vitest run test/theme.test.ts`，对比度测试不过不能交付。
 
+### 3.3 群活动演绎舞台的布景色（FEY-C-101）
+
+「这关怎么过？」的演绎舞台（方案 A 2D 纸片剧场，FEY-C-99 设计稿第 3 版）是一块 canvas，布景用 `--color-stage-*`：墙 `stage-wall`、地 `stage-floor`、踢脚 `stage-base`、木头 `stage-wood`、柜台 `stage-counter`、门 `stage-door` / `stage-door-frame` / `stage-door-dark`、道具纸片和标签纸 `stage-paper`、货架杂物 `stage-item-a/b/c`、门里透出的光 `stage-glow`、聚光灯外压暗 `stage-dim`、小人影子 `stage-shadow`、幕布褶子 `stage-fold`。这些颜色只画布景，不放正文文字；舞台上的字用 `text` / `text-secondary`，幕布用 `accent`，印章“脱身”用 `accent-text`、“被困”用 `text-secondary`；纸片小人的头就是头像（`avatar-me`、`avatar-1`～`5` 加白色首字）。canvas 从 CSS 读这些变量，代码里不写颜色字面量。
+
 ## 4. 字体和字号
 
 | 变量                         | 值           | 用途                                               |
@@ -547,6 +551,16 @@
 | 周二 00:03 我   | 周二 00:01       | 不插                    | —          |
 | 周二 09:12 阿柚 | 周二 00:01       | 插                      | 09:12      |
 | 周二 09:16 阿柚 | 周二 09:12       | 不插                    | —          |
+
+### 6.15 群活动「这关怎么过？」（FEY-C-101）
+
+按 FEY-C-99 设计稿第 3 版实现，代码在 `src/pages/game.tsx`（入口、报名卡、战报、活动条）、`src/pages/gamePanel.tsx`（面板）、`src/pages/gameStage.ts`（舞台）、`src/state/game.ts`（快照和轮询），说明见 `docs/plans/C-101.md`。
+
+- 输入栏“＋”：`Composer` 的 `trailing`，40 圆、无底、`text-secondary` 线条图标；写了字让位给发送键。
+- 报名卡、战报：群消息里的通栏卡片，`surface-raised` 白底 + 1px `border` + `shadow-1`，圆角 20，内边距 14/16；36 的游戏图标（浅主色圆角方块里主色“出门”线条图标，不用 emoji）；状态标签高 28、圆角 8（报名中、第 n/3 轮浅主色，结束了浅灰）。点卡片空白处打开面板。
+- 活动条：切换条下方 4，白胶囊 44 高、`shadow-2`；✕ 收起成右上角小胶囊。
+- 面板：固定高的底部面板，头部 17/600 标题 + 12 阶段说明、28 高浅主色倒计时胶囊、⋯、⌄；轮次切换用 `Segmented`（扩展了 `disabled`、主色小圆点 `mark` 和四段）；答案框用 `Field` 的 `multiline` + `counter`（16 号字、最少 96 高、右下 x/80）。
+- 结果标签：高 28、圆角 8、13 号：脱身 +1 主色底白字，被困白底灰字 1px 描边，跳过、超时、已退出无底描边。被困不用红色。
 
 ## 7. 交互
 

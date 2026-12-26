@@ -132,11 +132,14 @@ describe("发起和报名", () => {
     expect((current.json() as GameSnapshot).me?.role).toBe("spectator");
   });
 
-  it("邀请卡和战报先不在时间线上列出（界面接上之前）", async () => {
+  it("邀请卡在时间线上是一条群活动消息，只带对局编号（FEY-C-101）", async () => {
     const w = await world();
-    await create(w);
-    const timeline = await request(w, "GET", CHAT_API_PATHS.groupMessages(w.groupId), w.host);
-    expect(timeline.json().items).toEqual([]);
+    const gameId = await create(w);
+    const timeline = await request(w, "GET", CHAT_API_PATHS.groupMessages(w.groupId), w.members[0] as Member);
+    const items = timeline.json().items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "game", notice: "game_invite", gameId, author: { nickname: "小乔" } });
+    expect(Object.keys(items[0]).sort()).toEqual(["author", "createdAt", "gameId", "groupId", "id", "kind", "notice"]);
   });
 
   it("不是群成员读不到也发起不了", async () => {
@@ -637,6 +640,18 @@ describe("计分和结算", () => {
     expect(count(w, sql`select count(*) as n from game_reports where game_id = ${gameId}`)).toBe(1);
     expect(count(w, sql`select count(*) as n from messages where text = ${gameId} and notice is not null`)).toBe(2);
     expect(count(w, sql`select count(*) as n from messages where notice = 'game_report'`)).toBe(1);
+    // 时间线上就是这两条：原来的报名卡和最新位置的战报，都只带对局编号。
+    const timeline = await request(w, "GET", CHAT_API_PATHS.groupMessages(w.groupId), w.members[1] as Member);
+    expect(
+      (timeline.json().items as { kind: string; notice?: string; gameId?: string }[]).map((item) => [
+        item.kind,
+        item.notice,
+        item.gameId,
+      ]),
+    ).toEqual([
+      ["game", "game_invite", gameId],
+      ["game", "game_report", gameId],
+    ]);
     const scores = db.all<{ score: number }>(
       sql`select sum(score) as score from game_answers group by user_id order by score desc`,
     );

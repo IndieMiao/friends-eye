@@ -35,6 +35,8 @@ export const draftKeys = {
   compose: "compose",
   /** 写进朋友主页（F3）：按群、收的人、原内容（或直接写的 story）各存一份。 */
   entry: (groupId: string, recipientId: string, source: string) => `entry.${groupId}.${recipientId}.${source}`,
+  /** 群活动的答题草稿（FEY-C-101）：按对局和轮次存，收起面板保留，交卷、跳过或截止后清空；和群消息草稿互不影响。 */
+  game: (gameId: string, roundId: string) => `game.${gameId}.${roundId}`,
 } as const;
 
 function storage(): Storage | null {

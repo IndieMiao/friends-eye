@@ -9,6 +9,14 @@ export const CHAT_POLL_MS = 15_000;
 /** 一次补拉最多接着翻几页。 */
 const CATCH_UP_PAGES = 5;
 
+/** 群活动发起、打完时叫群聊马上补拉一次（报名卡、战报是新的消息），不等下一轮。 */
+const nudges = new EventTarget();
+
+/** reveal：补拉完滚到最下面（自己刚发起的报名卡）。 */
+export function nudgeTimeline(groupId: string, options: { reveal?: boolean } = {}): void {
+  nudges.dispatchEvent(new CustomEvent("nudge", { detail: { groupId, reveal: options.reveal ?? false } }));
+}
+
 export function byTime(a: { createdAt: string; id: string }, b: { createdAt: string; id: string }): number {
   if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -155,12 +163,22 @@ export function useTimeline(groupId: string, limit?: number) {
     const onVisible = () => {
       if (document.visibilityState === "visible") void catchUp();
     };
+    const onNudge = (event: Event) => {
+      const detail = (event as CustomEvent<{ groupId: string; reveal: boolean }>).detail;
+      if (detail.groupId !== groupId) return;
+      void catchUp().then(() => {
+        if (live && detail.reveal)
+          window.requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      });
+    };
     const timer = window.setInterval(() => void catchUp(), CHAT_POLL_MS);
     document.addEventListener("visibilitychange", onVisible);
+    nudges.addEventListener("nudge", onNudge);
     return () => {
       live = false;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      nudges.removeEventListener("nudge", onNudge);
     };
   }, [groupId]);
 

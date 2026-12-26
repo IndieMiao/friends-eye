@@ -7,7 +7,7 @@ import {
   type TimelineItem,
   type TimelineResponse,
 } from "@friends-eye/shared";
-import { and, asc, desc, eq, gt, gte, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, lt, or, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Db } from "../db/index.js";
 import { messages, photoComments, photos, users } from "../db/schema.js";
@@ -115,7 +115,10 @@ function toTimelineItem(
 ): TimelineItem {
   const author: AuthorRef = { id: row.authorId, nickname: row.authorNickname };
   const base = { id: row.id, groupId: row.groupId, author, createdAt: row.createdAt.toISOString() };
-  // 系统提示（FEY-C-88）：改群名的一行，text 是新群名。群活动的两种提示不在时间线上列出（见 listedNotice）。
+  // 群活动的报名卡和战报（FEY-C-101）：text 是对局编号，卡片内容由手机端按对局快照显示。
+  if (row.notice === "game_invite" || row.notice === "game_report")
+    return { ...base, kind: "game", notice: row.notice, gameId: row.text ?? "" };
+  // 系统提示（FEY-C-88）：改群名的一行，text 是新群名。
   if (row.notice !== null) return { ...base, kind: "notice", notice: "group_renamed", name: row.text ?? "" };
   // 撤回了的只留占位：不带原文、照片和回应（FEY-C-23）。
   if (row.withdrawnAt !== null) {
@@ -223,11 +226,6 @@ export function sendTextMessage(
   );
 }
 
-/**
- * 时间线上列哪些系统提示：群活动的邀请卡和战报（FEY-C-100）等界面接上（FEY-C-101）再列，现在先不列。
- */
-const listedNotice = or(isNull(messages.notice), eq(messages.notice, "group_renamed")) as SQL;
-
 /** 找到游标那条，且必须是当前用户看得到的同群条目。 */
 function messageCursor(db: Db, groupId: string, messageId: string, joinedAt: Date) {
   const row = db
@@ -246,7 +244,7 @@ function messageCursor(db: Db, groupId: string, messageId: string, joinedAt: Dat
 export function listTimeline(db: Db, groupId: string, userId: string, query: PageQuery): TimelineResponse {
   if (query.before !== undefined && query.after !== undefined) throw invalidInput("before 和 after 不能同时带");
   const joinedAt = requireJoinedAt(db, groupId, userId);
-  const conditions: SQL[] = [eq(messages.groupId, groupId), gte(messages.createdAt, joinedAt), listedNotice];
+  const conditions: SQL[] = [eq(messages.groupId, groupId), gte(messages.createdAt, joinedAt)];
   const forward = query.after !== undefined;
   const cursorId = query.after ?? query.before;
   if (cursorId !== undefined) {

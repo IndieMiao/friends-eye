@@ -2864,6 +2864,15 @@ button.message__body {
   --segment-index: 2;
 }
 
+/* 群活动结算后多一段“总分”：四段（FEY-C-101） */
+.segmented[data-count="4"] {
+  --segment-count: 4;
+}
+
+.segmented[data-index="3"] {
+  --segment-index: 3;
+}
+
 .segmented__item {
   position: relative;
   flex: 1;
@@ -2883,6 +2892,22 @@ button.message__body {
 .segmented__item[aria-pressed="true"] {
   color: var(--color-text);
   font-weight: var(--font-weight-bold);
+}
+
+.segmented__item:disabled {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
+/* 正在进行的那一轮：段名后面一个主色小圆点 */
+.segmented__mark {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-left: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  vertical-align: middle;
 }
 
 /*
@@ -4042,6 +4067,977 @@ body:has(.press-veil) .shell .shell__main {
 }
 
 /* 减少动态效果：面板不滑入，气泡不缩，表情原地淡出不放大（FEY-C-29 v1.2 第 5.3 节第 8 条）；规范第 7、8 节最后一列 */
+/*
+ * 群活动「这关怎么过？」（FEY-C-101，按 FEY-C-99 设计稿第 3 版）：输入栏“＋”、群活动面板和预览、
+ * 群里的报名卡和战报、切换条下方的活动条、游戏面板（报名、作答、判定、演绎、揭晓、结算）。
+ */
+
+/* 输入栏里的“＋”：无底线条图标，二级色；写了字让位给发送键 */
+.composer__more {
+  display: contents;
+}
+
+.composer__bar .composer__more > .icon-button {
+  --icon-box: var(--icon-size);
+  flex: none;
+  width: var(--round-button-size);
+  height: var(--round-button-size);
+  color: var(--color-text-secondary);
+}
+
+/* 游戏图标：36 的浅主色圆角方块，主色线条“出门”；预览页 64；结束了的卡片换浅灰 */
+.game-icon {
+  --icon-box: var(--icon-size-s);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--game-icon-size);
+  height: var(--game-icon-size);
+  border-radius: var(--radius-m);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.game-icon[data-size="l"] {
+  --icon-box: var(--empty-icon-size);
+  width: var(--game-icon-size-l);
+  height: var(--game-icon-size-l);
+  border-radius: var(--radius-l);
+}
+
+.game-icon[data-muted] {
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+/* 状态标签：报名中、第 n/3 轮浅主色；已结束、已取消浅灰 */
+.game-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--chip-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-s);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: var(--font-size-footnote);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.game-chip[data-tone="plain"] {
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+/* 可见范围一行：左对齐 */
+.game-scope {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+/* 叠放的小头像：白边 2、叠 6 */
+.game-stack {
+  display: inline-flex;
+  flex: none;
+}
+
+.game-stack__item {
+  display: inline-flex;
+  border-radius: var(--radius-full);
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--color-bg);
+}
+
+.game-stack__item + .game-stack__item {
+  margin-left: calc(var(--space-2) * -1 + var(--space-1) / 2);
+}
+
+/*
+ * 报名卡、战报（群消息，设计说明 2.3、2.11）：通栏、不带头像；白底 + 1px 细线描边 + shadow-1，圆角 20，内边距 14/16。
+ * 点卡片空白处打开面板（盖在下面的一个透明按钮），卡片里的按钮照常点。
+ */
+.game-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: calc(var(--space-3) + var(--space-1) / 2) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-l);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-1);
+}
+
+.game-card__open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.game-card__open:active {
+  background: var(--color-surface-pressed);
+}
+
+.game-card > :not(.game-card__open) {
+  position: relative;
+  pointer-events: none;
+}
+
+.game-card > .actions {
+  pointer-events: auto;
+}
+
+.game-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.game-card__titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+}
+
+.game-card__title {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.game-card__by {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+}
+
+.game-card__lead {
+  margin: 0;
+  line-height: var(--line-height-body);
+}
+
+.game-card__lead[data-muted] {
+  color: var(--color-text-secondary);
+}
+
+.game-card__headline {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.game-card__people {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.game-card__meta {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-card__scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+/*
+ * 群内活动条（设计说明 2.4）：有进行中的对局时固定在切换条下方 4，白胶囊 44 高、shadow-2；
+ * ✕ 收起成右上角的小胶囊。下面的内容让出一条的高度。
+ */
+.game-bar {
+  position: fixed;
+  top: calc(var(--navbar-height) + var(--navbar-toolbar-height) + var(--safe-top) + var(--space-1));
+  left: max(var(--space-4), var(--safe-left), calc((100% - var(--content-max-width)) / 2 + var(--space-4)));
+  right: max(var(--space-4), var(--safe-right), calc((100% - var(--content-max-width)) / 2 + var(--space-4)));
+  z-index: var(--z-bar);
+  display: flex;
+  align-items: center;
+  height: var(--game-bar-height);
+  padding-right: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-2);
+}
+
+.game-bar:not([data-collapsed]) + * {
+  margin-top: var(--game-bar-height);
+}
+
+.game-bar[data-collapsed] {
+  left: auto;
+  padding-right: 0;
+}
+
+.game-bar__pill {
+  --icon-box: var(--icon-size-s);
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--color-accent-text);
+  font: inherit;
+  font-size: var(--font-size-footnote);
+  cursor: pointer;
+}
+
+.game-bar__pill:active {
+  background: var(--color-surface-pressed);
+}
+
+.game-bar[data-collapsed] .game-bar__pill {
+  padding: 0 var(--space-4) 0 var(--space-3);
+}
+
+.game-bar__text {
+  flex: 1;
+  color: var(--color-text);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.game-bar__clock {
+  color: var(--color-accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-bar__close {
+  --icon-box: var(--icon-size-s);
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* 群活动面板里那一行：群里已有对局时行尾主色字“回到这局” */
+.game-entry__back {
+  color: var(--color-accent-text);
+}
+
+/* 预览页（W03）：64 图标、24/700 名字、一句玩法 */
+.game-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.game-preview__title {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-large);
+  font-weight: var(--font-weight-heavy);
+  line-height: var(--line-height-tight);
+}
+
+.game-preview__lead {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.game-preview__value {
+  color: var(--color-text-secondary);
+}
+
+/*
+ * 游戏面板（设计说明 2.5）：头部“这关怎么过？”17/600 + 阶段说明 12、倒计时胶囊、⋯、⌄；
+ * 中间滚动，底部固定区（输入区、按钮）。面板固定高，内容在中间滚。
+ */
+.game-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+}
+
+.game-panel > .segmented {
+  flex: none;
+}
+
+.game-panel__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.game-panel__titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+}
+
+.game-panel__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+}
+
+.game-panel__subtitle {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.game-panel__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.game-panel__foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  box-shadow: 0 calc(var(--hairline) * -1) 0 var(--color-border);
+}
+
+.game-panel__links {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.game-panel__fact {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+/* 倒计时胶囊：浅主色底、时钟图标、等宽数字 */
+.game-clock {
+  --icon-box: var(--icon-size-s);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--chip-height);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 判定、演绎时的出场头像：轮到谁谁带主色外圈，其余变淡 */
+.game-cast {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.game-cast__item {
+  display: inline-flex;
+  border-radius: var(--radius-full);
+}
+
+.game-cast__item[data-current] {
+  box-shadow:
+    0 0 0 var(--focus-ring-width) var(--color-bg),
+    0 0 0 calc(var(--focus-ring-width) * 2) var(--color-accent);
+}
+
+.game-cast:has([data-current]) .game-cast__item:not([data-current]) {
+  opacity: var(--opacity-disabled);
+}
+
+/* 断线：面板顶部红底条“网络连不上，正在重连” */
+.game-offline {
+  --icon-box: var(--spinner-size);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-danger-border);
+  border-radius: var(--radius-m);
+  background: var(--color-danger-soft);
+  font-size: var(--font-size-footnote);
+  color: var(--color-danger);
+}
+
+/* 报名中：席位四列，空位是细线圆；规则三格 */
+.game-seats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-seats__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.game-seats__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.game-seats__item[data-host] .game-seats__name {
+  color: var(--color-accent-text);
+}
+
+.game-seats__slot {
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border: var(--control-stroke) solid var(--color-border);
+  border-radius: var(--radius-full);
+}
+
+.game-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: var(--space-3) 0;
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+}
+
+.game-facts > div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.game-facts > div + div {
+  box-shadow: inset var(--hairline) 0 0 var(--color-border);
+}
+
+.game-facts dt {
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.game-facts dd {
+  margin: 0;
+  font-size: var(--font-size-title);
+}
+
+/* 题目卡：浅灰面，主色小标题 13/600，题面 15/1.55；作答时顶部场景小图通栏 */
+.game-question {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: calc(var(--space-3) + var(--space-1) / 2) var(--space-4);
+  overflow: hidden;
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+}
+
+.game-question[data-scene] {
+  padding-top: 0;
+}
+
+.game-question__label {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-accent-text);
+}
+
+.game-question__prompt {
+  margin: 0;
+  line-height: var(--line-height-body);
+}
+
+.game-question__prompt[data-clamp] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* 演绎舞台：358×340 等比缩放，圆角 20；题目卡里的小图只取墙上那一条、通栏 */
+.game-stage {
+  display: block;
+  flex: none;
+  width: 100%;
+  aspect-ratio: var(--stage-aspect);
+  border-radius: var(--radius-l);
+  background: var(--color-stage-wall);
+}
+
+.game-stage[data-strip] {
+  width: calc(100% + var(--space-4) * 2);
+  margin: 0 calc(var(--space-4) * -1);
+  aspect-ratio: var(--stage-strip-aspect);
+  border-radius: 0;
+}
+
+/* 交卷进度：头像 32，交了的右下角主色勾，没交的变淡 */
+.game-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-min);
+}
+
+.game-progress__people {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.game-progress__seat {
+  position: relative;
+  display: inline-flex;
+}
+
+.game-progress__seat:not([data-done]) {
+  opacity: var(--opacity-disabled);
+}
+
+.game-progress__check {
+  --icon-box: var(--space-3);
+  position: absolute;
+  right: calc(var(--space-1) * -1);
+  bottom: calc(var(--space-1) * -1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--badge-size);
+  height: var(--badge-size);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--color-bg);
+  color: var(--color-on-accent);
+}
+
+.game-progress__text {
+  min-width: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+/* 交卷后：我的答案（锁、浅灰面）+ 已交卷 */
+.game-mine {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: calc(var(--space-3) + var(--space-1) / 2) var(--space-4);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+}
+
+.game-mine__label {
+  --icon-box: var(--spinner-size);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+}
+
+.game-mine__text {
+  margin: 0;
+  line-height: var(--line-height-body);
+}
+
+.game-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
+}
+
+.game-done__mark {
+  --icon-box: var(--empty-icon-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--empty-size);
+  height: var(--empty-size);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.game-done__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.game-done__detail {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+/* 输入区：可见范围一行、答案框（最少 96 高、右下 x/80）、跳过本轮 / 交卷 */
+.game-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.field__box {
+  position: relative;
+  display: block;
+}
+
+.field__count {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-2);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.field__box > textarea.field__input {
+  display: block;
+  min-height: var(--answer-min-height);
+  padding-bottom: calc(var(--space-6) + var(--space-1));
+}
+
+/* 判定中：主色转圈 + 裁判在写结局 + 交卷人数 */
+.game-wait {
+  --spinner-size: var(--pull-spinner-size);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  color: var(--color-accent-text);
+}
+
+.game-wait__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  color: var(--color-text);
+}
+
+.game-wait__detail {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+/* 演绎时舞台下面：谁在演、念出的办法（逐字、不带光标，底色和答案卡一样）、结局 */
+.game-turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.game-turn__who,
+.game-answer-card__who,
+.game-results__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.game-turn__name,
+.game-answer-card__name,
+.game-results__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-subhead);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.game-turn__answer {
+  min-height: calc(var(--tap-min) + var(--space-1) / 2);
+  margin: 0;
+  padding: var(--bubble-padding-y) var(--bubble-padding-x);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  line-height: var(--line-height-body);
+}
+
+.game-ending {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  line-height: var(--line-height-body);
+  color: var(--color-text-secondary);
+}
+
+.game-ending__key {
+  flex: none;
+  padding-top: calc(var(--space-1) / 2);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-secondary);
+}
+
+.game-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 结果标签：脱身 +1 主色底白字；被困白底灰字描边；跳过、超时、已退出无底描边（被困不用红色） */
+.game-verdict {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--chip-height);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-s);
+  background: none;
+  font-size: var(--font-size-footnote);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.game-verdict[data-tone="escaped"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.game-verdict[data-tone="stuck"] {
+  background: var(--color-surface-raised);
+}
+
+/* 总览顶部“重看演绎”、回看往轮时“第 2 轮作答中 · 0:31 · 回到作答 ›”：浅主色条 */
+.game-replay,
+.game-back {
+  --icon-box: var(--icon-size-s);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.game-replay:active,
+.game-back:active {
+  background: var(--color-surface-pressed);
+}
+
+.game-replay__text,
+.game-back > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.game-back__action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.game-answers {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-2) + var(--space-1) / 2);
+}
+
+/* 揭晓的答案卡：浅灰面；自己的加 1.5 主色描边 */
+.game-answer-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: calc(var(--space-3) + var(--space-1) / 2) var(--space-4);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+}
+
+.game-answer-card[data-mine] {
+  box-shadow: inset 0 0 0 var(--super-border-width) var(--color-accent);
+}
+
+.game-answer-card__text {
+  margin: 0;
+  line-height: var(--line-height-body);
+}
+
+/* 本轮作废：裁判掉线 / 大家都没交出有效答案 */
+.game-void {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-6) 0;
+  text-align: center;
+}
+
+.game-void__title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.game-void__detail {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+/* 结算：本局结束 + 结论 24/700、排名列表组（名次、头像、名字、三轮 ✓ ✗ –、分数） */
+.game-outcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  text-align: center;
+}
+
+.game-outcome__label {
+  margin: 0;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.game-outcome__title {
+  margin: 0;
+  font-size: var(--font-size-large);
+  font-weight: var(--font-weight-heavy);
+  line-height: var(--line-height-tight);
+}
+
+.game-standings {
+  --list-divider-inset: calc(var(--space-4) + var(--space-5) + var(--space-3) + var(--avatar-size-s) + var(--space-3));
+  flex: none;
+}
+
+.game-standings__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--tap-min) + var(--space-2));
+  padding: var(--space-2) var(--space-4);
+}
+
+.game-standings__rank {
+  flex: none;
+  width: var(--space-5);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.game-standings__rank[data-top] {
+  color: var(--color-accent-text);
+}
+
+.game-standings__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.game-standings__quit {
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.game-standings__marks {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.game-standings__score {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-mark {
+  --icon-box: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--badge-size);
+  height: var(--badge-size);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-pressed);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+}
+
+.game-mark[data-mark="escaped"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.game-mark[data-mark="stuck"] {
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 var(--control-stroke) var(--color-border-strong);
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* 换页：交叉淡入 120 */
   html[data-page-transition]::view-transition-old(root) {
