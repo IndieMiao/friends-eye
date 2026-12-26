@@ -97,6 +97,18 @@ a {
   padding-bottom: calc(var(--fab-size) + max(var(--fab-bottom), var(--float-bottom)) + var(--fab-clearance));
 }
 
+/* 引用到群聊的引用条多一行出处、原话最多两行（FEY-C-105） */
+.shell__main:has(.composer__quote[data-label]) {
+  padding-bottom: calc(
+    var(--composer-height) +
+    var(--tap-min) +
+    var(--space-8) +
+    var(--space-2) +
+    var(--float-bottom) +
+    var(--space-4)
+  );
+}
+
 .shell:has(.tabbar) .shell__main {
   padding-bottom: calc(var(--tabbar-height) + var(--float-bottom) + var(--space-4));
 }
@@ -968,12 +980,12 @@ button.chip {
 }
 
 /* 选中的标签：再加 1px 主色描边和 ✓（回应条上的表情不加） */
-.chip[data-selected="true"]:not(.reactions > .chip) {
+.chip[data-selected="true"]:not(.reactions > .chip, .game-reactions > .chip) {
   box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
   font-weight: var(--font-weight-bold);
 }
 
-.chip[data-selected="true"]:not(.reactions > .chip)::before {
+.chip[data-selected="true"]:not(.reactions > .chip, .game-reactions > .chip)::before {
   content: "✓";
 }
 
@@ -3049,6 +3061,33 @@ button.message__body {
   text-overflow: ellipsis;
 }
 
+/* 引用到群聊（FEY-C-105）：主色的一行出处，下面最多两行原话 */
+.composer__quote-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+  padding: var(--space-2) 0;
+}
+
+.composer__quote-label {
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-accent-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.composer__quote-body > .composer__quote-text {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 .composer__send {
   position: relative;
   display: inline-flex;
@@ -4036,6 +4075,13 @@ body:has(.press-veil) .shell .shell__main {
   color: var(--color-danger);
 }
 
+/* ⋯ 菜单里危险操作行尾的图标（举报的旗子、隐藏，FEY-C-105）：和这一行同色 */
+.sheet[data-ui="menu"] .row[data-tone="danger"] .row__trailing {
+  --icon-box: var(--icon-size-s);
+  display: inline-flex;
+  color: var(--color-danger);
+}
+
 /* 翻到消息上方：顺序倒过来，危险操作在最上，表情行贴着消息 */
 .press-card[data-place="above"] {
   flex-direction: column-reverse;
@@ -4257,6 +4303,117 @@ body:has(.press-veil) .shell .shell__main {
   gap: var(--space-1) var(--space-4);
   margin: 0;
   font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+/* 战报里的本局笑点行（W23）：浅灰圆角条，点了直达原答案 */
+.game-card > .game-card__highlight {
+  --icon-box: var(--icon-size-s);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.game-card > .game-card__highlight:active {
+  background: var(--color-surface-pressed);
+}
+
+.game-card__highlight-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+}
+
+.game-card__highlight-title {
+  overflow: hidden;
+  font-size: var(--font-size-subhead);
+  color: var(--color-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.game-card__highlight-count {
+  font-size: var(--font-size-caption);
+}
+
+/*
+ * 群聊里引用到群聊的小卡（W20、E15）：贴在气泡上方，浅灰面、圆角 20，左边内嵌 3 的主色圆头竖线；
+ * 原答案被隐藏后竖线变灰，只写“这条内容已被隐藏”。
+ */
+.game-quote {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  max-width: 100%;
+  padding: var(--space-2) var(--bubble-padding-x) var(--space-2) calc(var(--bubble-padding-x) + var(--space-2));
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-subhead);
+  line-height: var(--line-height-body);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.game-quote::before {
+  content: "";
+  position: absolute;
+  top: var(--space-3);
+  bottom: var(--space-3);
+  left: var(--space-3);
+  width: var(--quote-bar-width);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+.game-quote:active {
+  background: var(--color-surface-pressed);
+}
+
+.game-quote__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-accent-text);
+}
+
+.game-quote__icon {
+  --icon-box: var(--font-size-subhead);
+  display: inline-flex;
+}
+
+.game-quote__author {
+  font-weight: var(--font-weight-bold);
+}
+
+.game-quote__ending {
+  color: var(--color-text-secondary);
+}
+
+.game-quote[data-hidden]::before {
+  background: var(--color-border-strong);
+}
+
+.game-quote[data-hidden] .game-quote__label,
+.game-quote[data-hidden] .game-quote__text {
   color: var(--color-text-secondary);
 }
 
@@ -4920,6 +5077,159 @@ body:has(.press-veil) .shell .shell__main {
 .game-answer-card__text {
   margin: 0;
   line-height: var(--line-height-body);
+}
+
+/*
+ * 答案上的互动（FEY-C-105，设计说明 2.8–2.10）：卡底四个表情回应胶囊 + 引用 + ⋯。
+ * 胶囊白底细描边，有数字显示数字；自己点过的浅主色底 + 主色描边；提交中半透明，没回应上红描边。
+ */
+.game-answer-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.game-reactions {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.game-reactions > .chip.tap-target {
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-border);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-reactions > .chip.tap-target[data-selected="true"] {
+  background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-accent);
+  color: var(--color-accent-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.game-reactions > .chip.tap-target[data-busy] {
+  opacity: var(--opacity-sending);
+}
+
+.game-reactions > .chip.tap-target[data-failed] {
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-danger);
+}
+
+.game-reactions__emoji {
+  font-size: var(--font-size-body);
+  line-height: 1;
+}
+
+.game-answer-card__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+  color: var(--color-text-secondary);
+}
+
+/* 从笑点、引用点进来的那条：加粗主色描边，浅主色外圈 1.2 秒后淡出（W24） */
+.game-answer-card[data-focus] {
+  box-shadow: inset 0 0 0 var(--control-stroke) var(--color-accent);
+  transition: box-shadow var(--duration-pop) var(--ease-standard);
+}
+
+.game-answer-card[data-focus][data-ring] {
+  box-shadow:
+    inset 0 0 0 var(--control-stroke) var(--color-accent),
+    0 0 0 var(--space-1) var(--color-accent-soft);
+}
+
+/* 被群创建者隐藏的答案：描边占位（E16） */
+.game-hidden {
+  --icon-box: var(--icon-size-s);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-l);
+  font-size: var(--font-size-subhead);
+  color: var(--color-text-secondary);
+}
+
+.game-hidden[data-focus] {
+  border-color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 定位外圈直接出现、直接消失 */
+  .game-answer-card[data-focus] {
+    transition: none;
+  }
+}
+
+/* 结算页的本局笑点卡（W22）：浅灰面，“本局笑点”主色、“4 人回应 ›”、答案、作者和轮次 */
+.game-highlight {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: calc(var(--space-3) + var(--space-1) / 2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.game-highlight:active {
+  background: var(--color-surface-pressed);
+}
+
+.game-highlight__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.game-highlight__label {
+  font-size: var(--font-size-footnote);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-accent-text);
+}
+
+.game-highlight__count {
+  --icon-box: var(--icon-size-s);
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
+}
+
+.game-highlight__chevron {
+  display: inline-flex;
+  color: var(--color-accent-text);
+}
+
+.game-highlight__text {
+  line-height: var(--line-height-body);
+}
+
+.game-highlight__by {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-footnote);
+  color: var(--color-text-secondary);
 }
 
 /* 本轮作废：裁判掉线 / 大家都没交出有效答案 */

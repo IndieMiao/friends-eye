@@ -12,8 +12,11 @@ interface ComposerProps {
   leading?: ReactNode;
   /** 发送键左边的按钮（群聊的“＋”群活动）；写了字时让位给发送键，不显示。 */
   trailing?: ReactNode;
-  /** 定向回复时输入框上方的引用条（照片墙里写明评论的是哪张照片）；cancelLabel 是 ✕ 的读屏名称，默认“取消回复”。 */
-  quote?: { text: string; onCancel: () => void; cancelLabel?: string } | null;
+  /**
+   * 定向回复时输入框上方的引用条（照片墙里写明评论的是哪张照片）；cancelLabel 是 ✕ 的读屏名称，默认“取消回复”。
+   * 带 label 时是两段：主色的一行出处（“引用 · 失物招领处 · 阿森”），下面最多两行原话（引用到群聊，FEY-C-105）。
+   */
+  quote?: { text: string; label?: string; onCancel: () => void; cancelLabel?: string } | null;
   inputRef?: Ref<HTMLInputElement> | undefined;
 }
 
@@ -37,8 +40,15 @@ export function Composer({
   return (
     <form className="composer" onSubmit={submit}>
       {quote ? (
-        <div className="composer__quote">
-          <span className="composer__quote-text">{quote.text}</span>
+        <div className="composer__quote" data-label={quote.label ? true : undefined}>
+          {quote.label ? (
+            <span className="composer__quote-body">
+              <span className="composer__quote-label">{quote.label}</span>
+              <span className="composer__quote-text">{quote.text}</span>
+            </span>
+          ) : (
+            <span className="composer__quote-text">{quote.text}</span>
+          )}
           <button
             type="button"
             className="icon-button"

@@ -20,8 +20,17 @@ import { reducedMotion } from "../ui/fx.js";
 import { Icon } from "../ui/Icon.js";
 import { List, Row } from "../ui/List.js";
 import { ConfirmSheet, MenuSheet, Sheet, useSheetDismiss } from "../ui/Sheet.js";
-import { GameScope, GameUiContext, gameFailureText, RecruitActions, startNewGame, useGameActions } from "./game.js";
+import {
+  type GameFocusTarget,
+  GameScope,
+  GameUiContext,
+  gameFailureText,
+  RecruitActions,
+  startNewGame,
+  useGameActions,
+} from "./game.js";
 import { castOf, cueAt, performanceSeconds, type RevealCue, revealClock, typedLength } from "./gameReveal.js";
+import { AnswerCard, AnswerReactions, GameToastContext, HighlightCard, useGameToast } from "./gameSocial.js";
 import type { StageFrame } from "./gameStage.js";
 import { StageCanvas, stageActors } from "./gameStageView.js";
 import {
@@ -50,23 +59,43 @@ const isLive = (game: GameState) =>
 
 const playing = (held: HeldGame) => held.me?.role === "host" || held.me?.role === "player";
 
-export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameId: string; onClose: () => void }) {
+export function GamePanel({
+  groupId,
+  gameId,
+  focus = null,
+  onClose,
+}: {
+  groupId: string;
+  gameId: string;
+  /** 从笑点、引用点进来的（FEY-C-105）：直接到那一轮，定位那一条。 */
+  focus?: GameFocusTarget | null;
+  onClose: () => void;
+}) {
   const held = useGame(gameId);
   const offline = useGameOffline(groupId);
   const { meId } = useContext(GameUiContext);
   useTicker(PANEL_TICK_MS);
-  const [tab, setTab] = useState<Tab>("live");
+  const [tab, setTab] = useState<Tab>(focus ? focus.roundNo : "live");
+  /** 要定位的那一条（引用、笑点点进来的）。 */
+  const [focused, setFocused] = useState<string | null>(focus?.answerId ?? null);
+  const [toast, showToast] = useGameToast();
   /** 自己点了“看全部结果”的轮次：只对自己生效，直接进总览。 */
   const [skipped, setSkipped] = useState<readonly string[]>([]);
   /** 总览里点了“重看演绎”：按本机时间从头播一遍。 */
   const [replay, setReplay] = useState<{ roundId: string; at: number } | null>(null);
   const [menu, setMenu] = useState<"menu" | "rules" | "quit" | null>(null);
 
-  // 结算后默认看总分；之后自己切到哪轮就看哪轮。
+  // 结算后默认看总分；之后自己切到哪轮就看哪轮。从引用、笑点点进来的停在那一轮。
   const settled = held?.game.phase === "settled";
+  const focusedAtOpen = focus !== null;
   useEffect(() => {
-    if (settled) setTab("total");
-  }, [settled]);
+    if (settled && !focusedAtOpen) setTab("total");
+  }, [settled, focusedAtOpen]);
+  const openAnswer = (target: GameFocusTarget) => {
+    setReplay(null);
+    setTab(target.roundNo);
+    setFocused(target.answerId);
+  };
 
   if (!held) {
     return (
@@ -147,6 +176,7 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
           <RoundOverview
             held={held}
             round={current}
+            focused={focused}
             onReplay={current.reveal ? () => setReplay({ roundId: current.id, at: Date.now() }) : null}
           />
         );
@@ -154,7 +184,7 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
     }
   } else if (game.phase === "settled" && tab === "total") {
     subtitle = "已结算 · 7 天内可回看";
-    body = <TotalBody held={held} />;
+    body = <TotalBody held={held} onOpen={openAnswer} />;
     foot = <RematchFoot groupId={groupId} />;
   } else {
     const round = selected ?? current;
@@ -188,6 +218,7 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
           <RoundOverview
             held={held}
             round={round}
+            focused={focused}
             onReplay={round.reveal ? () => setReplay({ roundId: round.id, at: Date.now() }) : null}
           />
         </>
@@ -208,33 +239,37 @@ export function GamePanel({ groupId, gameId, onClose }: { groupId: string; gameI
   ];
 
   return (
-    <Sheet label={GAME_NAME} ui="game-panel" size={game.phase === "recruiting" ? "tall" : "full"} onClose={onClose}>
-      <div className="game-panel" data-phase={game.phase}>
-        <PanelHead subtitle={subtitle} right={right} onMenu={() => setMenu("menu")} />
-        {offline ? (
-          <p className="game-offline" role="status">
-            <Icon name="offline" />
-            网络连不上，正在重连
-          </p>
-        ) : null}
-        {tabs ? (
-          <Segmented
-            label="轮次"
-            options={tabs.options}
-            value={tabs.value}
-            onChange={(value) => {
-              setReplay(null);
-              setTab(value === "live" || value === "total" ? value : Number(value));
-            }}
-          />
-        ) : null}
-        <div className="game-panel__body">{body}</div>
-        {foot ? <div className="game-panel__foot">{foot}</div> : null}
-      </div>
-      {menu === "menu" ? <MenuSheet label="更多" items={menuItems} onClose={() => setMenu(null)} /> : null}
-      {menu === "rules" ? <RulesSheet game={game} onClose={() => setMenu(null)} /> : null}
-      {menu === "quit" ? <QuitSheet groupId={groupId} held={held} onClose={() => setMenu(null)} /> : null}
-    </Sheet>
+    <GameToastContext value={showToast}>
+      <Sheet label={GAME_NAME} ui="game-panel" size={game.phase === "recruiting" ? "tall" : "full"} onClose={onClose}>
+        <div className="game-panel" data-phase={game.phase}>
+          <PanelHead subtitle={subtitle} right={right} onMenu={() => setMenu("menu")} />
+          {offline ? (
+            <p className="game-offline" role="status">
+              <Icon name="offline" />
+              网络连不上，正在重连
+            </p>
+          ) : null}
+          {tabs ? (
+            <Segmented
+              label="轮次"
+              options={tabs.options}
+              value={tabs.value}
+              onChange={(value) => {
+                setReplay(null);
+                setFocused(null);
+                setTab(value === "live" || value === "total" ? value : Number(value));
+              }}
+            />
+          ) : null}
+          <div className="game-panel__body">{body}</div>
+          {foot ? <div className="game-panel__foot">{foot}</div> : null}
+        </div>
+        {menu === "menu" ? <MenuSheet label="更多" items={menuItems} onClose={() => setMenu(null)} /> : null}
+        {menu === "rules" ? <RulesSheet game={game} onClose={() => setMenu(null)} /> : null}
+        {menu === "quit" ? <QuitSheet groupId={groupId} held={held} onClose={() => setMenu(null)} /> : null}
+      </Sheet>
+      {toast}
+    </GameToastContext>
   );
 }
 
@@ -690,7 +725,8 @@ function PerformanceBody({
   } else if (cue.part === "turn" && plan) {
     const { answer } = cue;
     const finale = cue.local >= plan.turnSeconds * 0.73;
-    const text = answer.text ?? "";
+    // 被隐藏的（FEY-C-105）只念占位，不显示原文。
+    const text = answer.hidden ? "这条内容已被隐藏" : (answer.text ?? "");
     const shown = reduced
       ? text
       : Array.from(text)
@@ -714,6 +750,8 @@ function PerformanceBody({
             {answer.ending}
           </p>
         ) : null}
+        {/* 演绎中也能回应（设计说明第 Y 节）：给正在演的这一位贴表情，计数和总览里同步 */}
+        {answer.hidden ? null : <AnswerReactions held={held} answer={answer} />}
       </div>
     );
   } else if (cue.part === "closing") {
@@ -770,10 +808,13 @@ function VerdictChip({ answer }: { answer: Pick<GameRevealedAnswer, "status" | "
 function RoundOverview({
   held,
   round,
+  focused = null,
   onReplay,
 }: {
   held: HeldGame;
   round: GameRoundInfo;
+  /** 要定位的那一条（FEY-C-105）。 */
+  focused?: string | null;
   onReplay: (() => void) | null;
 }) {
   const { meId } = useContext(GameUiContext);
@@ -812,20 +853,14 @@ function RoundOverview({
       ) : (
         <div className="game-answers">
           {answers.map((answer) => (
-            <article key={answer.id} className="game-answer-card" data-mine={answer.user.id === meId || undefined}>
-              <div className="game-answer-card__who">
-                <Avatar name={answer.user.nickname} id={answer.user.id} me={answer.user.id === meId} size="card" />
-                <span className="game-answer-card__name">{answer.user.nickname}</span>
-                <VerdictChip answer={answer} />
-              </div>
-              {answer.text ? <p className="game-answer-card__text">{answer.text}</p> : null}
-              {answer.ending ? (
-                <p className="game-ending">
-                  <span className="game-ending__key">结局</span>
-                  {answer.ending}
-                </p>
-              ) : null}
-            </article>
+            <AnswerCard
+              key={answer.id}
+              held={held}
+              round={round}
+              answer={answer}
+              verdict={<VerdictChip answer={answer} />}
+              focused={answer.id === focused}
+            />
           ))}
           {missingSeats.map((seat) => (
             <article key={seat.user.id} className="game-answer-card">
@@ -861,7 +896,7 @@ function roundMarks(game: GameState, userId: string): ("escaped" | "stuck" | "no
   });
 }
 
-function TotalBody({ held }: { held: HeldGame }) {
+function TotalBody({ held, onOpen }: { held: HeldGame; onOpen: (target: GameFocusTarget) => void }) {
   const { meId } = useContext(GameUiContext);
   const { game } = held;
   const report = game.report;
@@ -902,6 +937,14 @@ function TotalBody({ held }: { held: HeldGame }) {
           </li>
         ))}
       </ol>
+      {report?.highlight ? (
+        <HighlightCard
+          highlight={report.highlight}
+          onOpen={() =>
+            report.highlight && onOpen({ roundNo: report.highlight.roundNo, answerId: report.highlight.answerId })
+          }
+        />
+      ) : null}
     </>
   );
 }

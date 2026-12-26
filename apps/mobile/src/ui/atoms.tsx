@@ -58,10 +58,26 @@ interface ChipProps {
   removeLabel?: string;
   /** 回应表情的样子（规范第 6.6 节）：super 有人发了超级回应（表情外主色细圈）；codeword 本群暗号（浅主色圆底）；add 末尾的虚线笑脸。 */
   tone?: "super" | "codeword" | "add" | undefined;
+  /** 可点的胶囊正在提交（半透明）、刚才没提交上（红描边），游戏答案的回应用（FEY-C-105）。 */
+  busy?: boolean;
+  failed?: boolean;
 }
 
 /** 胶囊；传 to、onClick 或 onRemove 时可点，点按区扩到 44×44。 */
-export function Chip({ children, to, onClick, selected, label, press, ref, onRemove, removeLabel, tone }: ChipProps) {
+export function Chip({
+  children,
+  to,
+  onClick,
+  selected,
+  label,
+  press,
+  ref,
+  onRemove,
+  removeLabel,
+  tone,
+  busy,
+  failed,
+}: ChipProps) {
   if (onRemove) {
     return (
       <button type="button" className="chip tap-target" aria-label={removeLabel} onClick={onRemove}>
@@ -86,6 +102,8 @@ export function Chip({ children, to, onClick, selected, label, press, ref, onRem
         className="chip tap-target"
         data-selected={selected}
         data-tone={tone}
+        data-busy={busy || undefined}
+        data-failed={failed || undefined}
         aria-pressed={selected}
         aria-label={label}
         ref={ref}
@@ -716,7 +734,7 @@ export function Toast({ children, tone = "default", onRetry, onClose }: ToastPro
 /** 提示条停留多久（毫秒）；带“重试”的出错条不按它收起。 */
 export const TOAST_STAY_MS = 3000;
 
-interface ToastRequest {
+export interface ToastRequest {
   text: string;
   tone?: "default" | "error" | undefined;
   onRetry?: (() => void) | undefined;

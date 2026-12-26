@@ -1,4 +1,11 @@
-import { GAME_API_PATHS, type GameAnswerResponse, type GameSnapshot } from "@friends-eye/shared";
+import {
+  GAME_API_PATHS,
+  type GameAnswerReactionRequest,
+  type GameAnswerReportPart,
+  type GameAnswerReportResponse,
+  type GameAnswerResponse,
+  type GameSnapshot,
+} from "@friends-eye/shared";
 import { type ApiResult, api } from "./client.js";
 
 /** 群活动「这关怎么过？」的接口（FEY-C-100）：都返回操作后的快照，只含我有权看的内容。 */
@@ -27,3 +34,24 @@ export const submitGameAnswer = (
   gameId: string,
   body: { roundId: string; requestId: string } & ({ text: string } | { skip: true }),
 ): Promise<ApiResult<GameAnswerResponse>> => api(GAME_API_PATHS.answers(groupId, gameId), { body });
+
+/** 给已揭晓的答案贴表情（active=true）或撤回（FEY-C-105），返回最新快照。 */
+export const reactToGameAnswer = (
+  groupId: string,
+  gameId: string,
+  answerId: string,
+  body: GameAnswerReactionRequest,
+): Promise<ApiResult<GameSnapshot>> => api(GAME_API_PATHS.answerReactions(groupId, gameId, answerId), { body });
+
+/** 举报已揭晓的答案或它的 AI 结局。 */
+export const reportGameAnswer = (
+  groupId: string,
+  gameId: string,
+  answerId: string,
+  part: GameAnswerReportPart,
+): Promise<ApiResult<GameAnswerReportResponse>> =>
+  api(GAME_API_PATHS.answerReports(groupId, gameId, answerId), { body: { part } });
+
+/** 群创建者隐藏一份已揭晓的答案，返回最新快照。 */
+export const hideGameAnswer = (groupId: string, gameId: string, answerId: string): Promise<ApiResult<GameSnapshot>> =>
+  api(GAME_API_PATHS.answerHide(groupId, gameId, answerId), { method: "POST", body: {} });

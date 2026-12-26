@@ -1,11 +1,14 @@
 import {
+  GAME_ANSWER_REACTIONS,
   GAME_DEFAULTS,
+  type GameMe,
   type GameRevealedAnswer,
   type GameRoundInfo,
   type GameSeat,
   type GameSnapshot,
   type GameState,
   type GameTimelineItem,
+  type TextTimelineItem,
 } from "@friends-eye/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -98,8 +101,8 @@ function snap(state: GameState | null, me: GameSnapshot["me"] = null): GameSnaps
   return { serverTime: new Date().toISOString(), game: state, me };
 }
 
-const SPECTATOR: GameSnapshot["me"] = { role: "spectator", seatStatus: null, currentAnswer: null };
-const PLAYER: GameSnapshot["me"] = { role: "player", seatStatus: "joined", currentAnswer: null };
+const SPECTATOR: GameMe = { role: "spectator", seatStatus: null, currentAnswer: null, moderator: false };
+const PLAYER: GameMe = { role: "player", seatStatus: "joined", currentAnswer: null, moderator: false };
 
 const INVITE: GameTimelineItem = {
   kind: "game",
@@ -162,6 +165,8 @@ describe("演绎时间表和剧本（方案 A）", () => {
       verdict: "escaped",
       ending: "阿森签了字。",
       score: 1,
+      hidden: false,
+      reactions: [],
       script: {
         beats: [
           { actor: "self", action: "use", prop: "label_tape", line: "贴上标签" },
@@ -178,6 +183,8 @@ describe("演绎时间表和剧本（方案 A）", () => {
       verdict: "stuck",
       ending: "门祝你下班愉快。",
       score: 0,
+      hidden: false,
+      reactions: [],
       script: {
         beats: [{ actor: "self", action: "use", prop: "radio", line: "广播：我下班了" }],
         finale: "door_refuse",
@@ -527,6 +534,8 @@ describe("演绎和揭晓（W17–W18、A02–A12）", () => {
       verdict: "escaped",
       ending: "阿森签了字。",
       score: 1,
+      hidden: false,
+      reactions: [],
       script: { beats: [{ actor: "helper", action: "arrive", prop: null, line: "阿森赶来签字" }], finale: "exit_door" },
     },
     {
@@ -537,6 +546,8 @@ describe("演绎和揭晓（W17–W18、A02–A12）", () => {
       verdict: "stuck",
       ending: "门祝你下班愉快。",
       score: 0,
+      hidden: false,
+      reactions: [],
       script: {
         beats: [{ actor: "self", action: "use", prop: "radio", line: "广播：我下班了" }],
         finale: "door_refuse",
@@ -630,6 +641,8 @@ describe("结算（W22、W23）", () => {
               ending: "结局",
               script: null,
               score: roundNo === 2 ? 0 : 1,
+              hidden: false,
+              reactions: [],
             },
             ...(roundNo === 3
               ? []
@@ -643,6 +656,8 @@ describe("结算（W22、W23）", () => {
                     ending: roundNo === 1 ? null : "门开了",
                     script: null,
                     score: roundNo === 1 ? 0 : 1,
+                    hidden: false,
+                    reactions: [],
                   },
                 ]),
           ],
@@ -656,6 +671,7 @@ describe("结算（W22、W23）", () => {
           { user: ASEN, seatNo: 2, score: 1, quit: false },
         ],
         createdAt: iso(-1),
+        highlight: null,
       },
     });
     const server = fakeServer({
@@ -753,5 +769,320 @@ describe("已结束的对局、卡片变高（V-186、V-187）", () => {
     });
     expect(scrollTo).not.toHaveBeenCalled();
     Reflect.deleteProperty(document.documentElement, "scrollHeight");
+  });
+});
+
+describe("答案上的互动（FEY-C-105）", () => {
+  const reactions = (counts: [number, number, number, number], mine: string[] = []) =>
+    GAME_ANSWER_REACTIONS.map((emoji, index) => ({ emoji, count: counts[index] ?? 0, mine: mine.includes(emoji) }));
+
+  const ANSWER_QIAO: GameRevealedAnswer = {
+    id: "a1",
+    user: XIAOQIAO,
+    status: "submitted",
+    text: "我给自己贴上「阿森丢失的队友」，再打电话叫他来领。",
+    verdict: "escaped",
+    ending: "阿森签了字，柜台还附赠了一个队友防丢挂件。",
+    script: null,
+    score: 1,
+    hidden: false,
+    reactions: reactions([0, 1, 0, 0]),
+  };
+  const ANSWER_SEN: GameRevealedAnswer = {
+    id: "a2",
+    user: ASEN,
+    status: "submitted",
+    text: "我用广播宣布自己已经下班，然后走正门。",
+    verdict: "stuck",
+    ending: "门祝你下班愉快，然后问你的主人什么时候来。",
+    script: null,
+    score: 0,
+    hidden: false,
+    reactions: reactions([3, 0, 1, 0]),
+  };
+
+  /** 打完的一局：第 1 轮小乔、阿森都交了卷。 */
+  const settled = (patch: { sen?: Partial<GameRevealedAnswer>; highlight?: boolean; revision?: number } = {}) =>
+    game({
+      phase: "settled",
+      roundNo: 1,
+      revision: patch.revision ?? 30,
+      deadlineAt: null,
+      endedAt: iso(-1),
+      seats: [
+        { ...seat(XIAOQIAO, 1), score: 1 },
+        { ...seat(ASEN, 2), score: 0 },
+      ],
+      rounds: [
+        round({
+          status: "revealed",
+          revealedAt: iso(-60),
+          answeredCount: 2,
+          answers: [ANSWER_QIAO, { ...ANSWER_SEN, ...patch.sen }],
+        }),
+      ],
+      report: {
+        outcome: "champions",
+        champions: [XIAOQIAO],
+        standings: [
+          { user: XIAOQIAO, seatNo: 1, score: 1, quit: false },
+          { user: ASEN, seatNo: 2, score: 0, quit: false },
+        ],
+        createdAt: iso(-1),
+        highlight:
+          patch.highlight === false
+            ? null
+            : {
+                answerId: "a2",
+                roundId: "r1",
+                roundNo: 1,
+                user: ASEN,
+                text: ANSWER_SEN.text ?? "",
+                verdict: "stuck",
+                reactors: 4,
+              },
+      },
+    });
+
+  const REPORT_ITEM: GameTimelineItem = { ...INVITE, id: "m2", notice: "game_report" };
+
+  const base = (
+    me: GameMe,
+    current: () => GameState,
+    extra: Record<string, Parameters<typeof fakeServer>[0][string]>,
+  ) =>
+    fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: ANAN },
+      "GET /api/groups/g1/messages": timeline(INVITE, REPORT_ITEM),
+      "GET /api/groups/g1/messages?after=m2": timeline(),
+      "GET /api/groups/g1/game": { body: snap(null, null) },
+      "GET /api/groups/g1/games/game1": () => ({ body: snap(current(), me) }),
+      ...extra,
+    });
+
+  /** 从战报打开面板，切到第 1 轮。 */
+  async function openRound() {
+    openGroup();
+    const report = await screen.findByRole("region", { name: "战报" });
+    fireEvent.click(within(report).getByRole("button", { name: "看完整战报" }));
+    const panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
+    fireEvent.click(within(panel).getByRole("button", { name: "第 1 轮" }));
+    return panel;
+  }
+
+  const cardOf = (panel: HTMLElement, answerId: string) =>
+    panel.querySelector(`[data-answer-id="${answerId}"]`) as HTMLElement;
+
+  it("用例 09：四个表情常驻，点了就提交，再点同一个撤回；没回应上撤回本机计数并提示，可以重试", async () => {
+    let current = settled();
+    let tries = 0;
+    const server = base(SPECTATOR, () => current, {
+      "POST /api/groups/g1/games/game1/answers/a2/reactions": () => {
+        tries += 1;
+        if (tries === 2) return "network";
+        current =
+          tries === 1
+            ? settled({ sen: { reactions: reactions([3, 1, 1, 0], ["👏"]) }, revision: 31 })
+            : settled({ sen: { reactions: reactions([3, 0, 1, 0]) }, revision: 32 });
+        return { body: snap(current, SPECTATOR) };
+      },
+    });
+    const panel = await openRound();
+    const card = cardOf(panel, "a2");
+    const chips = within(card).getAllByRole("button", { pressed: false });
+    expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual(["😂 3", "👏", "🤯 1", "❤️"]);
+
+    fireEvent.click(within(card).getByRole("button", { name: "👏" }));
+    expect(await within(card).findByRole("button", { name: "👏 1", pressed: true })).toBeTruthy();
+    expect(server.calls.at(-1)?.body).toEqual({ emoji: "👏", active: true });
+
+    // 再点一次是撤回：网络断了就撤回本机计数，顶部提示“没回应上 · 重试”
+    fireEvent.click(within(card).getByRole("button", { name: "👏 1", pressed: true }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("没回应上");
+    expect(server.calls.at(-1)?.body).toEqual({ emoji: "👏", active: false });
+    expect(within(card).getByRole("button", { name: "👏 1", pressed: true })).toBeTruthy();
+    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+    expect(await within(card).findByRole("button", { name: "👏", pressed: false })).toBeTruthy();
+    expect(server.calls.filter((call) => call.key.endsWith("/a2/reactions"))).toHaveLength(3);
+    // 积分不变
+    expect(current.seats.map((s) => s.score)).toEqual([1, 0]);
+  });
+
+  it("引用到群聊：收起面板，输入栏上方出现引用条，取消就不发、原有草稿不变；发出后气泡上方是引用小卡，点开回到那一轮那一条", async () => {
+    writeDraft(draftKeys.message("g1"), "等我一下");
+    const sent: TextTimelineItem = {
+      kind: "text",
+      id: "m3",
+      groupId: "g1",
+      author: ANAN,
+      text: "明天打卡机也这么问你",
+      createdAt: iso(0),
+      reactions: { closed: false, counts: [] },
+      gameQuote: {
+        gameId: "game1",
+        roundId: "r1",
+        roundNo: 1,
+        answerId: "a2",
+        title: "失物招领处",
+        hidden: false,
+        author: ASEN,
+        text: ANSWER_SEN.text,
+        verdict: "stuck",
+        ending: ANSWER_SEN.ending,
+      },
+    };
+    const server = base(SPECTATOR, () => settled(), {
+      "POST /api/groups/g1/messages": { status: 201, body: sent },
+    });
+    let panel = await openRound();
+    fireEvent.click(within(cardOf(panel, "a2")).getByRole("button", { name: "引用到群聊" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "这关怎么过？" })).toBeNull());
+    const quoteBar = document.querySelector(".composer__quote") as HTMLElement;
+    expect(quoteBar.textContent).toContain("引用 · 失物招领处 · 阿森");
+    expect(quoteBar.textContent).toContain("被困。");
+    const input = screen.getByLabelText("发消息") as HTMLInputElement;
+    expect(input.value).toBe("等我一下");
+    // 取消：不发送，草稿不变
+    fireEvent.click(screen.getByRole("button", { name: "取消引用" }));
+    expect(document.querySelector(".composer__quote")).toBeNull();
+    expect(input.value).toBe("等我一下");
+    expect(server.calls.some((call) => call.key === "POST /api/groups/g1/messages")).toBe(false);
+
+    fireEvent.click(
+      within(await screen.findByRole("region", { name: "战报" })).getByRole("button", { name: "看完整战报" }),
+    );
+    panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
+    fireEvent.click(within(panel).getByRole("button", { name: "第 1 轮" }));
+    fireEvent.click(within(cardOf(panel, "a2")).getByRole("button", { name: "引用到群聊" }));
+    await waitFor(() => expect(document.querySelector(".composer__quote")).toBeTruthy());
+    fireEvent.change(input, { target: { value: "明天打卡机也这么问你" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(server.calls.some((call) => call.key === "POST /api/groups/g1/messages")).toBe(true));
+    const post = server.calls.find((call) => call.key === "POST /api/groups/g1/messages");
+    expect(post?.body).toMatchObject({ text: "明天打卡机也这么问你", gameQuote: { gameId: "game1", answerId: "a2" } });
+    expect(document.querySelector(".composer__quote")).toBeNull();
+
+    const card = await waitFor(() => {
+      const found = document.querySelector(".game-quote") as HTMLElement | null;
+      if (!found) throw new Error("还没有引用小卡");
+      return found;
+    });
+    expect(card.textContent).toContain("这关怎么过？ · 失物招领处");
+    expect(card.textContent).toContain("阿森：我用广播宣布自己已经下班");
+    fireEvent.click(card);
+    panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
+    expect(within(panel).getByRole("button", { name: "第 1 轮", pressed: true })).toBeTruthy();
+    await waitFor(() => expect(cardOf(panel, "a2").hasAttribute("data-focus")).toBe(true));
+  });
+
+  it("举报答案或 AI 结局，提交后提示已举报；群创建者多一项隐藏，隐藏后只剩占位；不能举报自己的答案", async () => {
+    let current = settled();
+    const moderator: GameMe = { ...SPECTATOR, moderator: true };
+    const server = base(moderator, () => current, {
+      "POST /api/groups/g1/games/game1/answers/a2/reports": { status: 201, body: { reported: true } },
+      "POST /api/groups/g1/games/game1/answers/a2/hide": () => {
+        current = settled({
+          sen: { hidden: true, text: null, ending: null, reactions: [] },
+          highlight: false,
+          revision: 31,
+        });
+        return { body: snap(current, moderator) };
+      },
+    });
+    const panel = await openRound();
+    fireEvent.click(within(cardOf(panel, "a2")).getByRole("button", { name: "更多" }));
+    let menu = await screen.findByRole("dialog", { name: "更多" });
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["举报这条答案", "举报 AI 结局", "隐藏这条", "取消"]);
+    fireEvent.click(within(menu).getByRole("button", { name: "举报这条答案" }));
+    expect((await screen.findByRole("status")).textContent).toContain("已举报");
+    expect(server.calls.find((call) => call.key.endsWith("/a2/reports"))?.body).toEqual({ part: "answer" });
+
+    fireEvent.click(within(cardOf(panel, "a2")).getByRole("button", { name: "更多" }));
+    menu = await screen.findByRole("dialog", { name: "更多" });
+    fireEvent.click(within(menu).getByRole("button", { name: "隐藏这条" }));
+    const confirm = await screen.findByRole("dialog", { name: "隐藏这条？" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "隐藏" }));
+    await waitFor(() => expect(cardOf(panel, "a2").textContent).toBe("这条内容已被隐藏"));
+    expect(panel.textContent).not.toContain("我用广播宣布自己已经下班");
+    // 总分页的笑点跟着没了，分数不变
+    fireEvent.click(within(panel).getByRole("button", { name: "总分" }));
+    expect(within(panel).queryByText("本局笑点")).toBeNull();
+    expect(panel.textContent).toContain("1 分");
+  });
+
+  it("自己的答案只能举报 AI 结局；不是群创建者没有隐藏", async () => {
+    fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: ASEN },
+      "GET /api/groups/g1/messages": timeline(INVITE, REPORT_ITEM),
+      "GET /api/groups/g1/game": { body: snap(null, null) },
+      "GET /api/groups/g1/games/game1": { body: snap(settled(), { ...PLAYER, seatStatus: "joined" }) },
+    });
+    const panel = await openRound();
+    expect(cardOf(panel, "a2").hasAttribute("data-mine")).toBe(true);
+    fireEvent.click(within(cardOf(panel, "a2")).getByRole("button", { name: "更多" }));
+    const menu = await screen.findByRole("dialog", { name: "更多" });
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["举报 AI 结局", "取消"]);
+  });
+
+  it("本局笑点：结算页和群里的战报都有，点了直达原答案；被隐藏的引用只剩占位", async () => {
+    const hiddenQuote: TextTimelineItem = {
+      kind: "text",
+      id: "m3",
+      groupId: "g1",
+      author: ANAN,
+      text: "笑死",
+      createdAt: iso(-2),
+      reactions: { closed: false, counts: [] },
+      gameQuote: {
+        gameId: "game1",
+        roundId: "r1",
+        roundNo: 1,
+        answerId: "a1",
+        title: "失物招领处",
+        hidden: true,
+        author: null,
+        text: null,
+        verdict: null,
+        ending: null,
+      },
+    };
+    fakeServer({
+      "GET /api/groups/g1": GROUP,
+      "GET /api/me": { body: ANAN },
+      "GET /api/groups/g1/messages": timeline(INVITE, hiddenQuote, REPORT_ITEM),
+      "GET /api/groups/g1/game": { body: snap(null, null) },
+      "GET /api/groups/g1/games/game1": { body: snap(settled(), SPECTATOR) },
+    });
+    openGroup();
+    const report = await screen.findByRole("region", { name: "战报" });
+    const quote = document.querySelector(".game-quote") as HTMLElement;
+    expect(quote.hasAttribute("data-hidden")).toBe(true);
+    expect(quote.textContent).toBe("这关怎么过？ · 失物招领处这条内容已被隐藏");
+    const row = await within(report).findByRole("button", { name: /本局笑点 · 阿森/ });
+    expect(row.textContent).toContain("4 人回应");
+    fireEvent.click(within(report).getByRole("button", { name: "看完整战报" }));
+    let panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
+    const highlight = within(panel).getByRole("button", { name: /本局笑点/ });
+    expect(highlight.textContent).toContain("阿森 · 第 1 轮 · 被困");
+    fireEvent.click(highlight);
+    expect(within(panel).getByRole("button", { name: "第 1 轮", pressed: true })).toBeTruthy();
+    await waitFor(() => expect(cardOf(panel, "a2").hasAttribute("data-focus")).toBe(true));
+    fireEvent.click(within(panel).getByRole("button", { name: "收起" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "这关怎么过？" })).toBeNull());
+    // 群里的笑点行也直达
+    fireEvent.click(row);
+    panel = await screen.findByRole("dialog", { name: "这关怎么过？" });
+    await waitFor(() => expect(cardOf(panel, "a2").hasAttribute("data-focus")).toBe(true));
   });
 });
