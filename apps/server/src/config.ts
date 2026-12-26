@@ -7,6 +7,12 @@ import {
   type PullInviters,
   REACTION_DEFAULTS,
 } from "@friends-eye/shared";
+import {
+  DEEPSEEK_DEFAULT_ATTEMPT_TIMEOUT_MS,
+  DEEPSEEK_DEFAULT_BASE_URL,
+  DEEPSEEK_DEFAULT_MODEL,
+  type DeepSeekSafetyLevel,
+} from "./domain/deepseek-judge.js";
 
 export interface AccountSettings {
   inviteMaxUses: number;
@@ -72,6 +78,21 @@ export interface ReactionSettings {
  */
 export type TrustProxy = false | string[];
 
+/**
+ * 群活动「这关怎么过？」用哪个裁判（FEY-C-104）。默认 placeholder：占位结局，不调模型、不花钱。
+ * 设成 deepseek 才接 DeepSeek，这时钥匙必须在服务器的环境变量里（不进仓库）。
+ */
+export type GameJudgeConfig =
+  | { kind: "placeholder" }
+  | {
+      kind: "deepseek";
+      apiKey: string;
+      baseUrl: string;
+      model: string;
+      safetyCheck: DeepSeekSafetyLevel;
+      attemptTimeoutMs: number;
+    };
+
 export interface ServerConfig {
   host: string;
   port: number;
@@ -84,6 +105,7 @@ export interface ServerConfig {
   account: AccountSettings;
   photos: PhotoSettings;
   reactions: ReactionSettings;
+  gameJudge: GameJudgeConfig;
 }
 
 /** 默认只监听本机回环地址；要让局域网里的手机访问时再显式设置 HOST。 */
@@ -248,6 +270,48 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
   return settings;
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * FEY_GAME_JUDGE：placeholder（默认）或 deepseek。deepseek 时读 FEY_DEEPSEEK_API_KEY（必填）、
+ * FEY_DEEPSEEK_BASE_URL、FEY_DEEPSEEK_MODEL、FEY_DEEPSEEK_SAFETY_CHECK（high 或 low）、FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS。
+ * 报错信息里不带钥匙。
+ */
+export function readGameJudgeConfig(env: NodeJS.ProcessEnv = process.env): GameJudgeConfig {
+  const kind = env.FEY_GAME_JUDGE?.trim() || "placeholder";
+  if (kind === "placeholder") return { kind };
+  if (kind !== "deepseek") throw new Error(`FEY_GAME_JUDGE 只能是 placeholder 或 deepseek，当前是 ${kind}`);
+  const apiKey = env.FEY_DEEPSEEK_API_KEY?.trim() ?? "";
+  if (apiKey === "") throw new Error("FEY_GAME_JUDGE=deepseek 时要设 FEY_DEEPSEEK_API_KEY");
+  if (/\s/.test(apiKey)) throw new Error("FEY_DEEPSEEK_API_KEY 里不能有空白");
+  const baseUrl = env.FEY_DEEPSEEK_BASE_URL?.trim() || DEEPSEEK_DEFAULT_BASE_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error(`FEY_DEEPSEEK_BASE_URL 不是有效的网址，当前是 ${baseUrl}`);
+  }
+  // 钥匙放在请求头里，只许走 HTTPS；本机调试（模拟接口）才允许 http。
+  if (
+    parsed.protocol !== "https:" &&
+    !(parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.host.replace(/:\d+$/, "")))
+  ) {
+    throw new Error(`FEY_DEEPSEEK_BASE_URL 要用 https（本机调试才可以用 http），当前是 ${baseUrl}`);
+  }
+  const safetyCheck = env.FEY_DEEPSEEK_SAFETY_CHECK?.trim() || "high";
+  if (safetyCheck !== "high" && safetyCheck !== "low") {
+    throw new Error(`FEY_DEEPSEEK_SAFETY_CHECK 只能是 high 或 low，当前是 ${safetyCheck}`);
+  }
+  return {
+    kind,
+    apiKey,
+    baseUrl,
+    model: env.FEY_DEEPSEEK_MODEL?.trim() || DEEPSEEK_DEFAULT_MODEL,
+    safetyCheck,
+    attemptTimeoutMs: readPositiveInt(env, "FEY_DEEPSEEK_ATTEMPT_TIMEOUT_MS", DEEPSEEK_DEFAULT_ATTEMPT_TIMEOUT_MS),
+  };
+}
+
 const CIDR_SUFFIX = /^\/\d{1,3}$/;
 
 /** FEY_TRUST_PROXY：空或 false 不信任；否则是逗号分隔的代理地址或网段，比如 127.0.0.1,10.0.0.0/8。 */
@@ -284,5 +348,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     account: readAccountSettings(env),
     photos: readPhotoSettings(env),
     reactions: readReactionSettings(env),
+    gameJudge: readGameJudgeConfig(env),
   };
 }

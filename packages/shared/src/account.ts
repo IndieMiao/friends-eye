@@ -83,7 +83,9 @@ export type ApiErrorCode =
   | "game_not_player"
   | "game_not_enough_players"
   | "game_round_closed"
-  | "game_already_answered";
+  | "game_already_answered"
+  // 交卷前的内容检查没通过（FEY-C-104）：只告诉本人换个说法
+  | "game_answer_rejected";
 
 export interface ApiError {
   error: ApiErrorCode;

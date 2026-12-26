@@ -53,6 +53,7 @@ describe("readConfig", () => {
       account: DEFAULT_ACCOUNT_SETTINGS,
       photos: DEFAULT_PHOTO_SETTINGS,
       reactions: DEFAULT_REACTION_SETTINGS,
+      gameJudge: { kind: "placeholder" },
     });
   });
 
@@ -67,6 +68,7 @@ describe("readConfig", () => {
       account: DEFAULT_ACCOUNT_SETTINGS,
       photos: DEFAULT_PHOTO_SETTINGS,
       reactions: DEFAULT_REACTION_SETTINGS,
+      gameJudge: { kind: "placeholder" },
     });
   });
 

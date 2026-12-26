@@ -40,6 +40,7 @@ import {
 } from "../db/schema.js";
 import type { Q } from "./accounts.js";
 import { ApiFailure, invalidInput } from "./errors.js";
+import { contentProblem } from "./game-content.js";
 import type { JudgeResult } from "./game-judge.js";
 import { type GameScenario, pickScenarios, type ScenarioSource } from "./game-scenarios.js";
 import { requireMember } from "./groups.js";
@@ -363,6 +364,7 @@ export function dueGameIds(db: Db, now: Date): string[] {
 export interface JudgingWork {
   gameId: string;
   roundId: string;
+  roundNo: number;
   /** 判定截止时间：过了就整轮作废。 */
   deadlineAt: Date;
   scenario: GameScenario;
@@ -381,6 +383,7 @@ export function pendingJudging(db: Db, env: GameEnv): JudgingWork[] {
   return rows.map(({ game, round }) => ({
     gameId: game.id,
     roundId: round.id,
+    roundNo: round.roundNo,
     deadlineAt: game.deadlineAt ?? new Date(0),
     scenario: env.scenarios.list().find((s) => s.id === round.scenarioId && s.version === round.scenarioVersion) ?? {
       id: round.scenarioId,
@@ -776,6 +779,11 @@ export function submitAnswer(
     const seat = seatOf(tx, game.id, userId);
     if (seat?.status !== "joined") throw new ApiFailure(403, "game_not_player", "你没有参加这局");
     const text = skip ? null : cleanLine(input.text ?? "", "答案", game.rules.answerMaxLength);
+    // 交卷前的基本内容检查（FEY-C-104）：带链接、联系方式或明显不当的词不收，截止前可以改了再交。
+    // 只回给本人，不记事件，不告诉别人。
+    if (text !== null && contentProblem(text) !== null) {
+      throw new ApiFailure(422, "game_answer_rejected", "换个说法再试试");
+    }
     const id = randomId();
     tx.insert(gameAnswers)
       .values({

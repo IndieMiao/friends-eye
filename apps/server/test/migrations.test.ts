@@ -25,6 +25,7 @@ const TABLES = [
   "entry_refusals",
   "game_answers",
   "game_events",
+  "game_judge_calls",
   "game_reports",
   "game_rounds",
   "game_seats",
@@ -663,6 +664,40 @@ describe("群活动对局的迁移（FEY-C-100）", () => {
     insert.run("game4", "cancelled");
     expect(() => insert.run("game5", "paused")).toThrow(/CHECK/);
     expect(check.prepare("select count(*) as n from games").get()).toEqual({ n: 3 });
+    check.close();
+  });
+});
+
+describe("AI 裁判用量表的迁移（FEY-C-104）", () => {
+  it("在已有对局的库上升级：原有对局不动，用量表可用，结果只能是规定的几种", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0013_group_games"));
+    old.close();
+    expect(tableNames(path)).not.toContain("game_judge_calls");
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1);
+      insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1);
+      insert into games (id, group_id, host_id, phase, rules, created_at) values ('game1','g1','u1','settled','{}',2);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+
+    const check = new Database(path);
+    expect(check.prepare("select id, phase from games").all()).toEqual([{ id: "game1", phase: "settled" }]);
+    const insert = check.prepare(
+      `insert into game_judge_calls (id, game_id, round_no, attempt, model, outcome, elapsed_ms, created_at)
+       values (?, 'game1', 1, 1, 'deepseek-flash', ?, 10, 3)`,
+    );
+    insert.run("c1", "ok");
+    insert.run("c2", "timeout");
+    expect(() => insert.run("c3", "maybe")).toThrow(/CHECK/);
+    expect(check.prepare("select count(*) as n from game_judge_calls").get()).toEqual({ n: 2 });
     check.close();
   });
 });
