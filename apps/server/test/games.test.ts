@@ -88,6 +88,20 @@ async function pass(w: World, seconds: number) {
   await w.t.games.idle();
 }
 
+/** 揭晓阶段到点的时间（演绎加总览，时长按上场人数算）。 */
+async function revealDeadline(w: World, gameId: string): Promise<Date> {
+  const snap = await snapshotOf(w, gameId, w.host);
+  expect(snap.game?.phase).toBe("revealing");
+  return new Date(snap.game?.deadlineAt ?? 0);
+}
+
+/** 拨到揭晓阶段的截止时间，进下一轮或结算。 */
+async function passReveal(w: World, gameId: string) {
+  w.t.clock.now = await revealDeadline(w, gameId);
+  w.t.games.tick();
+  await w.t.games.idle();
+}
+
 async function startedGame(w: World): Promise<string> {
   const gameId = await create(w);
   for (const m of w.members) expect((await act(w, "join", gameId, m)).statusCode).toBe(200);
@@ -340,15 +354,15 @@ describe("作答和揭晓", () => {
     await w.t.games.idle();
     expect((await snapshotOf(w, gameId, w.host)).game?.phase).toBe("revealing");
     // 之后发起人不再操作，只有阿森在交；没交的到点按没交算。
-    await pass(w, GAME_DEFAULTS.revealSeconds);
+    await passReveal(w, gameId);
     let snap = await snapshotOf(w, gameId, w.members[0] as Member);
     expect([snap.game?.phase, snap.game?.roundNo]).toEqual(["answering", 2]);
     await answer(w, gameId, w.members[0] as Member, { text: "脱身二" });
     await pass(w, GAME_DEFAULTS.answerSeconds);
-    await pass(w, GAME_DEFAULTS.revealSeconds);
+    await passReveal(w, gameId);
     await answer(w, gameId, w.members[0] as Member, { text: "脱身三" });
     await pass(w, GAME_DEFAULTS.answerSeconds);
-    await pass(w, GAME_DEFAULTS.revealSeconds);
+    await passReveal(w, gameId);
     snap = await snapshotOf(w, gameId, w.host);
     expect(snap.game?.phase).toBe("settled");
     expect(snap.game?.rounds.map((r) => r.scenario.id)).toHaveLength(3);
@@ -452,7 +466,7 @@ describe("退出和离群", () => {
     await answer(w, gameId, w.host, { text: "脱身" });
     await answer(w, gameId, w.members[0] as Member, { text: "脱身" });
     await w.t.games.idle();
-    await pass(w, GAME_DEFAULTS.revealSeconds);
+    await passReveal(w, gameId);
     expect((await act(w, "leave", gameId, w.members[0] as Member)).statusCode).toBe(200);
     let snap = await snapshotOf(w, gameId, w.members[0] as Member);
     expect(snap.me?.role).toBe("spectator");
@@ -460,7 +474,7 @@ describe("退出和离群", () => {
     // 只剩发起人在座：本轮发起人交了就揭晓，揭晓后因为不够两人提前结束。
     await answer(w, gameId, w.host, { text: "被困" });
     await w.t.games.idle();
-    await pass(w, GAME_DEFAULTS.revealSeconds);
+    await passReveal(w, gameId);
     snap = await snapshotOf(w, gameId, w.host);
     expect(snap.game?.phase).toBe("settled");
     expect(snap.game?.report?.outcome).toBe("unfinished");
@@ -568,13 +582,13 @@ describe("计分和结算", () => {
       ["脱身", "被困", "脱身"],
     ];
     for (const [i, [q, s, h]] of plays.entries()) {
-      if (i > 0) await pass(w, GAME_DEFAULTS.revealSeconds);
+      if (i > 0) await passReveal(w, gameId);
       await answer(w, gameId, w.host, { text: q });
       await answer(w, gameId, asen, { text: s });
       await answer(w, gameId, ahe, { text: h });
       await w.t.games.idle();
     }
-    await pass(w, GAME_DEFAULTS.revealSeconds);
+    await passReveal(w, gameId);
     const report = (await snapshotOf(w, gameId, asen)).game?.report;
     expect(report?.outcome).toBe("champions");
     expect(report?.champions.map((c) => c.nickname)).toEqual(["小乔", "阿禾"]);
@@ -589,12 +603,12 @@ describe("计分和结算", () => {
     const w = await world(["阿森"]);
     const gameId = await startedGame(w);
     for (let round = 0; round < 3; round++) {
-      if (round > 0) await pass(w, GAME_DEFAULTS.revealSeconds);
+      if (round > 0) await passReveal(w, gameId);
       await answer(w, gameId, w.host, { text: "被困" });
       await answer(w, gameId, w.members[0] as Member, { text: "还是被困" });
       await w.t.games.idle();
     }
-    await pass(w, GAME_DEFAULTS.revealSeconds);
+    await passReveal(w, gameId);
     const report = (await snapshotOf(w, gameId, w.host)).game?.report;
     expect(report?.outcome).toBe("all_stuck");
     expect(report?.champions).toEqual([]);
@@ -606,13 +620,13 @@ describe("计分和结算", () => {
     await act(w, "join", gameId, w.members[0] as Member);
     await act(w, "start", gameId, w.host);
     for (let round = 0; round < 3; round++) {
-      if (round > 0) await pass(w, GAME_DEFAULTS.revealSeconds);
+      if (round > 0) await passReveal(w, gameId);
       await answer(w, gameId, w.host, { text: "脱身" });
       await answer(w, gameId, w.members[0] as Member, { text: "被困" });
       await w.t.games.idle();
     }
     // 最后一轮揭晓到点：定时任务、读快照、直接调结算，各来几次。
-    w.t.clock.now = new Date(w.t.clock.now.getTime() + GAME_DEFAULTS.revealSeconds * 1000);
+    w.t.clock.now = await revealDeadline(w, gameId);
     w.t.games.tick();
     w.t.games.tick();
     await snapshotOf(w, gameId, w.host);
@@ -647,12 +661,12 @@ describe("计分和结算", () => {
     for (let game = 0; game < 2; game++) {
       const gameId = await startedGame(w);
       for (let round = 0; round < 3; round++) {
-        if (round > 0) await pass(w, GAME_DEFAULTS.revealSeconds);
+        if (round > 0) await passReveal(w, gameId);
         await answer(w, gameId, w.host, { skip: true });
         await answer(w, gameId, w.members[0] as Member, { text: "脱身" });
         await w.t.games.idle();
       }
-      await pass(w, GAME_DEFAULTS.revealSeconds);
+      await passReveal(w, gameId);
       const snap = await snapshotOf(w, gameId, w.host);
       expect(snap.game?.phase).toBe("settled");
       used.push(snap.game?.rounds.map((r) => r.scenario.id) ?? []);

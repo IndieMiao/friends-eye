@@ -5,6 +5,7 @@
  * - 每个阶段的截止时间存在库里，到点由定时任务（game-service.ts）或下一次请求推进，不依赖发起人在线；重启后接着走。
  * - 答案在本轮揭晓前密封：快照只给本人自己的回执，别人只看得到“交没交”。判定和结局在揭晓时一起写入。
  * - 判定在事务外异步进行（game-judge.ts），结果回来时只有本轮仍在判定中才写入，迟到的结果直接丢弃。
+ * - 揭晓先演绎再总览（FEY-C-108）：写入判定时排好出场顺序和各段时长，揭晓阶段的时长按上场人数算（game-script.ts）。
  * - 结算按对局只发一次战报：战报表以对局编号为主键，阶段推进本身也带条件。
  * - 关键事件记在 game_events，不记答案原文，成员按对局去标识。
  */
@@ -18,6 +19,7 @@ import {
   type GamePhase,
   type GameReport,
   type GameRevealedAnswer,
+  type GameRevealPlan,
   type GameRoundInfo,
   type GameRules,
   type GameSeat,
@@ -41,8 +43,9 @@ import {
 import type { Q } from "./accounts.js";
 import { ApiFailure, invalidInput } from "./errors.js";
 import { contentProblem } from "./game-content.js";
-import type { JudgeResult } from "./game-judge.js";
+import type { Judgement } from "./game-judge.js";
 import { type GameScenario, pickScenarios, type ScenarioSource } from "./game-scenarios.js";
+import { fallbackScript, hideNicknamesFromHelper, performanceSeconds, planReveal, revealRules } from "./game-script.js";
 import { requireMember } from "./groups.js";
 import { randomId } from "./secrets.js";
 import { cleanLine } from "./text.js";
@@ -236,6 +239,7 @@ function startGame(tx: Q, env: GameEnv, game: GameRow, now: Date, by: "host" | "
         scenarioVersion: scenario.version,
         scenarioTitle: scenario.title,
         scenarioPrompt: scenario.prompt,
+        scenarioStage: scenario.stage,
         status: "pending",
       })
       .run();
@@ -391,6 +395,7 @@ export function pendingJudging(db: Db, env: GameEnv): JudgingWork[] {
       title: round.scenarioTitle,
       prompt: round.scenarioPrompt,
       judgeNotes: "",
+      stage: round.scenarioStage ?? { id: "", props: [], exits: ["door"] },
     },
     answers: db
       .select({ id: gameAnswers.id, text: gameAnswers.text })
@@ -401,15 +406,28 @@ export function pendingJudging(db: Db, env: GameEnv): JudgingWork[] {
   }));
 }
 
+/** 打乱顺序（出场顺序用）。 */
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j] as T, out[i] as T];
+  }
+  return out;
+}
+
 /**
  * 写入一轮的判定：results 为 null 表示判定失败（超时、出错、结果不合格、本月模型费用到了上限），整轮按裁判掉线作废。
  * 只有这一轮仍在判定中、截止时间没过才写入；否则（迟到、已作废、对局被中止）什么都不改，返回 false。
+ * 判定有效时一起写入演绎剧本（协助者的台词里出现本局玩家昵称的换成“朋友赶来”）和演绎安排：
+ * 出场顺序随机、每人时长按上场人数分档，揭晓阶段 = 演绎 + 总览，到点由服务端推进（FEY-C-108）。
  */
 export function applyJudgement(
   db: Db,
+  env: GameEnv,
   gameId: string,
   roundId: string,
-  results: ReadonlyMap<string, JudgeResult> | null,
+  results: ReadonlyMap<string, Judgement> | null,
   now: Date,
   elapsedMs: number,
   /** 作废时记进事件的原因码，例如 budget（本月模型费用到了上限）。 */
@@ -422,10 +440,13 @@ export function applyJudgement(
       if (!game || !round || game.phase !== "judging" || round.status !== "judging") return false;
       if (round.gameId !== game.id || round.roundNo !== game.roundNo) return false;
       if (game.deadlineAt !== null && game.deadlineAt.getTime() <= now.getTime()) return false;
+      // 按座位顺序取，出场顺序只由服务端的随机数决定（测试里可以固定）。
       const answers = tx
         .select({ id: gameAnswers.id })
         .from(gameAnswers)
+        .innerJoin(gameSeats, and(eq(gameSeats.gameId, game.id), eq(gameSeats.userId, gameAnswers.userId)))
         .where(and(eq(gameAnswers.roundId, roundId), eq(gameAnswers.status, "submitted")))
+        .orderBy(asc(gameSeats.seatNo))
         .all();
       if (answers.length === 0) {
         voidRound(tx, game, round, "no_answers", now);
@@ -437,21 +458,51 @@ export function applyJudgement(
         logEvent(tx, voided, "judge_failed", now, { elapsedMs, ...(failCode ? { code: failCode } : {}) });
         return true;
       }
+      // 本局所有在座过的人（含退出、离群的）的昵称：协助者的台词里不能出现。
+      const players = tx
+        .select({ nickname: users.nickname })
+        .from(gameSeats)
+        .innerJoin(users, eq(users.id, gameSeats.userId))
+        .where(eq(gameSeats.gameId, game.id))
+        .all()
+        .map((p) => p.nickname);
+      let fallbacks = 0;
+      let renamed = 0;
       for (const [id, result] of verdicts) {
         if (!result) continue;
+        if (result.scriptFallback) fallbacks++;
+        const { script, replaced } = hideNicknamesFromHelper(result.script, players);
+        renamed += replaced;
         tx.update(gameAnswers)
           .set({
             verdict: result.verdict,
             reasonCode: result.reasonCode,
             ending: result.ending,
+            script,
             score: result.verdict === "escaped" ? 1 : 0,
           })
           .where(eq(gameAnswers.id, id))
           .run();
       }
-      tx.update(gameRounds).set({ status: "revealed", revealedAt: now }).where(eq(gameRounds.id, roundId)).run();
-      const next = updateGame(tx, game, { phase: "revealing", deadlineAt: at(now, game.rules.revealSeconds) });
+      const plan = planReveal(
+        game.rules,
+        shuffled(
+          verdicts.map(([id]) => id),
+          env.random,
+        ),
+      );
+      tx.update(gameRounds)
+        .set({ status: "revealed", revealedAt: now, revealPlan: plan })
+        .where(eq(gameRounds.id, roundId))
+        .run();
+      const next = updateGame(tx, game, {
+        phase: "revealing",
+        deadlineAt: at(now, performanceSeconds(plan) + plan.overviewSeconds),
+      });
       logEvent(tx, next, "judged", now, { elapsedMs, code: `${verdicts.length}` });
+      // 剧情换成兜底的、协助者台词换掉昵称的份数，用来看模型给的剧情合不合格。
+      if (fallbacks > 0) logEvent(tx, next, "script_fallback", now, { code: `${fallbacks}` });
+      if (renamed > 0) logEvent(tx, next, "helper_line_replaced", now, { code: `${renamed}` });
       logEvent(tx, next, "revealed", now);
       return true;
     },
@@ -868,7 +919,7 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
 /**
  * 某个人看到的对局快照（gameId 为 null 时取本群进行中的那一局，没有就是 game=null）。
- * 只下发已经开始的轮次；答案、判定、结局只在本轮揭晓后下发；揭晓前本人只拿得到自己的回执，别人只看到交没交。
+ * 只下发已经开始的轮次；答案、判定、结局、演绎剧本和出场顺序只在本轮揭晓后下发；揭晓前本人只拿得到自己的回执，别人只看到交没交。
  */
 export function getGameSnapshot(
   db: Db,
@@ -936,26 +987,51 @@ export function getGameSnapshot(
       r.status === "revealed"
         ? mine
             .sort((a, b) => (seatNo.get(a.userId) ?? 0) - (seatNo.get(b.userId) ?? 0))
-            .map((a) => ({
-              id: a.id,
-              user: ref(a.userId),
-              status: a.status === "skipped" ? "skipped" : "submitted",
-              text: a.status === "skipped" ? null : a.text,
-              verdict: a.status === "skipped" ? null : a.verdict,
-              ending: a.status === "skipped" ? null : a.ending,
-              score: a.score,
-            }))
+            .map((a) => {
+              const skipped = a.status === "skipped";
+              return {
+                id: a.id,
+                user: ref(a.userId),
+                status: skipped ? "skipped" : "submitted",
+                text: skipped ? null : a.text,
+                verdict: skipped ? null : a.verdict,
+                ending: skipped ? null : a.ending,
+                // 升级前揭晓的答案没有剧本，按判定给兜底的。
+                script: skipped || !a.verdict ? null : (a.script ?? fallbackScript(a.verdict)),
+                score: a.score,
+              };
+            })
+        : null;
+    const plan = r.status === "revealed" ? r.revealPlan : null;
+    const reveal: GameRevealPlan | null =
+      plan && r.revealedAt
+        ? {
+            startAt: r.revealedAt.toISOString(),
+            openingSeconds: plan.openingSeconds,
+            order: plan.order,
+            turnSeconds: plan.turnSeconds,
+            maxBeats: plan.maxBeats,
+            closingSeconds: plan.closingSeconds,
+            overviewAt: at(r.revealedAt, performanceSeconds(plan)).toISOString(),
+          }
         : null;
     return {
       id: r.id,
       roundNo: r.roundNo,
-      scenario: { id: r.scenarioId, version: r.scenarioVersion, title: r.scenarioTitle, prompt: r.scenarioPrompt },
+      scenario: {
+        id: r.scenarioId,
+        version: r.scenarioVersion,
+        title: r.scenarioTitle,
+        prompt: r.scenarioPrompt,
+        stage: r.scenarioStage,
+      },
       status: r.status === "pending" ? "answering" : r.status,
       voidReason: r.voidReason,
       startedAt: iso(r.startedAt) ?? serverTime,
       revealedAt: iso(r.revealedAt),
       answeredCount: mine.length,
       answers: revealed,
+      reveal,
     };
   });
 
@@ -979,7 +1055,8 @@ export function getGameSnapshot(
     host: ref(game.hostId),
     phase: game.phase,
     roundNo: game.roundNo,
-    rules: game.rules,
+    // 升级前开的局存的规则里没有演绎的几项，按默认值补上。
+    rules: { ...game.rules, ...revealRules(game.rules) },
     deadlineAt: iso(game.deadlineAt),
     revision: game.revision,
     createdAt: game.createdAt.toISOString(),

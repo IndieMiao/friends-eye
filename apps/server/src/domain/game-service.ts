@@ -7,7 +7,7 @@ import {
   createPlaceholderJudge,
   type GameJudge,
   JudgeFailure,
-  type JudgeResult,
+  type Judgement,
   type JudgeUsage,
   META_INSTRUCTION_RESULT,
 } from "./game-judge.js";
@@ -42,7 +42,7 @@ import {
 
 /** 一份答案的判定结果；overBudget 表示因为本月费用到了上限没调模型。 */
 interface JudgeOutcome {
-  result: JudgeResult | null;
+  result: Judgement | null;
   overBudget?: boolean;
 }
 
@@ -56,7 +56,7 @@ const VERDICT_CACHE_SIZE = 5000;
  * 不再调模型，保证结果一致，也省钱。键是哈希，不留答案原文；超出容量时丢掉最久没用的。
  */
 export class VerdictCache {
-  private readonly entries = new Map<string, JudgeResult>();
+  private readonly entries = new Map<string, Judgement>();
   constructor(private readonly capacity = VERDICT_CACHE_SIZE) {}
 
   private key(scenario: GameScenario, answer: string): string {
@@ -65,7 +65,7 @@ export class VerdictCache {
       .digest("hex");
   }
 
-  get(scenario: GameScenario, answer: string): JudgeResult | undefined {
+  get(scenario: GameScenario, answer: string): Judgement | undefined {
     const key = this.key(scenario, answer);
     const hit = this.entries.get(key);
     if (hit) {
@@ -75,7 +75,7 @@ export class VerdictCache {
     return hit;
   }
 
-  set(scenario: GameScenario, answer: string, result: JudgeResult): void {
+  set(scenario: GameScenario, answer: string, result: Judgement): void {
     const key = this.key(scenario, answer);
     this.entries.delete(key);
     this.entries.set(key, result);
@@ -231,7 +231,7 @@ export class GameService {
   private async runJudging(work: JudgingWork): Promise<void> {
     const started = this.now();
     if (this.overBudget(work)) {
-      applyJudgement(this.db, work.gameId, work.roundId, null, started, 0, "budget");
+      applyJudgement(this.db, this.env, work.gameId, work.roundId, null, started, 0, "budget");
       return;
     }
     const budgetMs = Math.max(0, work.deadlineAt.getTime() - started.getTime());
@@ -242,7 +242,7 @@ export class GameService {
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
     });
     const byText = new Map<string, Promise<JudgeOutcome>>();
-    let results: Map<string, JudgeResult> | null = null;
+    let results: Map<string, Judgement> | null = null;
     let failCode: string | undefined;
     try {
       for (const answer of work.answers) {
@@ -255,7 +255,7 @@ export class GameService {
         timedOut,
       ]);
       if (settled?.every((r) => r.result !== null)) {
-        results = new Map(work.answers.map((a, i) => [a.id, settled[i]?.result as JudgeResult]));
+        results = new Map(work.answers.map((a, i) => [a.id, settled[i]?.result as Judgement]));
       } else if (settled?.some((r) => r.overBudget)) {
         failCode = "budget";
       }
@@ -266,6 +266,7 @@ export class GameService {
     const finished = this.now();
     applyJudgement(
       this.db,
+      this.env,
       work.gameId,
       work.roundId,
       results,
@@ -333,6 +334,7 @@ export class GameService {
               usage = u;
             },
           }),
+          scenario.stage,
         );
         if ("result" in checked) {
           record("ok");
