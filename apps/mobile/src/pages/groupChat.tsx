@@ -263,7 +263,7 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
   useRenameWatch(timeline.state === "ok" ? items : null, onRenamed);
 
   // 停在最下面时，后读到内容的群活动卡片变高了也接着停在最下面（V-187）：内容变高不触发滚动事件，
-  // 所以按最后一次滚动时在不在底部算；进来时按滚到的位置在不在底部算。
+  // 所以按最后一次滚动时在不在底部算；进来时滚到底算在底部，回到上次停的那条算不在底部。
   const pinned = useRef(true);
   // 第一次读到时滚到最底下；上次停在别处、那条还在这一页里时滚回那条。
   const loaded = timeline.state === "ok";
@@ -273,8 +273,9 @@ function GroupTimeline({ groupId, start, onRenamed }: GroupViewProps) {
     const element = saved ? container.current?.querySelector(`[data-item-id="${saved.itemId}"]`) : null;
     if (element) {
       scrollItemToTop(element);
-      // 回到的那条本来就在顶部时页面不滚、没有滚动事件，这里自己按实际位置定（FEY-C-109）。
-      pinned.current = isAtEnd();
+      // 记着那条说明离开时不在最下面。回到的那条本来就在顶部时页面不滚、没有滚动事件；卡片还没读到、
+      // 整页不满一屏时又会被当成在底部。这两种都要停在那条，不跟着卡片变高滚到最新处（FEY-C-109）。
+      pinned.current = false;
     } else {
       scrollToEnd();
       pinned.current = true;
