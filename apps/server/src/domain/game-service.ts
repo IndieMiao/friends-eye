@@ -52,7 +52,7 @@ const JUDGE_ATTEMPTS = 2;
 const VERDICT_CACHE_SIZE = 5000;
 
 /**
- * 按题目（含版本）和答案原文缓存合格的判定（FEY-C-104）：同一题、同一份答案再判时直接用上次的结果，
+ * 按题目（含版本和舞台）和答案原文缓存合格的判定（FEY-C-104）：同一题、同一份答案再判时直接用上次的结果，
  * 不再调模型，保证结果一致，也省钱。键是哈希，不留答案原文；超出容量时丢掉最久没用的。
  */
 export class VerdictCache {
@@ -60,9 +60,12 @@ export class VerdictCache {
   constructor(private readonly capacity = VERDICT_CACHE_SIZE) {}
 
   private key(scenario: GameScenario, answer: string): string {
-    return createHash("sha256")
-      .update(JSON.stringify([scenario.id, scenario.version, answer]))
-      .digest("hex");
+    return (
+      createHash("sha256")
+        // 舞台也算进键里：剧本按舞台上的道具检查，舞台不同（例如升级前开的局没有舞台）的不能共用。
+        .update(JSON.stringify([scenario.id, scenario.version, scenario.stage, answer]))
+        .digest("hex")
+    );
   }
 
   get(scenario: GameScenario, answer: string): Judgement | undefined {

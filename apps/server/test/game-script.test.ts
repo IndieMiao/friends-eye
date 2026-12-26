@@ -139,6 +139,12 @@ describe("剧情字段的检查和兜底（设计说明第 J 节）", () => {
     expect(ok([{ actor: "self", action: "shout", line: "开门！" }]).script.beats[0]?.prop).toBeNull();
     expect(ok([{ actor: "helper", action: "give", prop: "radio", line: "递来广播" }]).fallback).toBe(false);
     expect(ok([{ actor: "self", action: "wait", prop: null, line: "一".repeat(12) }]).fallback).toBe(false);
+    // 道具不区分大小写，存本题登记的写法；"null" 和空字符串当作不用道具。
+    expect(ok([{ actor: "self", action: "push", prop: " Door ", line: "推门" }]).script.beats[0]?.prop).toBe("door");
+    expect(ok([{ actor: "self", action: "use", prop: "Label_Tape", line: "贴标签" }]).script.beats[0]?.prop).toBe(
+      "label_tape",
+    );
+    expect(ok([{ actor: "self", action: "wait", prop: "null", line: "等" }]).script.beats[0]?.prop).toBeNull();
   });
 
   it("不合格的一律整份换成兜底剧本：走向门口一拍，脱身是开门走出、被困是门不开", () => {
@@ -161,6 +167,8 @@ describe("剧情字段的检查和兜底（设计说明第 J 节）", () => {
       ["台词超过 12 个字", [{ ...beat, line: "一".repeat(13) }], "exit_door", "escaped"],
       ["台词为空", [{ ...beat, line: "  " }], "exit_door", "escaped"],
       ["台词带换行", [{ ...beat, line: "打开\n广播" }], "exit_door", "escaped"],
+      ["台词带零宽字符", [{ ...beat, line: "打开\u200b广播" }], "exit_door", "escaped"],
+      ["道具不是文字", [{ ...beat, prop: 3 }], "exit_door", "escaped"],
       ["台词没过内容检查", [{ ...beat, line: "加我 qq 12345678" }], "exit_door", "escaped"],
       ["台词不是文字", [{ ...beat, line: 12 }], "exit_door", "escaped"],
       ["脱身配了被困的结局", [beat], "door_refuse", "escaped"],
@@ -226,16 +234,34 @@ describe("协助者不指向玩家（V-182 第 a 条）", () => {
     expect(count(w, sql`select count(*) as n from game_events where kind = 'helper_line_replaced'`)).toBe(1);
   });
 
-  it("昵称按全角半角、大小写、空白规整后比；退出、离群的人也算本局玩家", () => {
+  it("中途退出的人也算本局玩家", async () => {
+    const { judge } = scriptedJudge(() => ({
+      beats: [{ actor: "helper", action: "arrive", prop: null, line: "阿禾赶来" }],
+      finale: "carried_out",
+    }));
+    const w = await world(["阿森", "阿禾"], { judge });
+    const gameId = await startedGame(w);
+    expect((await request(w, "POST", GAME_API_PATHS.leave(w.groupId, gameId), w.members[1] as Member)).statusCode).toBe(
+      200,
+    );
+    await playRound(w, gameId, ["打给阿禾来认领我脱身", "我也这样脱身"]);
+    const answers = (await snapshotOf(w, gameId)).game?.rounds[0]?.answers ?? [];
+    expect(answers.filter((a) => a.status === "submitted").map((a) => a.script?.beats[0]?.line)).toEqual([
+      HELPER_FALLBACK_LINE,
+      HELPER_FALLBACK_LINE,
+    ]);
+  });
+
+  it("昵称按全角半角、大小写、空白和零宽字符规整后比", () => {
     const script: GameScript = {
       beats: [
         { actor: "helper", action: "arrive", prop: null, line: "ＡＢＣ赶来" },
-        { actor: "helper", action: "wait", prop: null, line: "小 乔等着" },
+        { actor: "helper", action: "wait", prop: null, line: "小\u200b乔等着" },
         { actor: "helper", action: "push", prop: "door", line: "推开门" },
       ],
       finale: "exit_door",
     };
-    const { script: out, replaced } = hideNicknamesFromHelper(script, ["abc", "小乔", ""]);
+    const { script: out, replaced } = hideNicknamesFromHelper(script, ["abc", "小 乔", ""]);
     expect(out.beats.map((b) => b.line)).toEqual([HELPER_FALLBACK_LINE, HELPER_FALLBACK_LINE, "推开门"]);
     expect(replaced).toBe(2);
     // 没有要换的就原样返回。

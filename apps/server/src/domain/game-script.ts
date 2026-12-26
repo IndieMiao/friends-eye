@@ -53,17 +53,22 @@ function checkBeat(value: unknown, stage: GameStage | null): GameBeat | null {
   if (action === null || !ACTIONS.has(action)) return null;
   if (action === "arrive" && actor !== "helper") return null;
   let prop: string | null = null;
+  const propText = enumText(raw.prop);
   if (raw.prop !== null && raw.prop !== undefined) {
-    if (typeof raw.prop !== "string") return null;
-    prop = raw.prop.trim();
-    const allowed = [...(stage?.props.map((p) => p.id) ?? []), ...(stage?.exits ?? ["door"])];
-    if (prop === "" || prop === "null") prop = null;
-    else if (!allowed.includes(prop)) return null;
+    if (propText === null) return null;
+    if (propText !== "" && propText !== "null") {
+      // 不区分大小写，存本题登记的写法。
+      const allowed = [...(stage?.props.map((p) => p.id) ?? []), ...(stage?.exits ?? ["door"])];
+      const found = allowed.find((id) => id.toLowerCase() === propText);
+      if (found === undefined) return null;
+      prop = found;
+    }
   }
   if (typeof raw.line !== "string") return null;
   const line = raw.line.normalize("NFC").trim();
   const length = [...line].length;
-  if (length === 0 || length > BEAT_LINE_MAX_LENGTH || /\p{Cc}/u.test(line)) return null;
+  // 控制字符和零宽字符这类不可见的格式字符都不收（免得藏字、绕过昵称检查）。
+  if (length === 0 || length > BEAT_LINE_MAX_LENGTH || /[\p{Cc}\p{Cf}]/u.test(line)) return null;
   if (contentProblem(line) !== null) return null;
   return { actor, action: action as GameBeatAction, prop, line };
 }
@@ -88,8 +93,12 @@ export function checkScript(
   return { script: { beats: checked as GameBeat[], finale: name as GameFinale }, fallback: false };
 }
 
-/** 比较昵称前的规整：全角转半角、转小写、去掉空白。 */
-const squash = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+/** 比较昵称前的规整：全角转半角、转小写、去掉空白和零宽字符这类不可见的格式字符。 */
+const squash = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s\p{Cf}]+/gu, "");
 
 /** 协助者不指向玩家：helper 那一拍的台词里出现本局任何玩家的昵称，就换成“朋友赶来”。 */
 export function hideNicknamesFromHelper(
