@@ -9,7 +9,7 @@ import { readConfig, readScenarioGenerationConfig } from "../src/config.js";
 import { aiModelCalls, gameScenarios, scenarioBatches, scenarioRejections } from "../src/db/schema.js";
 import { createDeepSeekJudge, JUDGE_SYSTEM_PROMPT } from "../src/domain/deepseek-judge.js";
 import { CURATED_SCENARIOS } from "../src/domain/game-bank.js";
-import type { GameScenario, ScenarioSource } from "../src/domain/game-scenarios.js";
+import { bareStage, type GameScenario, type ScenarioSource } from "../src/domain/game-scenarios.js";
 import { ModelBudget, maxCallCostMicroCny, usageCostMicroCny } from "../src/domain/model-budget.js";
 import {
   DbScenarioSource,
@@ -177,6 +177,7 @@ describe("题库（FEY-C-103 的 100 道题进库）", () => {
       goal: first?.goal,
       rule: first?.rule,
       conditions: first?.conditions,
+      stage: bareStage(),
     });
 
     const bumped = CURATED_SCENARIOS.map((s, i) => (i === 0 ? { ...s, version: s.version + 1, goal: "新的目标" } : s));
@@ -222,6 +223,9 @@ describe("题库（FEY-C-103 的 100 道题进库）", () => {
       rule: bank?.rule,
       conditions: bank?.conditions,
       judge_notes: bank?.judgingPoints.join("；"),
+      // 题库的题还没写舞台（FEY-C-108）：没有道具，只有门。
+      props: [],
+      exits: ["door"],
       answer: "我想办法脱身",
     });
   });
@@ -766,5 +770,12 @@ describe("定时和配置", () => {
 });
 
 // 防止有人把 GameScenario 的可选字段改成必填时忘了占位题。
-const _placeholderStillValid: GameScenario = { id: "x", version: 1, title: "t", prompt: "p", judgeNotes: "n" };
+const _placeholderStillValid: GameScenario = {
+  id: "x",
+  version: 1,
+  title: "t",
+  prompt: "p",
+  judgeNotes: "n",
+  stage: bareStage(),
+};
 void _placeholderStillValid;

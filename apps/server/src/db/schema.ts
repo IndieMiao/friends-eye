@@ -1,6 +1,6 @@
 // Drizzle 表定义；改动后运行 `pnpm --filter @friends-eye/server db:generate` 生成迁移。
 // 时间都存毫秒时间戳。令牌和各种码只存 SHA-256 哈希（十六进制），不存明文。
-import type { GameRules } from "@friends-eye/shared";
+import type { GameRules, GameScript, GameStage } from "@friends-eye/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
@@ -21,6 +21,19 @@ export interface GameStandingRow {
   seatNo: number;
   score: number;
   quit: boolean;
+}
+
+/**
+ * 一轮演绎的安排（FEY-C-108），揭晓时排好：出场顺序（答案编号）和各段时长；开始时间就是这一轮的揭晓时间。
+ * 演绎结束后总览 overviewSeconds 秒。
+ */
+export interface GameRevealPlanRow {
+  order: string[];
+  openingSeconds: number;
+  turnSeconds: number;
+  maxBeats: number;
+  closingSeconds: number;
+  overviewSeconds: number;
 }
 
 /** 账号：不存手机号；邮箱和密码是 FEY-C-59 加的，老账号可以没有。 */
@@ -833,11 +846,15 @@ export const gameRounds = sqliteTable(
     scenarioVersion: integer("scenario_version").notNull(),
     scenarioTitle: text("scenario_title").notNull(),
     scenarioPrompt: text("scenario_prompt").notNull(),
+    /** 演绎的舞台和道具，按开局时存一份（FEY-C-108）；升级前开的局为空。 */
+    scenarioStage: text("scenario_stage", { mode: "json" }).$type<GameStage>(),
     status: text("status", { enum: ["pending", "answering", "judging", "revealed", "void"] }).notNull(),
     voidReason: text("void_reason", { enum: ["no_answers", "judge_offline"] }),
     startedAt: timestamp("started_at"),
     judgingStartedAt: timestamp("judging_started_at"),
     revealedAt: timestamp("revealed_at"),
+    /** 演绎的安排，判定写入时排好；作废的轮次和升级前揭晓的轮次为空。 */
+    revealPlan: text("reveal_plan", { mode: "json" }).$type<GameRevealPlanRow>(),
   },
   (t) => [
     uniqueIndex("game_rounds_game_round_idx").on(t.gameId, t.roundNo),
@@ -847,7 +864,7 @@ export const gameRounds = sqliteTable(
 
 /**
  * 每轮每人最多一份：交卷（submitted，带原文）或跳过（skipped）。重发同一个 request_id 返回这一份，不覆盖。
- * 揭晓前只有本人读得到自己的；判定和结局在揭晓时一起写入。离群时没揭晓的答案撤回（withdrawn，原文清空）。
+ * 揭晓前只有本人读得到自己的；判定、结局和演绎剧本在揭晓时一起写入。离群时没揭晓的答案撤回（withdrawn，原文清空）。
  */
 export const gameAnswers = sqliteTable(
   "game_answers",
@@ -865,6 +882,8 @@ export const gameAnswers = sqliteTable(
     verdict: text("verdict", { enum: ["escaped", "stuck"] }),
     reasonCode: text("reason_code"),
     ending: text("ending"),
+    /** 演绎剧本（FEY-C-108），和判定、结局一起在揭晓时写入；AI 给的不合格时是兜底剧本。 */
+    script: text("script", { mode: "json" }).$type<GameScript>(),
     score: integer("score").notNull().default(0),
     createdAt: timestamp("created_at").notNull(),
   },

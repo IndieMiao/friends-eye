@@ -616,11 +616,11 @@ export class ScenarioGenerator {
               onUsage,
             }),
           (value) => {
-            const c = checkJudgeResult(value);
+            const c = checkJudgeResult(value, scenario.stage);
             return "result" in c ? "ok" : c.problem;
           },
         );
-        const c = checkJudgeResult(checked);
+        const c = checkJudgeResult(checked, scenario.stage);
         if ("result" in c) return c.result;
       } catch (error) {
         if (error instanceof JudgeFailure && !error.retryable) return null;

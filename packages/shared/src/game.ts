@@ -19,13 +19,31 @@ export interface GameRules {
   answerSeconds: number;
   /** 判定最多多少秒，超时整轮作废（裁判掉线）。 */
   judgeSeconds: number;
-  /** 揭晓停留多少秒，然后进下一轮或结算。 */
+  /** 作废的轮次（没有演绎，只显示提示）停留多少秒，然后进下一轮或结算。 */
   revealSeconds: number;
+  /** 演绎开场（拉开幕布、回顾题目）多少秒（FEY-C-108）。 */
+  revealOpeningSeconds: number;
+  /** 每人一段演多久，按本轮上场的人数分档：取第一个 players 不小于人数的档。 */
+  revealTurns: GameRevealTurnRule[];
+  /** 演绎谢幕多少秒。 */
+  revealClosingSeconds: number;
+  /** 演绎结束后的总览停留多少秒，然后进下一轮或结算。 */
+  revealOverviewSeconds: number;
   /** 答案最多几个字（去首尾空白后按字符计）。 */
   answerMaxLength: number;
 }
 
-/** 首测默认值（方案第 4 节）。 */
+/** 演绎每人一段的一档：上场不超过 players 人时，每人 seconds 秒，只演前 maxBeats 拍。 */
+export interface GameRevealTurnRule {
+  players: number;
+  seconds: number;
+  maxBeats: number;
+}
+
+/**
+ * 首测默认值（方案第 4 节）。演绎的时长按 FEY-C-99 设计说明第 S.1 节：开场 2 秒 + 每人 6/5/4 秒 + 谢幕 1 秒，
+ * 3 人一轮演 21 秒、8 人 35 秒，之后总览 10 秒。
+ */
 export const GAME_DEFAULTS: GameRules & {
   /** 结束后战报和对局能回看几天。 */
   reportRetentionDays: number;
@@ -39,6 +57,14 @@ export const GAME_DEFAULTS: GameRules & {
   answerSeconds: 45,
   judgeSeconds: 12,
   revealSeconds: 20,
+  revealOpeningSeconds: 2,
+  revealTurns: [
+    { players: 4, seconds: 6, maxBeats: 3 },
+    { players: 6, seconds: 5, maxBeats: 3 },
+    { players: 8, seconds: 4, maxBeats: 2 },
+  ],
+  revealClosingSeconds: 1,
+  revealOverviewSeconds: 10,
   answerMaxLength: 80,
   reportRetentionDays: 7,
   recentGamesToAvoid: 2,
@@ -97,17 +123,77 @@ export interface GameSeat {
   answered: boolean;
 }
 
+/** 题面里提到的道具：id 给剧情引用，name 给人看。 */
+export interface GameProp {
+  id: string;
+  name: string;
+}
+
+/** 演绎的舞台（FEY-C-108）：每道题出题时写好，不由 AI 生成。 */
+export interface GameStage {
+  /** 对应场景素材。 */
+  id: string;
+  props: GameProp[];
+  /** 出口，剧情的道具也可以指向它；现在都是 door。 */
+  exits: string[];
+}
+
 /** 给玩家看的题目。 */
 export interface GameScenarioInfo {
   id: string;
   version: number;
   title: string;
   prompt: string;
+  /** 演绎的舞台；升级前开的局没有，为 null。 */
+  stage: GameStage | null;
 }
 
 export type GameVerdict = "escaped" | "stuck";
 
-/** 已揭晓的一份答案。跳过的 text、verdict、ending 都为空，得 0 分。 */
+/** self 作答的人；helper 一个不具名的“朋友”小人，不指向任何玩家。 */
+export type GameBeatActor = "self" | "helper";
+
+/** 剧情一拍能用的动作（FEY-C-99 设计说明第 J 节）；arrive 只给 helper。 */
+export const GAME_BEAT_ACTIONS = [
+  "walk_to",
+  "use",
+  "call",
+  "shout",
+  "hide",
+  "wear",
+  "write",
+  "give",
+  "push",
+  "wait",
+  "transform",
+  "arrive",
+] as const;
+export type GameBeatAction = (typeof GAME_BEAT_ACTIONS)[number];
+
+/** 结局动画，和判定配对：脱身只能用 escaped 里的，被困只能用 stuck 里的。 */
+export const GAME_FINALES = {
+  escaped: ["exit_door", "carried_out", "slip_out", "disguise_walk"],
+  stuck: ["tagged_shelf", "door_refuse", "caged", "loop_back", "fall_asleep"],
+} as const satisfies Record<GameVerdict, readonly string[]>;
+export type GameFinale = (typeof GAME_FINALES)[GameVerdict][number];
+
+/** 剧情的一拍。 */
+export interface GameBeat {
+  actor: GameBeatActor;
+  action: GameBeatAction;
+  /** 本题舞台上的道具 id、出口（door），或者不用道具（null）。 */
+  prop: string | null;
+  /** 这一拍的气泡字，最多 12 个字。 */
+  line: string;
+}
+
+/** 一份答案的演绎剧本：1–3 拍加一个结局动画。AI 给的不合格时服务端换成兜底剧本，判定和得分不受影响。 */
+export interface GameScript {
+  beats: GameBeat[];
+  finale: GameFinale;
+}
+
+/** 已揭晓的一份答案。跳过的 text、verdict、ending、script 都为空，得 0 分。 */
 export interface GameRevealedAnswer {
   id: string;
   user: AuthorRef;
@@ -115,7 +201,26 @@ export interface GameRevealedAnswer {
   text: string | null;
   verdict: GameVerdict | null;
   ending: string | null;
+  /** 演绎剧本；和答案、判定一样，本轮揭晓前不下发。 */
+  script: GameScript | null;
   score: number;
+}
+
+/**
+ * 一轮演绎的播放时间表，全由服务端定好，所有人看到同一拍：播放进度 = 服务端时间 − startAt。
+ * 开场 openingSeconds 秒，按 order 每人 turnSeconds 秒，谢幕 closingSeconds 秒，到 overviewAt 进入总览，
+ * 总览到对局的 deadlineAt 为止。
+ */
+export interface GameRevealPlan {
+  startAt: string;
+  openingSeconds: number;
+  /** 出场顺序（答案 id），服务端随机排好；跳过的人不上场。 */
+  order: string[];
+  turnSeconds: number;
+  /** 每人只演剧本的前几拍（7–8 人时 2 拍）。 */
+  maxBeats: number;
+  closingSeconds: number;
+  overviewAt: string;
 }
 
 /**
@@ -137,6 +242,8 @@ export interface GameRoundInfo {
   answeredCount: number;
   /** 只有 status=revealed 才有，按座位顺序；之前一律为 null。 */
   answers: GameRevealedAnswer[] | null;
+  /** 演绎时间表，只有 status=revealed 才有；作废的轮次和升级前揭晓的轮次没有演绎，为 null。 */
+  reveal: GameRevealPlan | null;
 }
 
 /**

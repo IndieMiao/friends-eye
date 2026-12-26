@@ -5,6 +5,8 @@ import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/index.js";
 import { defaultMigrationsFolder, runMigrations } from "../src/db/migrate.js";
+import { fallbackScript } from "../src/domain/game-script.js";
+import { getGameSnapshot } from "../src/domain/games.js";
 import { listTimeline } from "../src/domain/timeline.js";
 
 const dirs: string[] = [];
@@ -763,5 +765,39 @@ describe("题库和 AI 动态出题的迁移（FEY-C-106）", () => {
     report.run("r1");
     expect(() => report.run("r2")).toThrow(/UNIQUE/);
     check.close();
+  });
+});
+
+describe("演绎剧本和揭晓安排的迁移（FEY-C-108）", () => {
+  it("在已到 FEY-C-106 的库上升级：已揭晓的答案没有剧本，读出来按判定给兜底剧本，没有演绎时间表", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0015_scenario_bank"));
+    old.close();
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, created_at) values ('u1','测试甲','h1',1);
+      insert into groups (id, name, created_by, created_at) values ('g1','测试群','u1',1);
+      insert into memberships (group_id, user_id, joined_at) values ('g1','u1',1);
+      insert into games (id, group_id, host_id, phase, round_no, rules, created_at)
+        values ('game1','g1','u1','revealing',1,'{"minPlayers":2,"revealSeconds":20}',2);
+      insert into game_seats (game_id, user_id, seat_no, status, joined_at) values ('game1','u1',1,'joined',2);
+      insert into game_rounds (id, game_id, round_no, scenario_id, scenario_version, scenario_title, scenario_prompt, status, revealed_at)
+        values ('r1','game1',1,'s1',1,'题','题面','revealed',3);
+      insert into game_answers (id, round_id, user_id, request_id, status, text, verdict, reason_code, ending, score, created_at)
+        values ('a1','r1','u1','q1','submitted','办法','stuck','NO_CAUSAL_PATH','门没开。',0,3);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    const snap = getGameSnapshot(upgraded.db, "g1", "game1", "u1", new Date(4));
+    const round = snap.game?.rounds[0];
+    expect(round?.scenario.stage).toBeNull();
+    expect(round?.reveal).toBeNull();
+    expect(round?.answers?.[0]?.script).toEqual(fallbackScript("stuck"));
+    expect(snap.game?.rules).toMatchObject({ revealSeconds: 20, revealOpeningSeconds: 2, revealOverviewSeconds: 10 });
+    upgraded.close();
   });
 });

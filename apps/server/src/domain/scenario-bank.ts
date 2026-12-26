@@ -12,7 +12,7 @@ import type { Db } from "../db/index.js";
 import { gameScenarios, scenarioReports } from "../db/schema.js";
 import type { Q } from "./accounts.js";
 import { CURATED_SCENARIOS } from "./game-bank.js";
-import type { BankScenario, GameScenario, ScenarioSource } from "./game-scenarios.js";
+import { type BankScenario, bareStage, type GameScenario, type ScenarioSource } from "./game-scenarios.js";
 import { visibleRound } from "./games.js";
 import { DEFAULT_SCENARIO_REPORT_THRESHOLD } from "./scenario-defaults.js";
 import { randomId } from "./secrets.js";
@@ -48,6 +48,7 @@ export function toGameScenario(
     goal: row.goal,
     rule: row.rule,
     conditions: row.conditions,
+    stage: bareStage(),
   };
 }
 
