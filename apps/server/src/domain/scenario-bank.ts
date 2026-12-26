@@ -7,7 +7,7 @@
  * - 玩家可以举报某一轮的题目（reportScenario）；新题被不同的人举报到门槛就下架，之后的对局不会再抽到。
  *   人写的题只记下举报，由运营者决定（admin scenarios remove）。已经开局的轮次照常进行。
  */
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/index.js";
 import { gameScenarios, scenarioReports } from "../db/schema.js";
 import type { Q } from "./accounts.js";
@@ -79,39 +79,67 @@ export function scenarioValues(
   };
 }
 
+/** 导入时因为题名和题库里别的题重复而没导入（或没更新）的人写题。 */
+export interface SkippedCuratedScenario {
+  id: string;
+  title: string;
+  /** 题库里已经占了这个题名的题。 */
+  conflictId: string;
+}
+
 /**
  * 导入人写的题库：没有的插入；版本号比库里新的更新内容（不改上下架状态）；其余不动。返回插入和更新了几道。
  * 后端每次启动都调，重复调用不会重复导入。
+ *
+ * 题名（规整后）在题库里唯一。人写题的题名和库里别的题（例如已入库的 AI 新题）重复时，这道题跳过不导入、不更新，
+ * 记在 skipped 里由调用方记告警，其余照常导入；不让整个导入失败、后端起不来（FEY-C-110）。
  */
 export function seedCuratedScenarios(
   db: Db,
   now: Date,
   bank: readonly BankScenario[] = CURATED_SCENARIOS,
-): { inserted: number; updated: number } {
+): { inserted: number; updated: number; skipped: SkippedCuratedScenario[] } {
   return db.transaction(
     (tx) => {
       let inserted = 0;
       let updated = 0;
+      const skipped: SkippedCuratedScenario[] = [];
       for (const scenario of bank) {
         const existing = tx
           .select({ version: gameScenarios.version })
           .from(gameScenarios)
           .where(eq(gameScenarios.id, scenario.id))
           .get();
+        if (existing && existing.version >= scenario.version) continue;
         const values = scenarioValues(scenario, "curated", now);
+        const conflict = tx
+          .select({ id: gameScenarios.id })
+          .from(gameScenarios)
+          .where(and(eq(gameScenarios.titleKey, values.titleKey), ne(gameScenarios.id, scenario.id)))
+          .get();
+        if (conflict) {
+          skipped.push({ id: scenario.id, title: scenario.title, conflictId: conflict.id });
+          continue;
+        }
         if (!existing) {
           tx.insert(gameScenarios).values(values).run();
           inserted++;
-        } else if (existing.version < scenario.version) {
+        } else {
           const { status: _status, createdAt: _createdAt, ...content } = values;
           tx.update(gameScenarios).set(content).where(eq(gameScenarios.id, scenario.id)).run();
           updated++;
         }
       }
-      return { inserted, updated };
+      return { inserted, updated, skipped };
     },
     { behavior: "immediate" },
   );
+}
+
+/** 导入人写题库时跳过的题，写成一条告警。 */
+export function skippedCuratedWarning(skipped: readonly SkippedCuratedScenario[]): string {
+  const list = skipped.map((s) => `${s.id}「${s.title}」（和 ${s.conflictId} 重名）`).join("、");
+  return `人写题库有 ${skipped.length} 道题和题库里已有的题重名，没有导入或更新：${list}。改个题名后重启即可导入。`;
 }
 
 /** 题库里全部题名的规整形式（含下架的），出新题时判重用。 */

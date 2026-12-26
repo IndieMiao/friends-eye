@@ -9,7 +9,7 @@ import { readConfig, readScenarioGenerationConfig } from "../src/config.js";
 import { aiModelCalls, gameScenarios, scenarioBatches, scenarioRejections } from "../src/db/schema.js";
 import { createDeepSeekJudge, JUDGE_SYSTEM_PROMPT } from "../src/domain/deepseek-judge.js";
 import { CURATED_SCENARIOS } from "../src/domain/game-bank.js";
-import { bareStage, type GameScenario, type ScenarioSource } from "../src/domain/game-scenarios.js";
+import { type BankScenario, bareStage, type GameScenario, type ScenarioSource } from "../src/domain/game-scenarios.js";
 import { ModelBudget, maxCallCostMicroCny, usageCostMicroCny } from "../src/domain/model-budget.js";
 import {
   DbScenarioSource,
@@ -17,7 +17,9 @@ import {
   removeScenario,
   restoreScenario,
   sampleCurated,
+  scenarioValues,
   seedCuratedScenarios,
+  skippedCuratedWarning,
   titleKey,
 } from "../src/domain/scenario-bank.js";
 import {
@@ -29,6 +31,7 @@ import {
   SCENARIO_CHECK_PURPOSE,
   SCENARIO_GENERATE_PURPOSE,
   ScenarioGenerator,
+  STOPPED_BATCH_ERROR,
   startScenarioGeneration,
 } from "../src/domain/scenario-generator.js";
 import { buildTestApp, join, type Member, seedGroup, T0, type TestApp } from "./helpers.js";
@@ -59,11 +62,14 @@ interface FakeOptions {
   judge?: (answer: string) => "ESCAPED" | "STUCK";
   /** 出题请求回的用量。 */
   generateUsage?: () => typeof USAGE;
+  /** 第 n 次裁判请求（从 1 起）回应之前先跑它；抛错就当这次请求失败。 */
+  beforeJudge?: (n: number, signal: AbortSignal | null | undefined) => Promise<void>;
 }
 
 function fakeDeepSeek(options: FakeOptions) {
   const generations: { body: Record<string, unknown>; user: Record<string, unknown> }[] = [];
   const judged: SentJudge[] = [];
+  let judgeRequests = 0;
   const decide = options.judge ?? ((answer: string) => (answer.includes("脱身") ? "ESCAPED" : "STUCK"));
   const fetchImpl: typeof fetch = async (_input, init) => {
     const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] } & Record<string, unknown>;
@@ -77,6 +83,8 @@ function fakeDeepSeek(options: FakeOptions) {
       usage = options.generateUsage?.() ?? USAGE;
     } else {
       expect(system).toBe(JUDGE_SYSTEM_PROMPT);
+      judgeRequests++;
+      await options.beforeJudge?.(judgeRequests, init?.signal);
       const verdict = decide(String(user.answer));
       judged.push({ user, verdict });
       usage = JUDGE_USAGE;
@@ -160,8 +168,8 @@ describe("题库（FEY-C-103 的 100 道题进库）", () => {
   it("启动时导入 100 道人写的题，重复导入不会多；版本号变新的才更新内容", () => {
     t = buildTestApp();
     const db = t.database.db;
-    expect(seedCuratedScenarios(db, T0)).toEqual({ inserted: 100, updated: 0 });
-    expect(seedCuratedScenarios(db, T0)).toEqual({ inserted: 0, updated: 0 });
+    expect(seedCuratedScenarios(db, T0)).toEqual({ inserted: 100, updated: 0, skipped: [] });
+    expect(seedCuratedScenarios(db, T0)).toEqual({ inserted: 0, updated: 0, skipped: [] });
     const source = new DbScenarioSource(db);
     const list = source.list();
     expect(list).toHaveLength(100);
@@ -181,8 +189,80 @@ describe("题库（FEY-C-103 的 100 道题进库）", () => {
     });
 
     const bumped = CURATED_SCENARIOS.map((s, i) => (i === 0 ? { ...s, version: s.version + 1, goal: "新的目标" } : s));
-    expect(seedCuratedScenarios(db, T0, bumped)).toEqual({ inserted: 0, updated: 1 });
+    expect(seedCuratedScenarios(db, T0, bumped)).toEqual({ inserted: 0, updated: 1, skipped: [] });
     expect(source.find(first?.id ?? "", (first?.version ?? 0) + 1)?.goal).toBe("新的目标");
+  });
+
+  it("人写题和已入库的新题重名：只跳过这道题并给出告警，其余照常导入和更新，不让导入失败（FEY-C-110）", () => {
+    t = buildTestApp();
+    const db = t.database.db;
+    seedCuratedScenarios(db, T0);
+    const [first, second, third] = CURATED_SCENARIOS as [BankScenario, BankScenario, BankScenario];
+    // 库里已有一道 AI 新题“会打喷嚏的电梯”。
+    db.insert(scenarioBatches).values({ id: "b1", status: "done", requested: 1, startedAt: T0 }).run();
+    db.insert(gameScenarios)
+      .values(
+        scenarioValues({ ...first, id: "gen_sneeze", version: 1, title: "会打喷嚏的电梯" }, "generated", T0, "b1"),
+      )
+      .run();
+    // 之后改人写题库：新加一道同名（只差标点和空白）的题，另把一道已有的题改名成它；再正常更新一道。
+    const added: BankScenario = { ...first, id: "curated_new", version: 1, title: "会打喷嚏的 电梯！" };
+    const renamed: BankScenario = { ...second, version: second.version + 1, title: "会打喷嚏的电梯" };
+    const updated: BankScenario = { ...third, version: third.version + 1, goal: "新的目标" };
+    const bank = [...CURATED_SCENARIOS.slice(3), added, renamed, updated, first];
+    expect(seedCuratedScenarios(db, T0, bank)).toEqual({
+      inserted: 0,
+      updated: 1,
+      skipped: [
+        { id: "curated_new", title: "会打喷嚏的 电梯！", conflictId: "gen_sneeze" },
+        { id: second.id, title: "会打喷嚏的电梯", conflictId: "gen_sneeze" },
+      ],
+    });
+    const source = new DbScenarioSource(db);
+    expect(source.find("curated_new", 1)).toBeUndefined();
+    // 改名没生效：库里还是原来的版本和题名。
+    expect(source.find(second.id, second.version)?.title).toBe(second.title);
+    expect(source.find(second.id, second.version + 1)).toBeUndefined();
+    expect(source.find(third.id, third.version + 1)?.goal).toBe("新的目标");
+    expect(source.find("gen_sneeze", 1)?.title).toBe("会打喷嚏的电梯");
+    expect(source.list()).toHaveLength(101);
+    expect(skippedCuratedWarning(seedCuratedScenarios(db, T0, bank).skipped)).toBe(
+      `人写题库有 2 道题和题库里已有的题重名，没有导入或更新：curated_new「会打喷嚏的 电梯！」（和 gen_sneeze 重名）、${second.id}「会打喷嚏的电梯」（和 gen_sneeze 重名）。改个题名后重启即可导入。`,
+    );
+
+    // 冲突的新题下架后题名仍占着（含下架的都判重），照样跳过而不是失败。
+    removeScenario(db, "gen_sneeze", "operator", T0);
+    expect(seedCuratedScenarios(db, T0, bank).skipped.map((x) => x.id)).toEqual(["curated_new", second.id]);
+  });
+
+  it("运营命令导入人写题时遇到重名：命令照常完成，告警写到错误输出", async () => {
+    const dir = await import("node:fs").then((fs) => fs.mkdtempSync(`${process.env.TMPDIR ?? "/tmp"}/fey-c110-`));
+    const path = `${dir}/fey.db`;
+    try {
+      t = buildTestApp({}, path);
+      const db = t.database.db;
+      // 新题先占了一道人写题的题名，人写题还没导入（例如人写题库后来新加了这道）。
+      const first = CURATED_SCENARIOS[0] as BankScenario;
+      db.insert(scenarioBatches).values({ id: "b1", status: "done", requested: 1, startedAt: T0 }).run();
+      db.insert(gameScenarios)
+        .values(scenarioValues({ ...first, id: "gen_taken", version: 1 }, "generated", T0, "b1"))
+        .run();
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = runAdmin(
+        ["scenarios", "batches"],
+        { DATABASE_PATH: path },
+        { out: (l) => out.push(l), err: (l) => err.push(l) },
+        T0,
+      );
+      expect(code).toBe(0);
+      expect(err.join("\n")).toContain(`告警：人写题库有 1 道题和题库里已有的题重名，没有导入或更新：${first.id}`);
+      expect(err.join("\n")).toMatch(/人写在架 99 道，新题在架 1 道/);
+    } finally {
+      await t?.close();
+      t = undefined;
+      await import("node:fs").then((fs) => fs.rmSync(dir, { recursive: true, force: true }));
+    }
   });
 
   it("对局从库里抽题；裁判还会收到这道题的目标、硬规则和可用条件", async () => {
@@ -687,6 +767,83 @@ describe("定时和配置", () => {
     expect(s.generator.isDue(24 * hour)).toBe(false);
     s.t.clock.now = new Date(T0.getTime() + 24 * hour);
     expect(s.generator.isDue(24 * hour)).toBe(true);
+  });
+
+  it("出题中途关停：剩下的候选题不再调用和记账，也不记拒收，这一批记为失败（FEY-C-110）", async () => {
+    let s: Setup | undefined;
+    let closing: Promise<void> | undefined;
+    s = setup(
+      {
+        generate: output([candidate("会打喷嚏的电梯"), candidate("倒着走的楼梯"), candidate("只认口哨的门")]),
+        // 第一道题第二种解法正在判时后端关停：这次请求被放弃。
+        beforeJudge: async (n, signal) => {
+          if (n !== 2) return;
+          closing = s?.generator.close();
+          expect(signal?.aborted).toBe(true);
+          throw new DOMException("aborted", "AbortError");
+        },
+      },
+      { batchSize: 3 },
+    );
+    const result = await s.generator.runBatch();
+    await closing;
+    expect(result).toMatchObject({ status: "failed", error: STOPPED_BATCH_ERROR, received: 3, accepted: [] });
+    expect(result.rejected).toEqual([]);
+    const db = s.t.database.db;
+    expect(db.select().from(scenarioBatches).get()).toMatchObject({
+      status: "failed",
+      error: STOPPED_BATCH_ERROR,
+      accepted: 0,
+      rejected: 0,
+    });
+    expect(db.select().from(scenarioRejections).all()).toEqual([]);
+    expect(generatedRows(s)).toEqual([]);
+    // 只记了已经发出去的三次：生成一次、判第一种解法一次、被放弃的那一次；没有再重试或判后面的题。
+    const calls = db.select().from(aiModelCalls).all();
+    expect(calls.map((c) => [c.purpose, c.attempt, c.outcome])).toEqual([
+      [SCENARIO_GENERATE_PURPOSE, 1, "ok"],
+      [SCENARIO_CHECK_PURPOSE, 1, "ok"],
+      [SCENARIO_CHECK_PURPOSE, 1, "timeout"],
+    ]);
+    expect(s.model.judged).toHaveLength(1);
+    // 预留都放掉了：本月已花只算记过账的。
+    const budget = new ModelBudget(db, 100, () => s.t.clock.now);
+    expect(budget.spentThisMonth()).toBe(calls.reduce((sum, c) => sum + c.costMicroCny, 0));
+    await expect(s.generator.runBatch()).rejects.toThrow("出题已经停止");
+  });
+
+  it("生成请求进行中关停：这一批记为失败（后端关停），不检查任何候选题", async () => {
+    const s = setup({ generate: output([candidate("会打喷嚏的电梯")]) }, { batchSize: 1 });
+    let generated = false;
+    const generator = new ScenarioGenerator({
+      db: s.t.database.db,
+      now: () => T0,
+      budget: new ModelBudget(s.t.database.db, 100, () => T0),
+      model: createDeepSeekScenarioModel({
+        apiKey: "k",
+        fetch: async (_input, init) => {
+          generated = true;
+          void generator.close();
+          expect(init?.signal?.aborted).toBe(true);
+          throw new DOMException("aborted", "AbortError");
+        },
+      }),
+      judge: createDeepSeekJudge({ apiKey: "k", fetch: s.model.fetch }),
+      batchSize: 1,
+    });
+    generators.push(generator);
+    const result = await generator.runBatch();
+    expect(generated).toBe(true);
+    expect(result).toMatchObject({ status: "failed", error: STOPPED_BATCH_ERROR, received: 0 });
+    expect(s.model.judged).toEqual([]);
+    expect(s.t.database.db.select().from(scenarioRejections).all()).toEqual([]);
+    expect(
+      s.t.database.db
+        .select()
+        .from(aiModelCalls)
+        .all()
+        .map((c) => [c.purpose, c.outcome]),
+    ).toEqual([[SCENARIO_GENERATE_PURPOSE, "timeout"]]);
   });
 
   it("后端重启时，上次没跑完的批次记为失败", () => {

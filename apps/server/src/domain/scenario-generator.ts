@@ -12,6 +12,8 @@
  * 和 AI 裁判共用每月费用上限（Q-99）。每次发请求前按单次上限预留额度，不够就不发：
  * 生成前不够整批记为 over_budget；检查到一半不够，剩下的候选题记为 over_budget 不进题库。已入库的题不受影响。
  * 预留只在本进程内存里，所以必须和 AI 裁判共用后端进程里的同一个 ModelBudget（index.ts），不能另起进程或脚本跑。
+ *
+ * 关停（close）：放弃正在进行的那次请求（照常记账），剩下的候选题不再预留、调用和记账，也不记拒收，这一批记为失败。
  */
 import { GAME_DEFAULTS } from "@friends-eye/shared";
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
@@ -379,6 +381,19 @@ export function checkCandidate(
 // ---------------------------------------------------------------------------------------------
 // 批量生成
 
+/** 后端关停时这一批没跑完的说明。 */
+export const STOPPED_BATCH_ERROR = "后端关停，这一批没有跑完";
+
+/**
+ * 收到关停信号后，出题流程在下一次要发请求之前抛这个错：剩下的候选题不再预留、调用和记账，也不记拒收，
+ * 这一批记为失败（FEY-C-110）。已经发出去的那一次请求照常记账（钱已经花了）。
+ */
+class GenerationStopped extends Error {
+  constructor() {
+    super(STOPPED_BATCH_ERROR);
+  }
+}
+
 export interface BatchResult {
   batchId: string;
   status: "done" | "failed" | "over_budget";
@@ -448,7 +463,7 @@ export class ScenarioGenerator {
     return !last || this.now().getTime() - last.startedAt.getTime() >= intervalMs;
   }
 
-  /** 关停：放弃正在进行的请求（这一批记为失败），等它收尾。 */
+  /** 关停：放弃正在进行的请求，剩下的候选题不再检查（这一批记为失败），等它收尾。 */
   async close(): Promise<void> {
     this.stopping.abort();
     await this.running?.catch(() => {});
@@ -477,7 +492,7 @@ export class ScenarioGenerator {
       await this.fill(result);
     } catch (error) {
       result.status = "failed";
-      result.error = `出错：${(error as Error).message}`;
+      result.error = error instanceof GenerationStopped ? STOPPED_BATCH_ERROR : `出错：${(error as Error).message}`;
     }
     this.db
       .update(scenarioBatches)
@@ -520,6 +535,7 @@ export class ScenarioGenerator {
         () => "ok",
       );
     } catch (error) {
+      this.throwIfStopping();
       result.status = "failed";
       result.error = error instanceof JudgeFailure ? `生成请求失败（${error.kind}）：${error.message}` : "生成请求失败";
       return;
@@ -528,6 +544,7 @@ export class ScenarioGenerator {
     result.received = batch.length;
     const taken = existingTitleKeys(this.db);
     for (const raw of batch) {
+      this.throwIfStopping();
       const verdict = await this.checkOne(raw, taken, batchId);
       const title =
         typeof (raw as { title?: unknown } | null)?.title === "string" ? (raw as { title: string }).title : null;
@@ -602,6 +619,8 @@ export class ScenarioGenerator {
     const usage = this.judge.maxUsage?.({ scenario, answer }) ?? { inputTokens: 0, outputTokens: 0 };
     const cost = maxCallCostMicroCny(model, usage.inputTokens, usage.outputTokens);
     for (let attempt = 1; attempt <= CHECK_ATTEMPTS; attempt++) {
+      // 关停后不再预留和调用：每次判定都会立刻超时，白记账，还会把这道题误记成 judge_failed。
+      this.throwIfStopping();
       const reservation = this.budget.reserve(cost);
       if (!reservation) return "over_budget";
       try {
@@ -623,10 +642,15 @@ export class ScenarioGenerator {
         const c = checkJudgeResult(checked, scenario.stage);
         if ("result" in c) return c.result;
       } catch (error) {
+        this.throwIfStopping();
         if (error instanceof JudgeFailure && !error.retryable) return null;
       }
     }
     return null;
+  }
+
+  private throwIfStopping(): void {
+    if (this.stopping.signal.aborted) throw new GenerationStopped();
   }
 
   /**

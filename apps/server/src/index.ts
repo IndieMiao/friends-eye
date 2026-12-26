@@ -6,7 +6,7 @@ import { runMigrations } from "./db/migrate.js";
 import { createDeepSeekJudge } from "./domain/deepseek-judge.js";
 import { GameService, startGameClock } from "./domain/game-service.js";
 import { ModelBudget } from "./domain/model-budget.js";
-import { DbScenarioSource, seedCuratedScenarios } from "./domain/scenario-bank.js";
+import { DbScenarioSource, seedCuratedScenarios, skippedCuratedWarning } from "./domain/scenario-bank.js";
 import {
   createDeepSeekScenarioModel,
   failInterruptedBatches,
@@ -33,7 +33,8 @@ runMigrations(database.db);
 const judgeConfig = config.gameJudge;
 const generationConfig = config.scenarioGeneration;
 const now = () => new Date();
-seedCuratedScenarios(database.db, now());
+// 人写题和库里已有的题重名时只跳过那道题（app 建好后记告警），不让后端起不来（FEY-C-110）。
+const seeded = seedCuratedScenarios(database.db, now());
 failInterruptedBatches(database.db, now());
 const budget = new ModelBudget(database.db, config.modelMonthlyBudgetCny, now);
 const games = new GameService({
@@ -107,6 +108,9 @@ app.log.info(
   },
   "friends-eye 后端启动",
 );
+if (seeded.skipped.length > 0) {
+  app.log.warn({ skippedScenarios: seeded.skipped }, skippedCuratedWarning(seeded.skipped));
+}
 const stopGameClock = startGameClock(games, GAME_CLOCK_INTERVAL_MS);
 if (generator && generationConfig.kind === "deepseek") {
   const running = generator;

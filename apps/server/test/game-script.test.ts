@@ -392,6 +392,33 @@ describe("揭晓时长按人数算（设计说明第 S.1 节）", () => {
     expect(new Date(snap.game?.deadlineAt ?? 0).getTime() - w.t.clock.now.getTime()).toBe((2 + 6 * 2 + 1 + 10) * 1000);
   });
 
+  it("开局时存了舞台：题库之后改了道具，判定和剧情仍按开局时的舞台（FEY-C-110）", async () => {
+    const stages: unknown[] = [];
+    const inner = scriptedJudge();
+    let bank: readonly GameScenario[] = SCENARIOS;
+    const w = await world(["阿森"], {
+      env: { scenarios: { list: () => bank } },
+      judge: {
+        async judge(req) {
+          stages.push(req.scenario.stage);
+          return inner.judge.judge(req);
+        },
+      },
+    });
+    const gameId = await startedGame(w);
+    // 开局后题库里这几道题（同一版本）换了舞台：原来的标签纸、电话都没了。
+    const changed = { id: "changed", props: [{ id: "rope", name: "绳子" }], exits: ["window"] };
+    bank = SCENARIOS.map((s) => ({ ...s, stage: changed }));
+    await playRound(w, gameId, ["脱身", "被困"]);
+    expect(stages).toEqual([STAGE, STAGE]);
+    const round = (await snapshotOf(w, gameId)).game?.rounds[0];
+    expect(round?.scenario.stage).toEqual(STAGE);
+    // 剧情里的标签纸、电话是开局时舞台上的道具，照样保留，不换兜底。
+    for (const a of round?.answers ?? []) {
+      expect(a.script?.beats.map((b) => b.prop)).toEqual(["label_tape", "phone", null]);
+    }
+  });
+
   it("升级前开的轮次没存舞台：即使题库里这题现在有道具，裁判也只拿到出口，引用道具的剧情换兜底", async () => {
     const stages: unknown[] = [];
     const inner = scriptedJudge();

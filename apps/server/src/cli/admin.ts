@@ -20,7 +20,13 @@ import { listGameJudgeUsage } from "../domain/game-usage.js";
 import { createGroupCode } from "../domain/groups.js";
 import { ModelBudget } from "../domain/model-budget.js";
 import { exportReports } from "../domain/reports.js";
-import { bankSummary, removeScenario, restoreScenario, seedCuratedScenarios } from "../domain/scenario-bank.js";
+import {
+  bankSummary,
+  removeScenario,
+  restoreScenario,
+  seedCuratedScenarios,
+  skippedCuratedWarning,
+} from "../domain/scenario-bank.js";
 import { listBatchUsage, listRejections } from "../domain/scenario-generator.js";
 
 const USAGE =
@@ -181,7 +187,8 @@ function scenariosCommand(
     const database = openDatabaseFile(config.databasePath);
     try {
       runMigrations(database.db);
-      seedCuratedScenarios(database.db, now);
+      const seeded = seedCuratedScenarios(database.db, now);
+      if (seeded.skipped.length > 0) io.err(`告警：${skippedCuratedWarning(seeded.skipped)}`);
       const db = database.db;
       if (action === "remove" || action === "restore") {
         const changed =
