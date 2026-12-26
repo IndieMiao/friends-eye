@@ -754,4 +754,49 @@ describe("已结束的对局、卡片变高（V-186、V-187）", () => {
     expect(scrollTo).not.toHaveBeenCalled();
     Reflect.deleteProperty(document.documentElement, "scrollHeight");
   });
+
+  it("上次停在本页第一条、这一页有群活动卡片：回来后卡片变高也不跳到最新处（FEY-C-109）", async () => {
+    const observed: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observed.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const first = {
+      kind: "text",
+      id: "m0",
+      groupId: "g1",
+      author: XIAOQIAO,
+      text: "下午谁有空",
+      createdAt: "2026-12-20T13:05:00.000Z",
+      reactions: { closed: false, counts: [] },
+    };
+    window.localStorage.setItem(
+      "fey.groupView.g1",
+      JSON.stringify({ view: "timeline", anchors: { timeline: { itemId: "m0", createdAt: first.createdAt } } }),
+    );
+    // 页面比屏幕高：回到第一条时停在顶部，不在最下面；回到顶部不会触发滚动事件。
+    Object.defineProperty(document.documentElement, "scrollHeight", { value: 5000, configurable: true });
+    try {
+      fakeServer({ ...routes(), "GET /api/groups/g1/messages": timeline(first, INVITE) } as never);
+      openGroup();
+      await screen.findByText("下午谁有空");
+      await screen.findByRole("region", { name: "这关怎么过？" });
+      expect(observed.length).toBeGreaterThan(0);
+      const scrollTo = vi.mocked(window.scrollTo);
+      expect(scrollTo).not.toHaveBeenCalledWith(0, 5000);
+      scrollTo.mockClear();
+      act(() => {
+        for (const callback of observed) callback();
+      });
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document.documentElement, "scrollHeight");
+    }
+  });
 });
