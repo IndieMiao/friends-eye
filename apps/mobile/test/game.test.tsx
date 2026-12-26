@@ -751,7 +751,8 @@ describe("已结束的对局、卡片变高（V-186、V-187）", () => {
     fakeServer(routes() as never);
     openGroup();
     await screen.findByRole("region", { name: "这关怎么过？" });
-    expect(observed.length).toBeGreaterThan(0);
+    // 卡片的 ResizeObserver 在 effect 里注册，卡片画出来时不一定已经注册：等注册了再断言。
+    await waitFor(() => expect(observed.length).toBeGreaterThan(0));
     const scrollTo = vi.mocked(window.scrollTo);
     scrollTo.mockClear();
     act(() => {
@@ -806,7 +807,7 @@ describe("已结束的对局、卡片变高（V-186、V-187）", () => {
       openGroup();
       await screen.findByText("下午谁有空");
       await screen.findByRole("region", { name: "这关怎么过？" });
-      expect(observed.length).toBeGreaterThan(0);
+      await waitFor(() => expect(observed.length).toBeGreaterThan(0));
       const scrollTo = vi.mocked(window.scrollTo);
       if (height > 0) expect(scrollTo).not.toHaveBeenCalledWith(0, height);
       scrollTo.mockClear();
