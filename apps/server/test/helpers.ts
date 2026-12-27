@@ -4,7 +4,7 @@ import { join as joinPath } from "node:path";
 import { Writable } from "node:stream";
 import { SESSION_COOKIE } from "@friends-eye/shared";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
-import { buildApp } from "../src/app.js";
+import { type AppDeps, buildApp } from "../src/app.js";
 import {
   type AccountSettings,
   DEFAULT_ACCOUNT_SETTINGS,
@@ -44,6 +44,7 @@ export function buildTestApp(
   reactionSettings: Partial<ReactionSettings> = {},
   superReactionAllowance?: SuperReactionAllowance,
   gameOptions: Omit<GameServiceOptions, "db" | "now"> = {},
+  appOptions: Pick<AppDeps, "mailer"> = {},
 ): TestApp {
   const database = openDatabase(path);
   const photoDir = mkdtempSync(joinPath(tmpdir(), "fey-photos-"));
@@ -68,6 +69,7 @@ export function buildTestApp(
       ...(superReactionAllowance ? { superReactionAllowance } : {}),
       now: () => clock.now,
       games,
+      ...appOptions,
     },
     { logger: { level: "info", stream } },
   );

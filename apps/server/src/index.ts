@@ -14,6 +14,7 @@ import {
   startScenarioGeneration,
 } from "./domain/scenario-generator.js";
 import { defaultStaticDir } from "./http/static.js";
+import { createSmtpMailer } from "./mail/mailer.js";
 import { LocalDiskPhotoStore } from "./storage/photo-store.js";
 
 /** 对局定时任务的间隔。 */
@@ -66,6 +67,8 @@ const app = buildApp(
     reactionSettings: config.reactions,
     games,
     staticDir,
+    // 没配 FEY_SMTP_HOST 时为 null：用邮箱验证码重置密码的功能关着（FEY-C-121）。授权码只从环境变量或文件读。
+    mailer: createSmtpMailer(config.mail),
   },
   // 放在反向代理后面时按 FEY_TRUST_PROXY 认真实客户端地址（限次数按它算），见 docs/deploy.md。
   { logger: true, trustProxy: config.trustProxy },
@@ -105,6 +108,8 @@ app.log.info(
         ? `deepseek:${generationConfig.deepseek.model} 每 ${generationConfig.intervalHours} 小时 ${generationConfig.batchSize} 道`
         : "off",
     modelMonthlyBudgetCny: config.modelMonthlyBudgetCny,
+    // 只记发信服务器和加密方式，不记账号和授权码。
+    smtp: config.mail.kind === "smtp" ? `${config.mail.host}:${config.mail.port} ${config.mail.security}` : "off",
   },
   "friends-eye 后端启动",
 );

@@ -106,6 +106,9 @@ importers:
       fastify:
         specifier: 5.12.10
         version: 5.12.10
+      nodemailer:
+        specifier: 10.6.7
+        version: 10.6.7
       sharp:
         specifier: 0.35.6
         version: 0.35.6(@types/node@24.19.5)
@@ -3082,6 +3085,10 @@ packages:
   node-releases@2.0.70:
     resolution: {integrity: sha512-y/7KPRPlbPTIQqq+nXYiP3FPcnKP/9jGrMDENgjy72T2S6XhtnSjry0wbQhi7h/CR5BuR5Q4gN7zURnq9BEWIA==}
     engines: {node: '>=18'}
+
+  nodemailer@10.6.7:
+    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+    engines: {node: '>=20.0.0'}
 
   object-inspect@1.14.0:
     resolution: {integrity: sha512-IVgHNlp/jwQX271+Xzoq9LZNTWXxZK+cEOrGBOBxXNbn7fapnZ+Ts6TVMgNOuAezwG2wdtnMX97tTPK6VEnuOQ==}
@@ -6657,6 +6664,8 @@ snapshots:
       semver: 7.8.6
 
   node-releases@2.0.70: {}
+
+  nodemailer@10.6.7: {}
 
   object-inspect@1.14.0: {}
 

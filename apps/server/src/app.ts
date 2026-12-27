@@ -16,9 +16,10 @@ import { GameService } from "./domain/game-service.js";
 import { configuredAllowance, type SuperReactionAllowance } from "./domain/super-reactions.js";
 import { AttemptLimiter } from "./http/rate-limit.js";
 import { registerStaticFiles } from "./http/static.js";
+import type { Mailer } from "./mail/mailer.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerChatRoutes } from "./routes/chat.js";
-import type { RouteContext } from "./routes/context.js";
+import type { PasswordResetContext, RouteContext } from "./routes/context.js";
 import { registerFriendRoutes } from "./routes/friends.js";
 import { registerGameRoutes } from "./routes/games.js";
 import { registerGestureRoutes } from "./routes/gestures.js";
@@ -46,6 +47,31 @@ export interface AppDeps {
   games?: GameService;
   /** 手机端构建产物的目录（含 index.html）；传了就一并提供静态文件，前端路由回退到 index.html。 */
   staticDir?: string | undefined;
+  /** 发信器（FEY-C-121）；不传就是没配 SMTP，用邮箱验证码重置密码的功能关着。 */
+  mailer?: Mailer | null;
+}
+
+function passwordResetContext(mailer: Mailer, settings: AccountSettings, app: FastifyInstance): PasswordResetContext {
+  const windowMs = settings.passwordResetSendWindowMinutes * 60 * 1000;
+  const pending = new Set<Promise<void>>();
+  app.addHook("onClose", async () => {
+    await Promise.allSettled([...pending]);
+    mailer.close();
+  });
+  return {
+    mailer,
+    sendLimiter: new AttemptLimiter(settings.passwordResetSendsPerIp, windowMs),
+    emailLimiter: new AttemptLimiter(settings.passwordResetSendsPerEmail, windowMs),
+    sendInBackground(task) {
+      // 出错由调用方记日志；这里只管等它结束。
+      const tracked: Promise<void> = task
+        .catch(() => undefined)
+        .then(() => {
+          pending.delete(tracked);
+        });
+      pending.add(tracked);
+    },
+  };
 }
 
 export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): FastifyInstance {
@@ -63,6 +89,7 @@ export function buildApp(deps: AppDeps, options: FastifyServerOptions = {}): Fas
     reactionSettings,
     superReactionAllowance: deps.superReactionAllowance ?? configuredAllowance(reactionSettings),
     games: deps.games ?? new GameService({ db: deps.db, now }),
+    passwordReset: deps.mailer ? passwordResetContext(deps.mailer, settings, app) : null,
   };
 
   // 接口返回里有会话、恢复码、邀请码等，一律不让浏览器和中间代理缓存。

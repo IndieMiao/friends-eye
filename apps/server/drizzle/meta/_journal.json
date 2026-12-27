@@ -127,6 +127,13 @@
       "when": 1798313557826,
       "tag": "0017_game_answer_social",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798367946849,
+      "tag": "0018_password_reset_codes",
+      "breakpoints": true
     }
   ]
 }

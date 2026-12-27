@@ -101,6 +101,8 @@ FEY_TRUST_PROXY=127.0.0.1,::1
 | `FEY_DEEPSEEK_API_KEY_FILE`   | DeepSeek 接口钥匙所在的文件（只放钥匙一行），`FEY_GAME_JUDGE=deepseek` 时它和下一行必须设一个。见第 10 节、第 11.2 节                         | 不设                  |
 | `FEY_DEEPSEEK_API_KEY`        | 直接写钥匙（不用钥匙文件时）。和 `FEY_DEEPSEEK_API_KEY_FILE` 只能设一个。不进仓库、不进部署包                                                 | 不设                  |
 | `FEY_SCENARIO_GENERATION`     | AI 动态出题：`off` 不出新题，`deepseek` 在后端进程里定时生成新题，检查通过的进题库。钥匙和 AI 裁判共用，费用计入同一个上限。见第 10 节        | `off`                 |
+| `FEY_SMTP_HOST`               | 发信用的 SMTP 服务器。设了才能用邮箱验证码重置密码，不设时这个功能关着、登录页不显示入口。其余 `FEY_SMTP_*` 见第 10.1 节                      | 不设（关）            |
+| `FEY_SMTP_PASSWORD_FILE`      | SMTP 授权码所在的文件（只放授权码一行）。也可以用 `FEY_SMTP_PASSWORD` 直接写，两个只能设一个。不进仓库、不进部署包。见第 10.1 节              | 不设                  |
 
 邀请次数、有效天数、试码频率、照片大小上限、表情回应和超级回应等业务上的默认值都能用环境变量改，完整清单在仓库 `README.md` 的环境变量表。值写错（比如该是正整数却写了 0）时后端拒绝启动，并在日志里写明是哪个变量。
 
@@ -320,6 +322,65 @@ FEY_DEEPSEEK_API_KEY_FILE=/etc/friends-eye/secrets/deepseek-api-key
 … node dist/src/cli/admin-main.js games usage > usage.jsonl                    # AI 裁判每局的调用次数、用量和估算费用，本月已花多少
 ```
 
+### 10.1 发信（SMTP）和用邮箱验证码重置密码
+
+已绑定邮箱的用户忘了密码时，可以让后端给邮箱发一个 6 位验证码，凭它设新密码。发信走通用 SMTP（企业邮箱、QQ 邮箱、阿里云邮件推送等都行），**没配 SMTP 时这个功能关着**：登录页不显示入口，相关接口返回 404，登录、恢复码找回都不受影响。
+
+**先在邮箱服务商那边准备**：一个用来发信的邮箱账号，开通 SMTP，拿到 SMTP 服务器地址、端口和授权码（很多服务商的“授权码”不是登录密码，要在邮箱设置里单独生成）。
+
+**授权码放文件里**，和 DeepSeek 钥匙一样（第 10 节）：
+
+```sh
+sudo install -d -m 750 -g friends-eye /etc/friends-eye/secrets
+sudo sh -c 'umask 0227; cat > /etc/friends-eye/secrets/smtp-password'   # 粘贴授权码一行，回车后 Ctrl+D
+sudo chown root:friends-eye /etc/friends-eye/secrets/smtp-password
+sudo chmod 0440 /etc/friends-eye/secrets/smtp-password
+```
+
+**在环境变量文件里加这几行**，再 `sudo systemctl restart friends-eye`：
+
+```sh
+FEY_SMTP_HOST=smtp.example.com
+FEY_SMTP_SECURITY=tls
+FEY_SMTP_USER=noreply@example.com
+FEY_SMTP_PASSWORD_FILE=/etc/friends-eye/secrets/smtp-password
+FEY_SMTP_FROM=朋友眼里的我 <noreply@example.com>
+```
+
+| 配置项                   | 作用                                                                                                                                                  | 默认值                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `FEY_SMTP_HOST`          | SMTP 服务器地址。不设就关掉这个功能                                                                                                                   | 不设                      |
+| `FEY_SMTP_SECURITY`      | 加密方式：`tls` 一连上就加密（一般是 465 端口）；`starttls` 先连上再升级加密，服务器不支持升级就不发（一般是 587）；`none` 不加密，只许连本机，调试用 | `tls`                     |
+| `FEY_SMTP_PORT`          | 端口                                                                                                                                                  | `tls` 465、`starttls` 587 |
+| `FEY_SMTP_USER`          | 登录 SMTP 的账号，一般就是发信邮箱。不需要登录的内网中继可以不设（那样授权码也不设）                                                                  | 不设                      |
+| `FEY_SMTP_PASSWORD_FILE` | 授权码文件，`root:friends-eye`、`0440`。设了 `FEY_SMTP_USER` 就要设它或 `FEY_SMTP_PASSWORD`                                                           | 不设                      |
+| `FEY_SMTP_PASSWORD`      | 直接写授权码（不用文件时），只写在服务器的环境变量文件里；和上一行只能设一个                                                                          | 不设                      |
+| `FEY_SMTP_FROM`          | 发件人，写成 `名字 <地址>` 或只写地址。地址一般要和 `FEY_SMTP_USER` 一致，不然很多服务商会拒发                                                        | 设了服务器就必须设        |
+| `FEY_SMTP_TIMEOUT_MS`    | 连接和每一步最多等几毫秒                                                                                                                              | `10000`                   |
+
+配错（加密方式拼错、`none` 却连外部服务器、设了账号没设授权码、授权码文件读不了或是空的、没设发件人）时后端拒绝启动，日志里写明是哪一项，不打印授权码。启动日志“friends-eye 后端启动”那一行里 `smtp` 显示 `smtp.example.com:465 tls` 就是打开了（没配时是 `off`），日志里不出现账号和授权码。换授权码：改文件内容再重启。要关掉：删掉 `FEY_SMTP_HOST` 这一行再重启。
+
+**验证码的规则**（默认值都能用环境变量改，一般不用动）：
+
+| 配置项                                   | 作用                                                         | 默认值 |
+| ---------------------------------------- | ------------------------------------------------------------ | ------ |
+| `FEY_PASSWORD_RESET_CODE_TTL_MINUTES`    | 验证码有效几分钟。只能用一次，重新发码后旧的作废             | `15`   |
+| `FEY_PASSWORD_RESET_CODE_MAX_ATTEMPTS`   | 一个验证码最多填错几次，到了就作废、要重新发                 | `5`    |
+| `FEY_PASSWORD_RESET_SENDS_PER_IP`        | 同一 IP 在一个发码窗口里最多发几次                           | `10`   |
+| `FEY_PASSWORD_RESET_SENDS_PER_EMAIL`     | 同一个邮箱在一个发码窗口里最多发几次（防止拿别人的邮箱刷信） | `3`    |
+| `FEY_PASSWORD_RESET_SEND_WINDOW_MINUTES` | 发码窗口的分钟数                                             | `60`   |
+
+填验证码和邮箱登录、恢复码等共用按 IP 的试码额度（`FEY_CODE_ATTEMPTS_PER_WINDOW`，默认 10 分钟 30 次）。按 IP 限次数要先照第 6 节设好 `FEY_TRUST_PROXY`，不然所有人都算成代理的地址。
+
+**行为**：
+
+- 邮箱没注册时，发码的返回和注册过的一模一样（只是不发信），填码时也报同一句“验证码不对或已过期”，看不出谁注册过。没绑定邮箱的老账号只能用恢复码找回。
+- 信在后台发，接口不等发完。发不出去时用户只是收不到信，后端日志记一条“重置密码的验证码邮件没发出去”，只带错误类别和 SMTP 应答码（比如 `EAUTH` 是账号或授权码不对，`EENVELOPE`/550 是收件人被拒，`ETIMEDOUT`、`ECONNECTION` 是连不上），不带验证码、收件人和授权码。
+- 库里只存验证码的加盐哈希（`password_reset_codes` 表，启动时自动迁移建好），过期的码下次发码时顺手清掉。
+- 重置成功后这个账号原来所有设备都退出登录，当前设备用新密码登上，和用恢复码找回一样；恢复码不变。
+
+**配好后试一次**：用一个绑定了邮箱的测试账号，在登录页走一遍“用邮箱验证码重置密码”，确认收到信、能用新密码登录、别的设备被退出。收不到信先看垃圾箱，再看后端日志里有没有上面那条错误。
+
 ## 11. 升级和回滚
 
 ```sh
@@ -442,5 +503,6 @@ sudo systemctl restart friends-eye
 | `/api/health` 返回 503 `{"status":"error"}` | 数据库打不开：检查 `DATABASE_PATH` 和权限                                                                        |
 | 页面打得开但登不上                          | 是不是用 http 打开的；代理有没有把 `Set-Cookie` 原样转回                                                         |
 | 大家频繁看到“尝试太频繁”                    | `FEY_TRUST_PROXY` 没设或写错（第 6 节）                                                                          |
+| 收不到重置密码的验证码                      | 垃圾箱；后端日志里的“重置密码的验证码邮件没发出去”和它的错误类别；`FEY_SMTP_*` 配置（第 10.1 节）                |
 | 发照片失败（413）                           | 代理的请求体上限（`client_max_body_size` / `max_size`）比 `FEY_PHOTO_MAX_BYTES` 小                               |
 | 设置页的版本号                              | 手机端 关于我 › 设置 › 关于 › 版本；后端启动日志里也有                                                           |

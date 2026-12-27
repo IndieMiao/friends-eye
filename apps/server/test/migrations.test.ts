@@ -43,6 +43,7 @@ const TABLES = [
   "memberships",
   "messages",
   "notifications",
+  "password_reset_codes",
   "photo_comments",
   "photo_images",
   "photos",
@@ -858,6 +859,53 @@ describe("答案回应、引用、举报和隐藏的迁移（FEY-C-105）", () =
     report.run("p1", "answer");
     expect(() => report.run("p2", "answer")).toThrow(/UNIQUE/);
     expect(() => report.run("p3", "title")).toThrow(/CHECK/);
+    check.close();
+  });
+});
+
+describe("重置密码验证码的迁移（FEY-C-121）", () => {
+  it("在已到 FEY-C-105 的库上升级：原有账号、密码和会话不动，验证码表是空的、能写入", () => {
+    const path = tempDbPath();
+    const old = openDatabase(path);
+    runMigrations(old.db, migrationsUpTo("0017_game_answer_social"));
+    old.close();
+
+    const seed = new Database(path);
+    seed.exec(`
+      insert into users (id, nickname, recovery_code_hash, email, password_hash, created_at)
+        values ('u1','测试甲','h1','a@example.com','scrypt$10$8$1$salt$hash',1);
+      insert into sessions (id, user_id, token_hash, created_at, last_seen_at, expires_at) values ('s1','u1','t1',1,1,99);
+    `);
+    seed.close();
+
+    const upgraded = openDatabase(path);
+    expect(() => runMigrations(upgraded.db)).not.toThrow();
+    upgraded.close();
+    expect(tableNames(path)).toEqual(["__drizzle_migrations", ...TABLES]);
+
+    const check = new Database(path);
+    expect(check.prepare("select email, password_hash from users").get()).toEqual({
+      email: "a@example.com",
+      password_hash: "scrypt$10$8$1$salt$hash",
+    });
+    expect(check.prepare("select revoked_at from sessions").get()).toEqual({ revoked_at: null });
+    expect(check.prepare("select count(*) as n from password_reset_codes").get()).toEqual({ n: 0 });
+    check
+      .prepare(
+        "insert into password_reset_codes (id, user_id, code_hash, expires_at, created_at) values ('c1','u1','x',2,1)",
+      )
+      .run();
+    expect(check.prepare("select failed_attempts, used_at from password_reset_codes").get()).toEqual({
+      failed_attempts: 0,
+      used_at: null,
+    });
+    expect(() =>
+      check
+        .prepare(
+          "insert into password_reset_codes (id, user_id, code_hash, expires_at, created_at) values ('c2','nobody','x',2,1)",
+        )
+        .run(),
+    ).toThrow(/FOREIGN KEY/);
     check.close();
   });
 });

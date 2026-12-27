@@ -57,6 +57,7 @@ describe("readConfig", () => {
       scenarioGeneration: { kind: "off" },
       scenarioReportThreshold: 1,
       modelMonthlyBudgetCny: 100,
+      mail: { kind: "off" },
     });
   });
 
@@ -75,6 +76,7 @@ describe("readConfig", () => {
       scenarioGeneration: { kind: "off" },
       scenarioReportThreshold: 1,
       modelMonthlyBudgetCny: 100,
+      mail: { kind: "off" },
     });
   });
 

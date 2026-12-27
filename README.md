@@ -121,6 +121,26 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_SCENARIO_GENERATION_TIMEOUT_MS`     | 一次生成请求最多等几毫秒，正整数                           | `180000` |
 | `FEY_SCENARIO_REPORT_THRESHOLD`          | 新题被几个不同的人举报就下架（人写的题只记下举报），正整数 | `1`      |
 
+发信和用邮箱验证码重置密码（FEY-C-121，部署步骤见 `docs/deploy.md` 第 10.1 节）。不设 `FEY_SMTP_HOST` 时这个功能关着，登录页不显示入口：
+
+| 环境变量                                 | 作用                                                                                 | 默认值                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------- |
+| `FEY_SMTP_HOST`                          | SMTP 服务器地址                                                                      | 不设（关）                |
+| `FEY_SMTP_SECURITY`                      | `tls` 一连上就加密，`starttls` 连上后升级（不支持就不发），`none` 不加密、只许连本机 | `tls`                     |
+| `FEY_SMTP_PORT`                          | 端口                                                                                 | `tls` 465、`starttls` 587 |
+| `FEY_SMTP_USER`                          | 登录 SMTP 的账号；不需要登录的中继可以不设                                           | 不设                      |
+| `FEY_SMTP_PASSWORD_FILE`                 | 授权码所在的文件（只放一行）；设了账号就要设它或下一行                               | 不设                      |
+| `FEY_SMTP_PASSWORD`                      | 直接写授权码，只写在服务器的环境变量文件里；和上一行只能设一个                       | 不设                      |
+| `FEY_SMTP_FROM`                          | 发件人，`名字 <地址>` 或只写地址                                                     | 设了服务器就必须设        |
+| `FEY_SMTP_TIMEOUT_MS`                    | 连接和每一步最多等几毫秒，正整数                                                     | `10000`                   |
+| `FEY_PASSWORD_RESET_CODE_TTL_MINUTES`    | 验证码有效分钟数，正整数                                                             | `15`                      |
+| `FEY_PASSWORD_RESET_CODE_MAX_ATTEMPTS`   | 一个验证码最多填错几次就作废，正整数                                                 | `5`                       |
+| `FEY_PASSWORD_RESET_SENDS_PER_IP`        | 同一 IP 在一个发码窗口里最多发几次，正整数                                           | `10`                      |
+| `FEY_PASSWORD_RESET_SENDS_PER_EMAIL`     | 同一个邮箱在一个发码窗口里最多发几次（注册没注册都一样算），正整数                   | `3`                       |
+| `FEY_PASSWORD_RESET_SEND_WINDOW_MINUTES` | 发码窗口的分钟数，正整数                                                             | `60`                      |
+
+填验证码和内测码、邮箱登录等共用 `FEY_CODE_ATTEMPTS_PER_WINDOW` 的按 IP 额度。
+
 后端启动时自动执行 `apps/server/drizzle/` 里还没执行过的数据库迁移。
 
 ## 运营命令

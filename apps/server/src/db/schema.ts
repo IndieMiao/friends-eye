@@ -199,6 +199,31 @@ export const transferCodes = sqliteTable(
 );
 
 /**
+ * 重置密码的邮箱验证码（FEY-C-121）。每个账号同时只有一个有效的：发新码时旧的删掉，用过或输错太多次就作废。
+ * 码只有 6 位数字，code_hash 以本行编号加盐，不存明文。
+ */
+export const passwordResetCodes = sqliteTable(
+  "password_reset_codes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    codeHash: text("code_hash").notNull(),
+    /** 输错了几次；到上限就作废。 */
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at").notNull(),
+    /** 用过或作废的时间；为空时还能用。 */
+    usedAt: timestamp("used_at"),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [
+    index("password_reset_codes_user_idx").on(t.userId),
+    index("password_reset_codes_expires_idx").on(t.expiresAt),
+  ],
+);
+
+/**
  * 照片：文件存在本机磁盘（见 src/storage/），这里只记元数据。
  * 上传时已转正、去掉全部 EXIF/XMP（含定位），存原图和缩略图两份 JPEG。
  */
