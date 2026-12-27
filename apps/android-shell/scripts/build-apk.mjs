@@ -1,15 +1,16 @@
 // 打安卓调试安装包：pnpm android:apk（等于 pnpm --filter @friends-eye/android-shell apk）
 // 依次：用 FEY_NATIVE_SHELL=1 构建手机端网页（不带 Service Worker）→ cap sync 拷进安卓工程 → gradle assembleDebug，
 // 产出在 apps/android-shell/release/：
-//   friends-eye-<版本>-android-debug.apk          调试签名的安装包
+//   friends-eye-<版本>-android-debug.apk          调试签名的安装包（固定用打包机长期目录里的钥匙，见 signing.mjs）
 //   friends-eye-<版本>-android-debug.apk.sha256   sha256sum 格式
 // 需要 JDK 21+（JAVA_HOME，没设时用 PATH 里的 java）和 Android SDK（ANDROID_HOME 或 ANDROID_SDK_ROOT），
 // SDK 要装的 platforms / build-tools 版本见 android/gradle.properties。步骤和可调的环境变量见 README.md。
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatFingerprint, prepareSigning, SigningError, verifyApkSignature } from "./signing.mjs";
 
 const shell = fileURLToPath(new URL("..", import.meta.url));
 const root = join(shell, "..", "..");
@@ -73,9 +74,25 @@ const aapt2 = join(androidHome, "build-tools", buildTools, "aapt2");
 if (!existsSync(aapt2)) {
   fail(`${androidHome} 里没有 build-tools;${buildTools}（装上，或用 ORG_GRADLE_PROJECT_feyBuildTools 换成已装的版本）`);
 }
-const env = { ...process.env, ANDROID_HOME: androidHome, FEY_NATIVE_SHELL: "1" };
+const apksigner = join(androidHome, "build-tools", buildTools, "apksigner");
+if (!existsSync(apksigner)) fail(`${androidHome} 的 build-tools;${buildTools} 里没有 apksigner`);
 
-// 4. 可选：打包机下载 Gradle 很慢时，FEY_GRADLE_DIST_ZIP 指向事先下好的同版本 zip，放进 wrapper 缓存。
+// 4. 签名钥匙：固定用长期目录里的钥匙，先用 keytool 核对证书指纹，对不上或没有钥匙就停。
+const javaPath = javaHome ? { PATH: `${join(javaHome, "bin")}${delimiter}${process.env.PATH ?? ""}` } : {};
+const keytool = javaHome ? join(javaHome, "bin", "keytool") : "keytool";
+let signing;
+try {
+  signing = prepareSigning(process.env, { keytool });
+} catch (error) {
+  if (error instanceof SigningError) fail(error.message);
+  throw error;
+}
+console.log(
+  `apk：签名钥匙 ${signing.keystore}（别名 ${signing.keyAlias}），证书 SHA-256 ${formatFingerprint(signing.sha256)}，与 ${signing.expectedSource} 一致`,
+);
+const env = { ...process.env, ...javaPath, ...signing.gradleEnv, ANDROID_HOME: androidHome, FEY_NATIVE_SHELL: "1" };
+
+// 5. 可选：打包机下载 Gradle 很慢时，FEY_GRADLE_DIST_ZIP 指向事先下好的同版本 zip，放进 wrapper 缓存。
 //    wrapper 仍按 gradle-wrapper.properties 里的 distributionSha256Sum 校验。
 const localDistribution = process.env.FEY_GRADLE_DIST_ZIP;
 if (localDistribution) {
@@ -92,7 +109,7 @@ if (localDistribution) {
   }
 }
 
-// 5. 构建。
+// 6. 构建。
 const output = join(android, "app", "build", "outputs", "apk", "debug", "app-debug.apk");
 rmSync(output, { force: true });
 run("pnpm", ["--filter", "@friends-eye/mobile", "build"], { env });
@@ -102,7 +119,14 @@ run(process.platform === "win32" ? "gradlew.bat" : "./gradlew", ["--no-daemon", 
   env,
 });
 
-// 6. 核对包名和版本，拷到 release/ 并写校验值。
+// 7. 核对签名、包名和版本，拷到 release/ 并写校验值。
+try {
+  verifyApkSignature(output, signing, { apksigner, env });
+} catch (error) {
+  if (error instanceof SigningError) fail(error.message);
+  throw error;
+}
+console.log(`apk：安装包签名证书 SHA-256 ${formatFingerprint(signing.sha256)}`);
 const badging = spawnSync(aapt2, ["dump", "badging", output], { encoding: "utf8" });
 const packageLine = badging.stdout?.split("\n").find((line) => line.startsWith("package:")) ?? "";
 console.log(`apk：${packageLine}`);
