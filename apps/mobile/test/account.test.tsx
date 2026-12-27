@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App.js";
 import { fakeServer, type Reply } from "./fakeServer.js";
 
-/** 邮箱加密码登录、恢复码找回、设置 › 账号（FEY-C-60）。 */
+/** 邮箱加密码登录、恢复码找回、设置 › 账号（FEY-C-60），用邮箱验证码重置密码（FEY-C-122）。 */
 
 const SIGNED_OUT: Reply = { status: 401, body: { error: "unauthorized", message: "请先登录" } };
 const ME: Reply = { body: { id: "u1", nickname: "小满" } };
@@ -183,6 +183,146 @@ describe("忘记密码：用恢复码找回", () => {
     fireEvent.click(button("继续"));
     expect(window.location.pathname).toBe("/me/settings/email");
     expect(heading().textContent).toBe("绑定邮箱");
+  });
+});
+
+const RESET_ON: Reply = { body: { emailCode: true } };
+const RESET_OFF: Reply = { body: { emailCode: false } };
+const CODE_SENT: Reply = { body: { expiresInMinutes: 15 } };
+const CODE_INVALID: Reply = {
+  status: 401,
+  body: { error: "reset_code_invalid", message: "验证码不对或已过期，请重新获取" },
+};
+const TOO_MANY: Reply = { status: 429, body: { error: "rate_limited", message: "尝试太频繁，请稍后再试" } };
+
+describe("忘记密码：用邮箱验证码重置（FEY-C-122）", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("后端没开或读不到时登录页和原来一样，只有恢复码找回", async () => {
+    const server = fakeServer({ "GET /api/auth/password-reset": RESET_OFF });
+    openAt("/login");
+    await waitFor(() => expect(server.calls.map((call) => call.key)).toContain("GET /api/auth/password-reset"));
+    await act(async () => {});
+    expect(link("忘记密码？用恢复码找回").getAttribute("href")).toBe("/login/recover");
+    expect(screen.queryByRole("button", { name: "忘记密码？" })).toBeNull();
+    cleanup();
+
+    fakeServer({ "GET /api/auth/password-reset": "network" });
+    openAt("/login");
+    await act(async () => {});
+    expect(link("忘记密码？用恢复码找回")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "忘记密码？" })).toBeNull();
+  });
+
+  it("后端开了时“忘记密码？”里有邮箱验证码和恢复码两种办法", async () => {
+    fakeServer({ "GET /api/auth/password-reset": [RESET_ON, RESET_ON] });
+    openAt("/login");
+    fireEvent.click(await screen.findByRole("button", { name: "忘记密码？" }));
+    expect(screen.queryByRole("link", { name: "忘记密码？用恢复码找回" })).toBeNull();
+    fireEvent.click(button("用恢复码找回"));
+    await waitFor(() => expect(window.location.pathname).toBe("/login/recover"));
+    expect(heading().textContent).toBe("用恢复码找回");
+    cleanup();
+
+    openAt("/login");
+    fireEvent.click(await screen.findByRole("button", { name: "忘记密码？" }));
+    fireEvent.click(button("用邮箱验证码重置"));
+    await waitFor(() => expect(window.location.pathname).toBe("/login/reset"));
+    expect(heading().textContent).toBe("用邮箱重置密码");
+  });
+
+  it("发码失败原位提示、邮箱留着；发出后重发倒计时 60 秒", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = fakeServer({ "POST /api/auth/password-reset/code": [TOO_MANY, "network", CODE_SENT, CODE_SENT] });
+    openAt("/login/reset");
+    expect(heading().textContent).toBe("用邮箱重置密码");
+    expect(screen.queryByLabelText("验证码")).toBeNull();
+    expect(button("发送验证码").disabled).toBe(true);
+    type("邮箱", " xiaoman@example.com ");
+    fireEvent.click(button("发送验证码"));
+    expect((await screen.findByRole("alert")).textContent).toBe("发得太频繁，请稍后再试");
+    expect(input("邮箱").value).toBe("xiaoman@example.com");
+    fireEvent.click(button("发送验证码"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("网络连不上，请重试"));
+    fireEvent.click(button("发送验证码"));
+
+    await screen.findByLabelText("验证码");
+    expect(server.calls.at(-1)?.body).toEqual({ email: "xiaoman@example.com" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(input("验证码").inputMode).toBe("numeric");
+    expect(input("验证码").autocomplete).toBe("one-time-code");
+    expect(input("新密码").autocomplete).toBe("new-password");
+    expect(button("60 秒后重发").disabled).toBe(true);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(button("59 秒后重发").disabled).toBe(true);
+    for (let second = 0; second < 58; second += 1) act(() => vi.advanceTimersByTime(1000));
+    expect(button("1 秒后重发").disabled).toBe(true);
+    act(() => vi.advanceTimersByTime(1000));
+    fireEvent.click(button("重新发送"));
+    await waitFor(() => expect(button("60 秒后重发").disabled).toBe(true));
+    expect(server.calls.filter((call) => call.key === "POST /api/auth/password-reset/code")).toHaveLength(4);
+  });
+
+  it("验证码不对或过期、试太频繁原位提示；重置成功后直接登录进首页", async () => {
+    const server = fakeServer({
+      "POST /api/auth/password-reset/code": CODE_SENT,
+      "POST /api/auth/password-reset": [
+        CODE_INVALID,
+        TOO_MANY,
+        { status: 400, body: { error: "password_too_short", message: "密码至少 8 位" } },
+        { body: { user: { id: "u1", nickname: "小满" } } },
+      ],
+      "GET /api/groups": MY_GROUPS,
+      "GET /api/pulls": { body: { pulls: [] } },
+    });
+    openAt("/login/reset");
+    type("邮箱", "xiaoman@example.com");
+    fireEvent.click(button("发送验证码"));
+    await screen.findByLabelText("验证码");
+    type("新密码", "new-noodles-1");
+    type("验证码", "12345");
+    expect(button("重置并登录").disabled).toBe(true);
+    type("验证码", "123456");
+    expect(button("重置并登录").disabled).toBe(false);
+
+    fireEvent.click(button("重置并登录"));
+    expect((await screen.findByRole("alert")).textContent).toBe("验证码不对或已过期，请重新获取");
+    expect(input("验证码").getAttribute("aria-invalid")).toBe("true");
+    expect(input("邮箱").value).toBe("xiaoman@example.com");
+    type("验证码", "654321");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(button("重置并登录"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("试得太频繁，请稍后再试"));
+    fireEvent.click(button("重置并登录"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("密码至少 8 位"));
+    type("新密码", "new-noodles-12");
+    fireEvent.click(button("重置并登录"));
+
+    await waitFor(() => expect(window.location.pathname).toBe("/chats"));
+    expect(server.calls.filter((call) => call.key === "POST /api/auth/password-reset").at(-1)?.body).toEqual({
+      email: "xiaoman@example.com",
+      code: "654321",
+      newPassword: "new-noodles-12",
+    });
+    const list = await screen.findByRole("list", { name: "群聊" });
+    expect(within(list).getByText("深夜食堂")).toBeTruthy();
+  });
+
+  it("离开页面不保留已填的验证码和密码，也不确认", async () => {
+    fakeServer({ "POST /api/auth/password-reset/code": CODE_SENT });
+    openAt("/login/reset");
+    type("邮箱", "xiaoman@example.com");
+    fireEvent.click(button("发送验证码"));
+    await screen.findByLabelText("验证码");
+    type("验证码", "123456");
+    type("新密码", "new-noodles-1");
+    expect(leaveIsGuarded()).toBe(false);
+    cleanup();
+    openAt("/login/reset");
+    expect(input("邮箱").value).toBe("");
+    expect(screen.queryByLabelText("验证码")).toBeNull();
   });
 });
 

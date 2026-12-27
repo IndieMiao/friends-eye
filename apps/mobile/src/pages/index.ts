@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import type { RouteId } from "../app/routes.js";
-import { BindEmailPage, ChangePasswordPage, LoginPage, RecoverPage } from "./account.js";
+import { BindEmailPage, ChangePasswordPage, LoginPage, RecoverPage, ResetPasswordPage } from "./account.js";
 import { CameraPage, ComposePage } from "./camera.js";
 import {
   ContributePage,
@@ -57,6 +57,7 @@ export const PAGES: Record<RouteId, ComponentType> = {
   invite: InvitePage,
   login: LoginPage,
   recover: RecoverPage,
+  resetPassword: ResetPasswordPage,
   camera: CameraPage,
   compose: ComposePage,
   me: MePage,

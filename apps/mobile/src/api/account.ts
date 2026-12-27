@@ -17,10 +17,15 @@ import {
   type LoginRequest,
   type LoginResponse,
   type MeResponse,
+  type PasswordResetOptionsResponse,
   type RecoverRequest,
   type RecoverResponse,
   type RegenerateRecoveryCodeResponse,
   type RenameGroupRequest,
+  type ResetPasswordRequest,
+  type ResetPasswordResponse,
+  type SendPasswordResetCodeRequest,
+  type SendPasswordResetCodeResponse,
 } from "@friends-eye/shared";
 import { type ApiFailure, type ApiResult, api } from "./client.js";
 
@@ -89,6 +94,31 @@ export const changePassword = (body: ChangePasswordRequest): Promise<ApiResult<{
   api(API_PATHS.changePassword, { body });
 
 export const recover = (body: RecoverRequest): Promise<ApiResult<RecoverResponse>> => api(API_PATHS.recover, { body });
+
+// ---------- 用邮箱验证码重置密码（FEY-C-121 接口，FEY-C-122 界面） ----------
+
+/** 后端配没配发信：没配时登录页不显示“用邮箱验证码重置”。不用登录。 */
+export const fetchPasswordResetOptions = (): Promise<ApiResult<PasswordResetOptionsResponse>> =>
+  api(API_PATHS.passwordReset);
+
+export const sendPasswordResetCode = (
+  body: SendPasswordResetCodeRequest,
+): Promise<ApiResult<SendPasswordResetCodeResponse>> => api(API_PATHS.passwordResetCode, { body });
+
+/** 成功后后端让这个账号的其它设备都退出，当前设备登上。 */
+export const resetPassword = (body: ResetPasswordRequest): Promise<ApiResult<ResetPasswordResponse>> =>
+  api(API_PATHS.passwordReset, { body });
+
+/**
+ * 发验证码、凭验证码重置失败时的原位提示。验证码不对或过期、功能没开、密码太短等用后端的原话；
+ * 太频繁按是发信还是试码分开说。
+ */
+export function passwordResetFailureText(failure: ApiFailure, step: "send" | "reset"): string {
+  if (failure.error.error === "rate_limited") {
+    return step === "send" ? "发得太频繁，请稍后再试" : "试得太频繁，请稍后再试";
+  }
+  return authFailureText(failure);
+}
 
 export const regenerateRecoveryCode = (): Promise<ApiResult<RegenerateRecoveryCodeResponse>> =>
   api(API_PATHS.regenerateRecoveryCode, { method: "POST" });
