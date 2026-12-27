@@ -25,6 +25,13 @@ export const API_PATHS = {
   bindEmail: "/api/auth/email",
   changePassword: "/api/auth/password",
   recover: "/api/auth/recover",
+  /**
+   * 用邮箱验证码重置密码（FEY-C-121）。GET 不用登录就能读：后端配没配发信，没配时前端不显示入口；
+   * POST 带邮箱、验证码和新密码重置。
+   */
+  passwordReset: "/api/auth/password-reset",
+  /** POST 给邮箱发重置密码的验证码；邮箱没注册时返回也一样。 */
+  passwordResetCode: "/api/auth/password-reset/code",
   regenerateRecoveryCode: "/api/auth/recovery-code",
   createTransferCode: "/api/auth/transfer-codes",
   redeemTransferCode: "/api/auth/transfer",
@@ -65,6 +72,10 @@ export type ApiErrorCode =
   | "password_too_short"
   | "login_invalid"
   | "password_wrong"
+  // 用邮箱验证码重置密码（FEY-C-121）：后端没配发信时功能关闭
+  | "password_reset_disabled"
+  // 验证码不对、过期、已用过、输错太多次作废，或邮箱没注册，都是这一个
+  | "reset_code_invalid"
   | "photo_too_large"
   | "unsupported_image"
   | "reactions_closed"
@@ -315,4 +326,33 @@ export interface BindEmailRequest {
 export interface ChangePasswordRequest {
   currentPassword: string;
   newPassword: string;
+}
+
+/** 用邮箱验证码重置密码能不能用（FEY-C-121）。后端没配发信（SMTP）时为 false，前端不显示入口。 */
+export interface PasswordResetOptionsResponse {
+  emailCode: boolean;
+}
+
+/** 发验证码：邮箱没注册时也返回同样的结果，不暴露谁注册过。 */
+export interface SendPasswordResetCodeRequest {
+  email: string;
+}
+
+export interface SendPasswordResetCodeResponse {
+  /** 验证码有效分钟数（界面提示用）。 */
+  expiresInMinutes: number;
+}
+
+/**
+ * 凭邮箱验证码设新密码：验证码 6 位数字、只能用一次；成功后这个账号原来所有设备都退出登录，
+ * 当前设备用新密码登录（和用恢复码找回一致）。
+ */
+export interface ResetPasswordRequest {
+  email: string;
+  code: string;
+  newPassword: string;
+}
+
+export interface ResetPasswordResponse {
+  user: MeResponse;
 }

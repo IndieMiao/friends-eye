@@ -23,7 +23,12 @@ export const ACCOUNT_DEFAULTS = {
   transferCodeTtlMinutes: 10,
   /** 密码至少几个字符（FEY-C-59）。 */
   passwordMinLength: 8,
+  /** 重置密码的邮箱验证码有效分钟数（FEY-C-121）。 */
+  passwordResetCodeTtlMinutes: 15,
 } as const;
+
+/** 重置密码的邮箱验证码位数（纯数字）（FEY-C-121）。 */
+export const PASSWORD_RESET_CODE_LENGTH = 6;
 
 /** 邮箱和密码的长度上限（按字符计）（FEY-C-59）。 */
 export const EMAIL_MAX_LENGTH = 254;

@@ -52,6 +52,15 @@ export interface AccountSettings {
   pullDeclineCooldownDays: number;
   /** 谁能拉人进群。 */
   pullInviters: PullInviters;
+  /** 重置密码的邮箱验证码有效分钟数（FEY-C-121）。 */
+  passwordResetCodeTtlMinutes: number;
+  /** 同一个验证码最多输错几次，到了就作废，要重新发。 */
+  passwordResetCodeMaxAttempts: number;
+  /** 同一 IP 在一个发码窗口内最多发几次验证码。 */
+  passwordResetSendsPerIp: number;
+  /** 同一个邮箱在一个发码窗口内最多发几次验证码（注册没注册都一样算）。 */
+  passwordResetSendsPerEmail: number;
+  passwordResetSendWindowMinutes: number;
 }
 
 /** 照片上传和处理的上限。 */
@@ -120,6 +129,29 @@ export type ScenarioGenerationConfig =
       timeoutMs: number;
     };
 
+/**
+ * 发信（FEY-C-121，目前只用来发重置密码的验证码）。默认 off：没配 FEY_SMTP_HOST 时不发信，
+ * 用邮箱验证码重置密码的功能关着，前端不显示入口。
+ * security：tls 一连上就走 TLS（一般是 465 端口），starttls 先明文连上再升级、升级不了就不发（一般是 587），
+ * none 不加密，只许连本机（本机调试用的假 SMTP）。
+ */
+export type MailConfig =
+  | { kind: "off" }
+  | {
+      kind: "smtp";
+      host: string;
+      port: number;
+      security: SmtpSecurity;
+      /** 登录 SMTP 的账号和授权码；不需要登录的中继两个都不设。 */
+      auth: { user: string; password: string } | null;
+      /** 发件地址（FEY_SMTP_FROM）和收件人看到的发件人名字（FEY_SMTP_FROM_NAME）。 */
+      from: { address: string; name: string };
+      /** 连接、握手和每一步最多等多久。 */
+      timeoutMs: number;
+    };
+
+export type SmtpSecurity = "tls" | "starttls" | "none";
+
 export interface ServerConfig {
   host: string;
   port: number;
@@ -136,6 +168,7 @@ export interface ServerConfig {
   scenarioGeneration: ScenarioGenerationConfig;
   /** 新题被几个不同的人举报就下架（FEY-C-106）。 */
   scenarioReportThreshold: number;
+  mail: MailConfig;
   /** 外部大模型每月最多花多少元（北京时间按月算，FEY-C-104 按 Q-99）。到上限就停用 AI 裁判和 AI 动态出题，两者都计入。 */
   modelMonthlyBudgetCny: number;
 }
@@ -187,6 +220,11 @@ export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
   pullInviteTtlDays: FRIEND_DEFAULTS.pullInviteTtlDays,
   pullDeclineCooldownDays: FRIEND_DEFAULTS.pullDeclineCooldownDays,
   pullInviters: FRIEND_DEFAULTS.pullInviters,
+  passwordResetCodeTtlMinutes: ACCOUNT_DEFAULTS.passwordResetCodeTtlMinutes,
+  passwordResetCodeMaxAttempts: 5,
+  passwordResetSendsPerIp: 10,
+  passwordResetSendsPerEmail: 3,
+  passwordResetSendWindowMinutes: 60,
 };
 
 /** 环境变量名和对应的整数配置项。 */
@@ -209,6 +247,11 @@ const ACCOUNT_INT_ENV: ReadonlyArray<
   ["FEY_CONTACT_INVITE_TTL_DAYS", "contactInviteTtlDays"],
   ["FEY_PULL_INVITE_TTL_DAYS", "pullInviteTtlDays"],
   ["FEY_PULL_DECLINE_COOLDOWN_DAYS", "pullDeclineCooldownDays"],
+  ["FEY_PASSWORD_RESET_CODE_TTL_MINUTES", "passwordResetCodeTtlMinutes"],
+  ["FEY_PASSWORD_RESET_CODE_MAX_ATTEMPTS", "passwordResetCodeMaxAttempts"],
+  ["FEY_PASSWORD_RESET_SENDS_PER_IP", "passwordResetSendsPerIp"],
+  ["FEY_PASSWORD_RESET_SENDS_PER_EMAIL", "passwordResetSendsPerEmail"],
+  ["FEY_PASSWORD_RESET_SEND_WINDOW_MINUTES", "passwordResetSendWindowMinutes"],
 ];
 
 function readPositiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -305,26 +348,35 @@ export function readReactionSettings(env: NodeJS.ProcessEnv = process.env): Reac
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
+ * 从文件或环境变量读一项凭据：fileVar 指向的文件（推荐，文件只给后端的用户读），或者直接写在 directVar 里。
+ * 两个只能设一个，都没设返回空串。文件里只放一行，首尾空白和换行会去掉。报错信息里不带凭据。
+ */
+function readSecret(
+  env: NodeJS.ProcessEnv,
+  readFile: (path: string) => string,
+  fileVar: string,
+  directVar: string,
+): string {
+  const file = env[fileVar]?.trim() ?? "";
+  const direct = env[directVar]?.trim() ?? "";
+  if (file !== "" && direct !== "") throw new Error(`${fileVar} 和 ${directVar} 只能设一个`);
+  if (file === "") return direct;
+  let value: string;
+  try {
+    value = readFile(file).trim();
+  } catch (error) {
+    throw new Error(`读不了 ${fileVar} 指向的文件 ${file}（${(error as NodeJS.ErrnoException).code ?? "出错"}）`);
+  }
+  if (value === "") throw new Error(`${fileVar} 指向的文件 ${file} 是空的`);
+  return value;
+}
+
+/**
  * DeepSeek 的钥匙：FEY_DEEPSEEK_API_KEY_FILE 指向的文件（推荐，文件只给后端的用户读），或者直接写在 FEY_DEEPSEEK_API_KEY 里。
  * 两个只能设一个。文件里只放钥匙一行，首尾空白和换行会去掉。报错信息里不带钥匙。
  */
 function readDeepSeekApiKey(env: NodeJS.ProcessEnv, readFile: (path: string) => string, enabledBy: string): string {
-  const file = env.FEY_DEEPSEEK_API_KEY_FILE?.trim() ?? "";
-  const direct = env.FEY_DEEPSEEK_API_KEY?.trim() ?? "";
-  if (file !== "" && direct !== "") {
-    throw new Error("FEY_DEEPSEEK_API_KEY_FILE 和 FEY_DEEPSEEK_API_KEY 只能设一个");
-  }
-  let apiKey = direct;
-  if (file !== "") {
-    try {
-      apiKey = readFile(file).trim();
-    } catch (error) {
-      throw new Error(
-        `读不了 FEY_DEEPSEEK_API_KEY_FILE 指向的文件 ${file}（${(error as NodeJS.ErrnoException).code ?? "出错"}）`,
-      );
-    }
-    if (apiKey === "") throw new Error(`FEY_DEEPSEEK_API_KEY_FILE 指向的文件 ${file} 是空的`);
-  }
+  const apiKey = readSecret(env, readFile, "FEY_DEEPSEEK_API_KEY_FILE", "FEY_DEEPSEEK_API_KEY");
   if (apiKey === "") {
     throw new Error(`${enabledBy} 时要设 FEY_DEEPSEEK_API_KEY_FILE（钥匙文件）或 FEY_DEEPSEEK_API_KEY`);
   }
@@ -422,6 +474,62 @@ export function readModelMonthlyBudget(env: NodeJS.ProcessEnv = process.env): nu
   return value;
 }
 
+const DEFAULT_SMTP_PORTS: Record<SmtpSecurity, number> = { tls: 465, starttls: 587, none: 25 };
+export const DEFAULT_SMTP_TIMEOUT_MS = 10_000;
+/** 发件地址只查大致格式；名字里不能有尖括号、引号和控制字符。 */
+const SMTP_ADDRESS_PATTERN = /^[^\s<>@"]+@[^\s<>@".]+(\.[^\s<>@".]+)+$/u;
+const SMTP_NAME_FORBIDDEN = /[<>"\p{Cc}]/u;
+export const DEFAULT_SMTP_FROM_NAME = "朋友眼里的我";
+
+/**
+ * 发信设置（见 MailConfig）：FEY_SMTP_HOST（不设就关）、FEY_SMTP_PORT、FEY_SMTP_SECURITY（tls、starttls 或 none）、
+ * FEY_SMTP_USER、授权码 FEY_SMTP_PASSWORD_FILE（推荐）或 FEY_SMTP_PASSWORD、发件地址 FEY_SMTP_FROM、
+ * 发件人名字 FEY_SMTP_FROM_NAME（默认“朋友眼里的我”）、FEY_SMTP_TIMEOUT_MS。
+ * 报错信息里不带授权码。readFile 可注入，测试里用。
+ */
+export function readMailConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): MailConfig {
+  const host = env.FEY_SMTP_HOST?.trim() ?? "";
+  if (host === "") return { kind: "off" };
+  if (/[\s/]/.test(host)) throw new Error(`FEY_SMTP_HOST 只写主机名或 IP，当前是 ${host}`);
+  const security = env.FEY_SMTP_SECURITY?.trim() || "tls";
+  if (security !== "tls" && security !== "starttls" && security !== "none") {
+    throw new Error(`FEY_SMTP_SECURITY 只能是 tls、starttls 或 none，当前是 ${security}`);
+  }
+  // 授权码要经过 SMTP 连接，不加密只许连本机。
+  if (security === "none" && !LOOPBACK_HOSTS.has(host) && host !== "::1") {
+    throw new Error(`FEY_SMTP_SECURITY=none 只许连本机（本机调试用），当前 FEY_SMTP_HOST 是 ${host}`);
+  }
+  const port = readPositiveInt(env, "FEY_SMTP_PORT", DEFAULT_SMTP_PORTS[security]);
+  if (port > 65535) throw new Error(`FEY_SMTP_PORT 必须是 1 到 65535 之间的整数，当前是 ${port}`);
+  const user = env.FEY_SMTP_USER?.trim() ?? "";
+  const password = readSecret(env, readFile, "FEY_SMTP_PASSWORD_FILE", "FEY_SMTP_PASSWORD");
+  if (user === "" && password !== "") throw new Error("设了 SMTP 授权码就要设 FEY_SMTP_USER");
+  if (user !== "" && password === "") {
+    throw new Error("设了 FEY_SMTP_USER 就要设 FEY_SMTP_PASSWORD_FILE（授权码文件）或 FEY_SMTP_PASSWORD");
+  }
+  const address = env.FEY_SMTP_FROM?.trim() ?? "";
+  if (address === "") throw new Error("设了 FEY_SMTP_HOST 就要设 FEY_SMTP_FROM（发件地址，比如 noreply@example.com）");
+  if (!SMTP_ADDRESS_PATTERN.test(address)) {
+    throw new Error(`FEY_SMTP_FROM 只写发件地址（名字写在 FEY_SMTP_FROM_NAME），当前是 ${address}`);
+  }
+  const name = env.FEY_SMTP_FROM_NAME?.trim() || DEFAULT_SMTP_FROM_NAME;
+  if (SMTP_NAME_FORBIDDEN.test(name) || [...name].length > 64) {
+    throw new Error(`FEY_SMTP_FROM_NAME 最多 64 个字，不能有尖括号、双引号和换行，当前是 ${name}`);
+  }
+  return {
+    kind: "smtp",
+    host,
+    port,
+    security,
+    auth: user === "" ? null : { user, password },
+    from: { address, name },
+    timeoutMs: readPositiveInt(env, "FEY_SMTP_TIMEOUT_MS", DEFAULT_SMTP_TIMEOUT_MS),
+  };
+}
+
 const CIDR_SUFFIX = /^\/\d{1,3}$/;
 
 /** FEY_TRUST_PROXY：空或 false 不信任；否则是逗号分隔的代理地址或网段，比如 127.0.0.1,10.0.0.0/8。 */
@@ -462,5 +570,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     scenarioGeneration: readScenarioGenerationConfig(env),
     scenarioReportThreshold: readPositiveInt(env, "FEY_SCENARIO_REPORT_THRESHOLD", DEFAULT_SCENARIO_REPORT_THRESHOLD),
     modelMonthlyBudgetCny: readModelMonthlyBudget(env),
+    mail: readMailConfig(env),
   };
 }
