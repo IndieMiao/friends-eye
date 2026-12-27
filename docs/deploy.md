@@ -1,6 +1,6 @@
 # friends-eye 部署说明
 
-适用版本：0.4.2。部署包里也带着这份说明（`DEPLOY.md`）。
+适用版本：0.4.3。部署包里也带着这份说明（`DEPLOY.md`）。
 
 一台机器上跑一个后端进程：它同时提供接口（`/api/...`）和手机端页面，数据存在一个 SQLite 文件和一个照片目录里。对外由 HTTPS 反向代理（Caddy 或 nginx）接进来，后端本身只监听本机。
 
@@ -28,12 +28,12 @@ pnpm release
 `pnpm release` 依次做这些事：检查各包版本号一致 → `pnpm build`（类型检查、编译后端、构建手机端）→ 取后端的生产依赖 → 组装 → 打包并算 SHA-256。产出在 `release/`：
 
 ```
-release/friends-eye-0.4.2-linux-x64.tar.gz          部署包
-release/friends-eye-0.4.2-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
-release/friends-eye-0.4.2/                          打包用的临时目录，可以删
+release/friends-eye-0.4.3-linux-x64.tar.gz          部署包
+release/friends-eye-0.4.3-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
+release/friends-eye-0.4.3/                          打包用的临时目录，可以删
 ```
 
-包解开是一个目录 `friends-eye-0.4.2/`：
+包解开是一个目录 `friends-eye-0.4.3/`：
 
 ```
 dist/src/        后端（编译好的 JS）
@@ -51,7 +51,7 @@ DEPLOY.md        本说明
 
 | 放什么               | 位置                                    | 属主                       |
 | -------------------- | --------------------------------------- | -------------------------- |
-| 程序（每版一个目录） | `/opt/friends-eye/releases/0.4.2/`      | root，只读即可             |
+| 程序（每版一个目录） | `/opt/friends-eye/releases/0.4.3/`      | root，只读即可             |
 | 当前版本             | `/opt/friends-eye/current` → 上面的目录 | root                       |
 | 数据库               | `/var/lib/friends-eye/friends-eye.db`   | friends-eye                |
 | 照片                 | `/var/lib/friends-eye/photos/`          | friends-eye                |
@@ -59,11 +59,11 @@ DEPLOY.md        本说明
 
 ```sh
 # 校验并解开
-sha256sum -c friends-eye-0.4.2-linux-x64.tar.gz.sha256
+sha256sum -c friends-eye-0.4.3-linux-x64.tar.gz.sha256
 sudo mkdir -p /opt/friends-eye/releases
-sudo tar -xzf friends-eye-0.4.2-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.4.2 /opt/friends-eye/releases/0.4.2
-sudo ln -sfn /opt/friends-eye/releases/0.4.2 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.4.3-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.4.3 /opt/friends-eye/releases/0.4.3
+sudo ln -sfn /opt/friends-eye/releases/0.4.3 /opt/friends-eye/current
 
 # 运行用户和数据目录（数据目录要能写，程序目录不用）
 sudo useradd --system --home /var/lib/friends-eye --shell /usr/sbin/nologin friends-eye
@@ -429,9 +429,9 @@ FEY_SMTP_FROM_NAME=朋友眼里的我
 
 ```sh
 # 先备份（第 9 节），再解开新版本
-sudo tar -xzf friends-eye-0.4.2-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.4.2 /opt/friends-eye/releases/0.4.2
-sudo ln -sfn /opt/friends-eye/releases/0.4.2 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.4.3-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.4.3 /opt/friends-eye/releases/0.4.3
+sudo ln -sfn /opt/friends-eye/releases/0.4.3 /opt/friends-eye/current
 sudo systemctl restart friends-eye
 curl -s http://127.0.0.1:3000/api/health
 ```
@@ -543,7 +543,7 @@ sudo systemctl restart friends-eye
 
 0.4.2 只加了一条运营命令：按邮箱给账号重新生成恢复码（第 10 节“帮忘了密码和恢复码的用户登回”，FEY-C-119）。手机端和「这关怎么过？」都没有变化（见 `CHANGELOG.md`）。
 
-**数据库**：没有新迁移，升级后仍是 0000–0017 共 18 条，库里的东西一样不改。新命令用的是账号表里原有的恢复码一列，不加表也不加列。人写的 100 道题没有改动，启动时不会重新导入或更新。
+**数据库**：没有新迁移，升级后仍是 0000–0017 共 18 条，库里的东西一样不改。新命令用的是账号表里原有的恢复码两列（恢复码的哈希和生成时间），不加表也不加列。人写的 100 道题没有改动，启动时不会重新导入或更新。
 
 **环境变量**：不用改，也没有新配置项。原来的文件原样保留，AI 裁判和动态出题开着就还开着，没开就还关着。
 
@@ -570,6 +570,47 @@ sudo systemctl restart friends-eye
 用新命令重新生成过的恢复码，回滚后照样能用（库里存的是同一列里的哈希）；只是 0.4.1 里没有这条命令，要再生成就得升回 0.4.2。只有库本身出了问题，才照第 9 节“恢复”用升级前的备份恢复数据库和照片目录，这时升级后的数据会丢掉，备份之后重新生成的恢复码也会回到旧码。
 
 **还在 0.4.0 的机器**：直接装 0.4.2，按第 11.3 节做（没有迁移，把文中的 0.4.1 换成 0.4.2），不用先装 0.4.1；回滚到 0.4.0 同样只换回程序。**还在 0.3.1 的机器**：直接装 0.4.2，按第 11.2 节做（迁移、题库、配置项都一样，把文中的 0.4.0 换成 0.4.2）；回滚到 0.3.1 同第 11.2 节，必须用备份恢复。
+
+### 11.5 从 0.4.2 升到 0.4.3
+
+0.4.3 加了用邮箱验证码重置密码（FEY-C-121 后端、FEY-C-122 登录页）。这个功能要配好发信（第 10.1 节）才打开；不配时用的人看不到变化（见 `CHANGELOG.md`）。「这关怎么过？」和其它功能都没有变化。
+
+**升级前先备份**：照第 9 节备份数据库和照片目录。这次有一条新迁移，库坏了要靠这份备份。
+
+**数据库**：启动时自动执行一条新迁移，不用手动做什么：
+
+- `0018_password_reset_codes`：新建重置密码验证码表 `password_reset_codes`（每行一个验证码：所属账号、加盐的哈希、填错几次、什么时候过期、什么时候用掉）和两个索引（FEY-C-121）。
+
+只加一张表，原有的表一张不改，账号、群、消息、照片、对局和题库都不动；升级后是 0000–0018 共 19 条。人写的 100 道题没有改动，启动时不会重新导入或更新。迁移出错时后端起不来、日志里写明原因，能起来就说明迁移已经执行好了。
+
+**环境变量**：原来的文件原样保留，AI 裁判和动态出题开着就还开着，没开就还关着。**什么都不加时邮箱重置关着**：登录页不显示入口，只有原来的“忘记密码？用恢复码找回”。新加的配置项是 `FEY_SMTP_*`（发信）和 `FEY_PASSWORD_RESET_*`（验证码有效期、次数，一般不用动），都在第 10.1 节。可以先只升级、不配发信；等发信账号准备好（第 10.1.1 节），再照第 10.1.2 节加配置、重启，不用再换程序。
+
+**步骤**：
+
+1. 照第 9 节备份数据库和照片目录。
+2. 照第 11 节开头的命令解开 0.4.3、把 `current` 指过去、`sudo systemctl restart friends-eye`。
+3. 重启时正在进行的对局不会丢：后端起来后从库里接着往下走。
+
+**升级后检查**（还没配发信时）：
+
+- `/api/health` 返回 `{"status":"ok"}`；启动日志“friends-eye 后端启动”那一行里 `version` 是 `0.4.3`，`smtp` 是 `off`，`gameJudge`、`scenarioGeneration` 和升级前一样（没配钥匙时是 `placeholder`、`off`）。
+- 启动日志里没有“人写题库有 … 道题和题库里已有的题重名”这条告警，也没有错误。
+- `curl -s http://127.0.0.1:3000/api/auth/password-reset` 返回 `{"emailCode":false}`（功能关着）。
+- 手机端登录页只有“忘记密码？用恢复码找回”；关于我 › 设置 › 关于 里版本是 0.4.3；原来的账号不用重新登录，群、消息、照片、表情回应、开过的局和题库都在。
+- 运营命令照旧：照第 10 节的前缀执行 `node dist/src/cli/admin-main.js account recovery-code`（不带邮箱），应报用法、退出码 2，不改数据。
+
+**配好发信后再检查**：启动日志里 `smtp` 是配的服务器、端口和加密方式（比如 `smtpdm.aliyun.com:465 tls`），日志里不出现账号和授权码；上面那条 `curl` 返回 `{"emailCode":true}`；登录页点“忘记密码？”弹出“用邮箱验证码重置”和“用恢复码找回”两项。再照第 10.1 节“配好后试一次”用测试账号走一遍。
+
+**回滚到 0.4.2**：只换回程序就行，不用恢复备份。0.4.2 启动时看到库里已执行的迁移比它自己带的都新，就一条也不执行、也不报错；多出来的 `password_reset_codes` 表它不认、也不碰。升级后发的消息、开过的局、用邮箱验证码设的新密码都留着：
+
+```sh
+sudo ln -sfn /opt/friends-eye/releases/0.4.2 /opt/friends-eye/current
+sudo systemctl restart friends-eye
+```
+
+环境变量文件里新加的 `FEY_SMTP_*`、`FEY_PASSWORD_RESET_*` 几行 0.4.2 不认，留着也不影响，授权码文件也可以留着。回滚后登录页回到只有恢复码找回，收不到信或忘了恢复码的人照第 10 节用 `account recovery-code` 兜底。以后再升回 0.4.3 时 0018 已经执行过，不会重复执行；回滚前发出、还没过期的验证码升回后仍能用一次。只有库本身出了问题，才照第 9 节“恢复”用升级前的备份恢复数据库和照片目录，这时升级后的数据会丢掉。
+
+**还在 0.4.1 或 0.4.0 的机器**：直接装 0.4.3，按本节做（迁移一样只有 0018 这一条，把文中的 0.4.2 换成原来的版本），不用先装 0.4.2；回滚同样只换回原来的程序。**还在 0.3.1 的机器**：直接装 0.4.3，先照第 11.2 节准备（0013–0017 五条迁移、题库、配置项），启动时连同 0018 共六条迁移一起执行；回滚到 0.3.1 同第 11.2 节，必须用备份恢复。
 
 ## 12. 排查
 
