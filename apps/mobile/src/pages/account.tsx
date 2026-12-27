@@ -323,6 +323,7 @@ export function ResetPasswordPage() {
     if (cleanEmail === "" || sending || wait > 0) return;
     setSending(true);
     setSendError(null);
+    setResetError(null);
     const result = await sendPasswordResetCode({ email: cleanEmail });
     setSending(false);
     if (!result.ok) {
