@@ -209,3 +209,16 @@ export function resetCodeFrom(mail: ReceivedMail): string {
   if (!match?.[1]) throw new Error(`信里没有验证码：${mailBody(mail.raw)}`);
   return match[1];
 }
+
+/** 解开信头里 RFC 2047 编码的词（=?UTF-8?B?…?= 或 =?UTF-8?Q?…?=），相邻的编码词之间的空白去掉。 */
+export function decodeHeaderWords(value: string): string {
+  return value
+    .replace(/(\?=)\s+(=\?)/g, "$1$2")
+    .replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (_m, _charset: string, kind: string, text: string) => {
+      if (kind.toUpperCase() === "B") return Buffer.from(text, "base64").toString("utf8");
+      const bytes = text
+        .replace(/_/g, " ")
+        .replace(/=([0-9A-F]{2})/gi, (_x, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+      return Buffer.from(bytes, "latin1").toString("utf8");
+    });
+}

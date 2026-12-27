@@ -2,7 +2,14 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AccountSettings, DEFAULT_ACCOUNT_SETTINGS, readAccountSettings, readMailConfig } from "../src/config.js";
 import { createSmtpMailer } from "../src/mail/mailer.js";
-import { type FakeSmtp, mailBody, mailHeader, resetCodeFrom, startFakeSmtp } from "./fixtures/fake-smtp.js";
+import {
+  decodeHeaderWords,
+  type FakeSmtp,
+  mailBody,
+  mailHeader,
+  resetCodeFrom,
+  startFakeSmtp,
+} from "./fixtures/fake-smtp.js";
 import { buildTestApp, seedGroup, sessionCookie, type TestApp } from "./helpers.js";
 
 const PASSWORD = "correct horse 1";
@@ -22,7 +29,8 @@ function buildWithSmtp(overrides: Partial<AccountSettings> = {}): TestApp {
       FEY_SMTP_SECURITY: "none",
       FEY_SMTP_USER: SMTP_USER,
       FEY_SMTP_PASSWORD: SMTP_PASSWORD,
-      FEY_SMTP_FROM: "朋友眼里的我 <noreply@example.com>",
+      FEY_SMTP_FROM: "noreply@example.com",
+      FEY_SMTP_FROM_NAME: "朋友眼里的我（测试）",
     }),
   );
   // 测试里把哈希成本调低，省时间。
@@ -98,6 +106,8 @@ describe("用邮箱验证码重置密码", () => {
     expect(mail.from).toBe("noreply@example.com");
     expect(mail.auth).toEqual({ user: SMTP_USER, password: SMTP_PASSWORD });
     expect(mailHeader(mail.raw, "To")).toBe("azhe@example.com");
+    // 显示名是中文，按 RFC 2047 编码；解出来是配置里的名字。
+    expect(decodeHeaderWords(mailHeader(mail.raw, "From") ?? "")).toBe("朋友眼里的我（测试） <noreply@example.com>");
     expect(mailBody(mail.raw)).toContain("15 分钟内有效，只能用一次");
     const code = resetCodeFrom(mail);
     expect(code).toMatch(/^\d{6}$/);
@@ -359,7 +369,7 @@ describe("发信和限次数的配置", () => {
         FEY_SMTP_HOST: "smtp.example.com",
         FEY_SMTP_USER: SMTP_USER,
         FEY_SMTP_PASSWORD: SMTP_PASSWORD,
-        FEY_SMTP_FROM: "朋友眼里的我 <noreply@example.com>",
+        FEY_SMTP_FROM: "noreply@mail.gensen.cn",
       }),
     ).toEqual({
       kind: "smtp",
@@ -367,7 +377,7 @@ describe("发信和限次数的配置", () => {
       port: 465,
       security: "tls",
       auth: { user: SMTP_USER, password: SMTP_PASSWORD },
-      from: "朋友眼里的我 <noreply@example.com>",
+      from: { address: "noreply@mail.gensen.cn", name: "朋友眼里的我" },
       timeoutMs: 10000,
     });
     const files: Record<string, string> = { "/etc/fey/smtp": `${SMTP_PASSWORD}\n` };
@@ -379,10 +389,16 @@ describe("发信和限次数的配置", () => {
           FEY_SMTP_USER: SMTP_USER,
           FEY_SMTP_PASSWORD_FILE: "/etc/fey/smtp",
           FEY_SMTP_FROM: "noreply@example.com",
+          FEY_SMTP_FROM_NAME: " 朋友眼里的我·内测 ",
         },
         (path) => files[path] ?? "",
       ),
-    ).toMatchObject({ port: 587, security: "starttls", auth: { user: SMTP_USER, password: SMTP_PASSWORD } });
+    ).toMatchObject({
+      from: { address: "noreply@example.com", name: "朋友眼里的我·内测" },
+      port: 587,
+      security: "starttls",
+      auth: { user: SMTP_USER, password: SMTP_PASSWORD },
+    });
     // 不需要登录的中继。
     expect(readMailConfig({ FEY_SMTP_HOST: "relay.internal", FEY_SMTP_FROM: "noreply@example.com" })).toMatchObject({
       auth: null,
@@ -403,6 +419,8 @@ describe("发信和限次数的配置", () => {
       ],
       [{ FEY_SMTP_HOST: "smtp.example.com" }, /FEY_SMTP_FROM/],
       [{ ...base, FEY_SMTP_FROM: "noreply" }, /FEY_SMTP_FROM/],
+      [{ ...base, FEY_SMTP_FROM: "朋友 <noreply@example.com>" }, /FEY_SMTP_FROM_NAME/],
+      [{ ...base, FEY_SMTP_FROM_NAME: "坏<名字>" }, /FEY_SMTP_FROM_NAME/],
       [{ ...base, FEY_SMTP_HOST: "smtp.example.com/path" }, /FEY_SMTP_HOST/],
     ];
     for (const [env, pattern] of cases) {

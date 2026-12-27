@@ -324,15 +324,38 @@ FEY_DEEPSEEK_API_KEY_FILE=/etc/friends-eye/secrets/deepseek-api-key
 
 ### 10.1 发信（SMTP）和用邮箱验证码重置密码
 
-已绑定邮箱的用户忘了密码时，可以让后端给邮箱发一个 6 位验证码，凭它设新密码。发信走通用 SMTP（企业邮箱、QQ 邮箱、阿里云邮件推送等都行），**没配 SMTP 时这个功能关着**：登录页不显示入口，相关接口返回 404，登录、恢复码找回都不受影响。
+已绑定邮箱的用户忘了密码时，可以让后端给邮箱发一个 6 位验证码，凭它设新密码。发信走通用 SMTP，不绑定哪家服务商，换服务商只改配置。**没配 SMTP 时这个功能关着**：登录页不显示入口，相关接口返回 404，登录、恢复码找回都不受影响。
 
-**先在邮箱服务商那边准备**：一个用来发信的邮箱账号，开通 SMTP，拿到 SMTP 服务器地址、端口和授权码（很多服务商的“授权码”不是登录密码，要在邮箱设置里单独生成）。
+下面拿**阿里云邮件推送**、用 `gensen.cn` 下的地址发信举例。别的服务商（企业邮箱、126、QQ 邮箱等）照样填 SMTP 服务器、端口、账号和授权码即可，域名解析按那家的说明做。
+
+#### 10.1.1 在阿里云邮件推送里准备（人在控制台操作）
+
+建议用子域名 `mail.gensen.cn` 发信，不动 `gensen.cn` 本身的邮箱和解析。
+
+1. 开通邮件推送（按量付费，价格以阿里云页面为准），记下所在地域：后面的 SMTP 服务器和 SPF 记录都跟地域走。
+2. **发信域名**里新建 `mail.gensen.cn`，点“配置”，控制台会列出要加的解析记录和每条的值。
+3. 到 `gensen.cn` 的域名解析（阿里云云解析或别的服务商）里加记录。主机记录写的是 `gensen.cn` 下面的那一段；**记录值一律从控制台复制**，下表的值只是示意：
+
+   | 用途       | 记录类型 | 主机记录                                              | 记录值（示意，以控制台为准）                                         | 要不要加                 |
+   | ---------- | -------- | ----------------------------------------------------- | -------------------------------------------------------------------- | ------------------------ |
+   | 所有权验证 | TXT      | `aliyundm.mail`                                       | 控制台给的一串验证码                                                 | 必须                     |
+   | SPF        | TXT      | `mail`                                                | `v=spf1 include:spfdm-cn-hangzhou.aliyun.com -all`（地域不同值不同） | 必须                     |
+   | DKIM       | TXT      | 控制台给的，形如 `aliyun-cn-hangzhou._domainkey.mail` | 控制台给的公钥 `v=DKIM1; k=rsa; p=…`                                 | 必须，不加很容易进垃圾箱 |
+   | MX         | MX       | `mail`                                                | `mxdm.aliyun.com`（优先级 10）                                       | 控制台要求验证时加       |
+   | DMARC      | TXT      | `_dmarc.mail`                                         | `v=DMARC1; p=none; rua=mailto:dmarc_report@service.aliyun.com`       | 建议加                   |
+
+   控制台里可能还有一条用来统计打开和点击的 CNAME（`dmtrace.mail`），验证码邮件用不到，可以不加。加完回到控制台点“验证”，每一项都显示通过才能发信；解析生效可能要几分钟到几小时。
+4. **发信地址**里新建 `noreply@mail.gensen.cn`，类型选“触发邮件”（一封一封发给单个用户的通知类邮件），回信地址可以不设。
+5. 在这个发信地址上“设置 SMTP 密码”。这个 SMTP 密码就是下面的授权码，不是阿里云账号的登录密码。
+6. 记下 SMTP 服务器：华东 1（杭州）是 `smtpdm.aliyun.com`，别的地域控制台写的不一样（比如新加坡是 `smtpdm-ap-southeast-1.aliyun.com`），端口用 465（SSL）。
+
+#### 10.1.2 配到服务器上（主机操作员）
 
 **授权码放文件里**，和 DeepSeek 钥匙一样（第 10 节）：
 
 ```sh
 sudo install -d -m 750 -g friends-eye /etc/friends-eye/secrets
-sudo sh -c 'umask 0227; cat > /etc/friends-eye/secrets/smtp-password'   # 粘贴授权码一行，回车后 Ctrl+D
+sudo sh -c 'umask 0227; cat > /etc/friends-eye/secrets/smtp-password'   # 粘贴 SMTP 密码一行，回车后 Ctrl+D
 sudo chown root:friends-eye /etc/friends-eye/secrets/smtp-password
 sudo chmod 0440 /etc/friends-eye/secrets/smtp-password
 ```
@@ -340,11 +363,12 @@ sudo chmod 0440 /etc/friends-eye/secrets/smtp-password
 **在环境变量文件里加这几行**，再 `sudo systemctl restart friends-eye`：
 
 ```sh
-FEY_SMTP_HOST=smtp.example.com
+FEY_SMTP_HOST=smtpdm.aliyun.com
 FEY_SMTP_SECURITY=tls
-FEY_SMTP_USER=noreply@example.com
+FEY_SMTP_USER=noreply@mail.gensen.cn
 FEY_SMTP_PASSWORD_FILE=/etc/friends-eye/secrets/smtp-password
-FEY_SMTP_FROM=朋友眼里的我 <noreply@example.com>
+FEY_SMTP_FROM=noreply@mail.gensen.cn
+FEY_SMTP_FROM_NAME=朋友眼里的我
 ```
 
 | 配置项                   | 作用                                                                                                                                                  | 默认值                    |
@@ -352,13 +376,14 @@ FEY_SMTP_FROM=朋友眼里的我 <noreply@example.com>
 | `FEY_SMTP_HOST`          | SMTP 服务器地址。不设就关掉这个功能                                                                                                                   | 不设                      |
 | `FEY_SMTP_SECURITY`      | 加密方式：`tls` 一连上就加密（一般是 465 端口）；`starttls` 先连上再升级加密，服务器不支持升级就不发（一般是 587）；`none` 不加密，只许连本机，调试用 | `tls`                     |
 | `FEY_SMTP_PORT`          | 端口                                                                                                                                                  | `tls` 465、`starttls` 587 |
-| `FEY_SMTP_USER`          | 登录 SMTP 的账号，一般就是发信邮箱。不需要登录的内网中继可以不设（那样授权码也不设）                                                                  | 不设                      |
-| `FEY_SMTP_PASSWORD_FILE` | 授权码文件，`root:friends-eye`、`0440`。设了 `FEY_SMTP_USER` 就要设它或 `FEY_SMTP_PASSWORD`                                                           | 不设                      |
+| `FEY_SMTP_USER`          | 登录 SMTP 的账号，阿里云邮件推送就是发信地址。不需要登录的内网中继可以不设（那样授权码也不设）                                                        | 不设                      |
+| `FEY_SMTP_PASSWORD_FILE` | 授权码（阿里云叫 SMTP 密码）所在的文件，`root:friends-eye`、`0440`。设了 `FEY_SMTP_USER` 就要设它或 `FEY_SMTP_PASSWORD`                               | 不设                      |
 | `FEY_SMTP_PASSWORD`      | 直接写授权码（不用文件时），只写在服务器的环境变量文件里；和上一行只能设一个                                                                          | 不设                      |
-| `FEY_SMTP_FROM`          | 发件人，写成 `名字 <地址>` 或只写地址。地址一般要和 `FEY_SMTP_USER` 一致，不然很多服务商会拒发                                                        | 设了服务器就必须设        |
+| `FEY_SMTP_FROM`          | 发件地址，只写地址。要和服务商那边登记的发信地址一致，不然会被拒发                                                                                    | 设了服务器就必须设        |
+| `FEY_SMTP_FROM_NAME`     | 收件人看到的发件人名字，最多 64 个字；名字里有空格时整个值用双引号括起来                                                                              | `朋友眼里的我`            |
 | `FEY_SMTP_TIMEOUT_MS`    | 连接和每一步最多等几毫秒                                                                                                                              | `10000`                   |
 
-配错（加密方式拼错、`none` 却连外部服务器、设了账号没设授权码、授权码文件读不了或是空的、没设发件人）时后端拒绝启动，日志里写明是哪一项，不打印授权码。启动日志“friends-eye 后端启动”那一行里 `smtp` 显示 `smtp.example.com:465 tls` 就是打开了（没配时是 `off`），日志里不出现账号和授权码。换授权码：改文件内容再重启。要关掉：删掉 `FEY_SMTP_HOST` 这一行再重启。
+配错（加密方式拼错、`none` 却连外部服务器、设了账号没设授权码、授权码文件读不了或是空的、没设发件地址或格式不对）时后端拒绝启动，日志里写明是哪一项，不打印授权码。启动日志“friends-eye 后端启动”那一行里 `smtp` 显示 `smtpdm.aliyun.com:465 tls` 就是打开了（没配时是 `off`），日志里不出现账号和授权码。换授权码：改文件内容再重启。要关掉：删掉 `FEY_SMTP_HOST` 这一行再重启。
 
 **验证码的规则**（默认值都能用环境变量改，一般不用动）：
 
@@ -379,7 +404,7 @@ FEY_SMTP_FROM=朋友眼里的我 <noreply@example.com>
 - 库里只存验证码的加盐哈希（`password_reset_codes` 表，启动时自动迁移建好），过期的码下次发码时顺手清掉。
 - 重置成功后这个账号原来所有设备都退出登录，当前设备用新密码登上，和用恢复码找回一样；恢复码不变。
 
-**配好后试一次**：用一个绑定了邮箱的测试账号，在登录页走一遍“用邮箱验证码重置密码”，确认收到信、能用新密码登录、别的设备被退出。收不到信先看垃圾箱，再看后端日志里有没有上面那条错误。
+**配好后试一次**：用一个绑定了邮箱的测试账号，在登录页走一遍“用邮箱验证码重置密码”，确认收到信、能用新密码登录、别的设备被退出。收不到信先看垃圾箱，再看后端日志里有没有上面那条错误；`EAUTH` 先核对发信地址和 SMTP 密码，进垃圾箱多半是 SPF、DKIM 没验证通过（回阿里云控制台看发信域名的验证状态）。
 
 ## 11. 升级和回滚
 

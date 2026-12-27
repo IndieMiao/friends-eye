@@ -144,8 +144,8 @@ export type MailConfig =
       security: SmtpSecurity;
       /** 登录 SMTP 的账号和授权码；不需要登录的中继两个都不设。 */
       auth: { user: string; password: string } | null;
-      /** 发件人，比如 `朋友眼里的我 <noreply@example.com>`。 */
-      from: string;
+      /** 发件地址（FEY_SMTP_FROM）和收件人看到的发件人名字（FEY_SMTP_FROM_NAME）。 */
+      from: { address: string; name: string };
       /** 连接、握手和每一步最多等多久。 */
       timeoutMs: number;
     };
@@ -476,12 +476,15 @@ export function readModelMonthlyBudget(env: NodeJS.ProcessEnv = process.env): nu
 
 const DEFAULT_SMTP_PORTS: Record<SmtpSecurity, number> = { tls: 465, starttls: 587, none: 25 };
 export const DEFAULT_SMTP_TIMEOUT_MS = 10_000;
-/** 发件人：`名字 <地址>` 或只写地址；名字里不能有尖括号和换行。 */
-const SMTP_FROM_PATTERN = /^(?:[^<>\r\n]*<[^\s<>@]+@[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+)$/u;
+/** 发件地址只查大致格式；名字里不能有尖括号、引号和控制字符。 */
+const SMTP_ADDRESS_PATTERN = /^[^\s<>@"]+@[^\s<>@".]+(\.[^\s<>@".]+)+$/u;
+const SMTP_NAME_FORBIDDEN = /[<>"\p{Cc}]/u;
+export const DEFAULT_SMTP_FROM_NAME = "朋友眼里的我";
 
 /**
  * 发信设置（见 MailConfig）：FEY_SMTP_HOST（不设就关）、FEY_SMTP_PORT、FEY_SMTP_SECURITY（tls、starttls 或 none）、
- * FEY_SMTP_USER、授权码 FEY_SMTP_PASSWORD_FILE（推荐）或 FEY_SMTP_PASSWORD、FEY_SMTP_FROM、FEY_SMTP_TIMEOUT_MS。
+ * FEY_SMTP_USER、授权码 FEY_SMTP_PASSWORD_FILE（推荐）或 FEY_SMTP_PASSWORD、发件地址 FEY_SMTP_FROM、
+ * 发件人名字 FEY_SMTP_FROM_NAME（默认“朋友眼里的我”）、FEY_SMTP_TIMEOUT_MS。
  * 报错信息里不带授权码。readFile 可注入，测试里用。
  */
 export function readMailConfig(
@@ -507,11 +510,14 @@ export function readMailConfig(
   if (user !== "" && password === "") {
     throw new Error("设了 FEY_SMTP_USER 就要设 FEY_SMTP_PASSWORD_FILE（授权码文件）或 FEY_SMTP_PASSWORD");
   }
-  const from = env.FEY_SMTP_FROM?.trim() ?? "";
-  if (from === "")
-    throw new Error("设了 FEY_SMTP_HOST 就要设 FEY_SMTP_FROM（发件人，比如 朋友眼里的我 <noreply@example.com>）");
-  if (!SMTP_FROM_PATTERN.test(from)) {
-    throw new Error(`FEY_SMTP_FROM 要写成“名字 <地址>”或只写地址，当前是 ${from}`);
+  const address = env.FEY_SMTP_FROM?.trim() ?? "";
+  if (address === "") throw new Error("设了 FEY_SMTP_HOST 就要设 FEY_SMTP_FROM（发件地址，比如 noreply@example.com）");
+  if (!SMTP_ADDRESS_PATTERN.test(address)) {
+    throw new Error(`FEY_SMTP_FROM 只写发件地址（名字写在 FEY_SMTP_FROM_NAME），当前是 ${address}`);
+  }
+  const name = env.FEY_SMTP_FROM_NAME?.trim() || DEFAULT_SMTP_FROM_NAME;
+  if (SMTP_NAME_FORBIDDEN.test(name) || [...name].length > 64) {
+    throw new Error(`FEY_SMTP_FROM_NAME 最多 64 个字，不能有尖括号、双引号和换行，当前是 ${name}`);
   }
   return {
     kind: "smtp",
@@ -519,7 +525,7 @@ export function readMailConfig(
     port,
     security,
     auth: user === "" ? null : { user, password },
-    from,
+    from: { address, name },
     timeoutMs: readPositiveInt(env, "FEY_SMTP_TIMEOUT_MS", DEFAULT_SMTP_TIMEOUT_MS),
   };
 }

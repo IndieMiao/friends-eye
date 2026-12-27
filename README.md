@@ -131,7 +131,8 @@ pnpm --filter @friends-eye/mobile dev      # 只起手机端
 | `FEY_SMTP_USER`                          | 登录 SMTP 的账号；不需要登录的中继可以不设                                           | 不设                      |
 | `FEY_SMTP_PASSWORD_FILE`                 | 授权码所在的文件（只放一行）；设了账号就要设它或下一行                               | 不设                      |
 | `FEY_SMTP_PASSWORD`                      | 直接写授权码，只写在服务器的环境变量文件里；和上一行只能设一个                       | 不设                      |
-| `FEY_SMTP_FROM`                          | 发件人，`名字 <地址>` 或只写地址                                                     | 设了服务器就必须设        |
+| `FEY_SMTP_FROM`                          | 发件地址，只写地址（要和服务商登记的发信地址一致）                                   | 设了服务器就必须设        |
+| `FEY_SMTP_FROM_NAME`                     | 收件人看到的发件人名字，最多 64 个字                                                 | `朋友眼里的我`            |
 | `FEY_SMTP_TIMEOUT_MS`                    | 连接和每一步最多等几毫秒，正整数                                                     | `10000`                   |
 | `FEY_PASSWORD_RESET_CODE_TTL_MINUTES`    | 验证码有效分钟数，正整数                                                             | `15`                      |
 | `FEY_PASSWORD_RESET_CODE_MAX_ATTEMPTS`   | 一个验证码最多填错几次就作废，正整数                                                 | `5`                       |

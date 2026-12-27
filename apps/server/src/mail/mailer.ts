@@ -36,7 +36,12 @@ export function createSmtpMailer(config: MailConfig): Mailer | null {
   });
   return {
     async send(message) {
-      await transport.sendMail({ from: config.from, to: message.to, subject: message.subject, text: message.text });
+      await transport.sendMail({
+        from: { name: config.from.name, address: config.from.address },
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+      });
     },
     close() {
       transport.close();
