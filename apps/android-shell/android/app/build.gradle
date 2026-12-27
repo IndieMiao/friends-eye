@@ -19,6 +19,11 @@ if (appMinor > 99 || appPatch > 99) {
     throw new GradleException("次版本和修订号要小于 100 才能换算 versionCode，现在是 ${appVersion}")
 }
 
+// 调试签名：pnpm android:apk（scripts/build-apk.mjs）核对过证书指纹后，用这几个环境变量指定打包机长期目录里的固定钥匙。
+// 没设 FEY_ANDROID_KEYSTORE（例如在 Android Studio 里直接构建）时沿用 Android 默认的 ~/.android/debug.keystore。
+// 钥匙和口令都不进仓库，见 README“签名钥匙”一节。
+def feyKeystore = System.getenv('FEY_ANDROID_KEYSTORE')
+
 android {
     namespace = "cn.gensen.friendseye.dev"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -32,6 +37,16 @@ android {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        debug {
+            if (feyKeystore) {
+                storeFile = file(feyKeystore)
+                storePassword = System.getenv('FEY_ANDROID_KEYSTORE_PASSWORD') ?: 'android'
+                keyAlias = System.getenv('FEY_ANDROID_KEY_ALIAS') ?: 'androiddebugkey'
+                keyPassword = System.getenv('FEY_ANDROID_KEY_PASSWORD') ?: storePassword
+            }
         }
     }
     buildTypes {

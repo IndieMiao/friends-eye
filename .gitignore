@@ -12,3 +12,7 @@ coverage/
 .env.*
 release/
 dist-native/
+
+# 签名钥匙只放在打包机上，不进仓库（见 apps/android-shell/README.md“签名钥匙”）
+*.keystore
+*.jks

@@ -183,7 +183,7 @@ pnpm release
 JAVA_HOME=<JDK 21 目录> ANDROID_HOME=<Android SDK 目录> pnpm android:apk
 ```
 
-在 `apps/android-shell/release/` 下产出 `friends-eye-<版本>-android-debug.apk` 和 `.sha256`，包名 `cn.gensen.friendseye.dev`，versionName 和应用版本一致，默认连测试服。需要的 SDK 版本、可调的环境变量、装过旧包要先卸载和已知限制见 [apps/android-shell/README.md](apps/android-shell/README.md)。
+在 `apps/android-shell/release/` 下产出 `friends-eye-<版本>-android-debug.apk` 和 `.sha256`，包名 `cn.gensen.friendseye.dev`，versionName 和应用版本一致，默认连测试服。签名固定用打包机 `~/.local/share/friends-eye/android/debug.keystore` 里的钥匙，出包前核对证书指纹，没有钥匙或指纹对不上就停下。需要的 SDK 版本、签名钥匙怎么放和迁移、可调的环境变量、装过旧包要先卸载和已知限制见 [apps/android-shell/README.md](apps/android-shell/README.md)。
 
 ## 检查命令
 
@@ -191,7 +191,7 @@ JAVA_HOME=<JDK 21 目录> ANDROID_HOME=<Android SDK 目录> pnpm android:apk
 | ------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | install | `pnpm install --frozen-lockfile` | 按锁文件安装依赖                                                                                                           |
 | build   | `pnpm build`                     | `tsc -b` 检查全部包的类型，再构建后端和手机端                                                                              |
-| test    | `pnpm test`                      | Vitest 跑后端和手机端单测                                                                                                  |
+| test    | `pnpm test`                      | Vitest 跑后端、手机端和安卓壳出包脚本的单测                                                                                |
 | lint    | `pnpm lint`                      | Biome 检查格式和代码规范（只检查不改文件；`pnpm format` 自动修）                                                           |
 | deps    | `pnpm check:deps`                | dependency-cruiser 检查依赖方向                                                                                            |
 | e2e     | `pnpm e2e`                       | Playwright 起后端和手机端预览，跑 iPhone 14 与 Pixel 7 两种机型；要先 `pnpm build`，首次运行前 `pnpm e2e:install` 装浏览器 |
