@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installNativeVibrate, vibrateSteps } from "../src/native/vibrate.js";
 
-describe("安卓壳里的振动（FEY-C-82 实验）", () => {
+describe("安卓壳里的振动", () => {
   afterEach(() => {
     vi.useRealTimers();
   });

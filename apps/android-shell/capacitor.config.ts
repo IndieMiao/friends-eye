@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 /**
- * 安卓壳（FEY-C-82 实验）：网页文件打进安装包，页面的网址就是测试服的域名，
+ * 安卓壳：网页文件打进安装包，页面的网址就是测试服的域名，
  * 所以 /api 请求、登录 Cookie 和邀请链接都和浏览器里一样是同源的；
  * /api/ 开头的请求由 MainActivity 放行到真正的测试服，其余从包里读。
  */

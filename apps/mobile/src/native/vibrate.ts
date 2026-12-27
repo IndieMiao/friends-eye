@@ -1,5 +1,5 @@
 /**
- * 安卓壳（apps/android-shell，FEY-C-82 实验）里把网页振动接到原生振动。
+ * 安卓壳（apps/android-shell）里把网页振动接到原生振动。
  * 安卓 WebView 的 navigator.vibrate 不一定生效，壳里改走 Capacitor 的 Haptics 插件；
  * 浏览器里没有 window.Capacitor，什么都不改。
  */

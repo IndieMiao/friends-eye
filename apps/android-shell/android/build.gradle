@@ -24,7 +24,7 @@ allprojects {
     }
 }
 
-// 各模块（含 Capacitor 和插件）统一用本机已装的 build-tools，不让 AGP 去下载默认版本。
+// 各模块（含 Capacitor 和插件）统一用 gradle.properties 里的 feyBuildTools，不让 AGP 去下载默认版本。
 subprojects {
     ['com.android.application', 'com.android.library'].each { id ->
         plugins.withId(id) {

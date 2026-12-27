@@ -8,7 +8,7 @@ import { THEME_BACKGROUND } from "./src/theme/theme.js";
 /** 后端地址，开发和预览时 /api 请求转发到这里。 */
 const apiTarget = process.env.FEY_API_TARGET ?? "http://127.0.0.1:3000";
 const proxy = { "/api": { target: apiTarget, changeOrigin: false } };
-/** 打进安卓壳（apps/android-shell，FEY-C-82 实验）时不要 Service Worker，产物放 dist-native。 */
+/** 打进安卓壳（apps/android-shell）时不要 Service Worker，产物放 dist-native。 */
 const nativeShell = process.env.FEY_NATIVE_SHELL === "1";
 
 export default defineConfig({

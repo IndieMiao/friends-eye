@@ -7,14 +7,26 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// 版本号跟应用走：versionName 取仓库根目录 package.json 的 version，
+// versionCode = 主版本 × 10000 + 次版本 × 100 + 修订号（0.4.1 → 401），版本号升了它就跟着变大。
+def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../../../package.json')).version as String
+def versionMatch = appVersion =~ /^(\d+)\.(\d+)\.(\d+)$/
+if (!versionMatch.matches()) {
+    throw new GradleException("根目录 package.json 的 version 要写成 主.次.修订，现在是 ${appVersion}")
+}
+def (appMajor, appMinor, appPatch) = (1..3).collect { versionMatch.group(it) as int }
+if (appMinor > 99 || appPatch > 99) {
+    throw new GradleException("次版本和修订号要小于 100 才能换算 versionCode，现在是 ${appVersion}")
+}
+
 android {
     namespace = "cn.gensen.friendseye.dev"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "cn.gensen.friendseye.dev"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 4
-        versionName "0.4.1"
+        versionCode appMajor * 10000 + appMinor * 100 + appPatch
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
