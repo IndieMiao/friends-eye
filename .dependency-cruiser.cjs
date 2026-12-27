@@ -56,7 +56,9 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: ["node_modules"] },
-    exclude: { path: "^((apps|packages)/[^/]+|e2e)/(dist|\\.tsbuild)/" },
+    exclude: {
+      path: "^((apps|packages)/[^/]+|e2e)/(dist|dist-native|\\.tsbuild)/|^apps/android-shell/(android|release)/",
+    },
     tsPreCompilationDeps: true,
     combinedDependencies: true,
     enhancedResolveOptions: {

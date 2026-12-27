@@ -11,6 +11,7 @@
 ```
 apps/mobile/      手机端（React + Vite + vite-plugin-pwa）
 apps/server/      后端（Fastify + SQLite/Drizzle）
+apps/android-shell/ 安卓壳（Capacitor 9，出旁加载用的调试安装包）
 packages/shared/  前后端共用的类型和常量
 e2e/              Playwright 端到端测试（模拟 iPhone 14 和 Pixel 7）
 ```
@@ -173,6 +174,16 @@ pnpm release
 ```
 
 构建后在 `release/` 下产出部署包 `friends-eye-<版本>-<系统>-<架构>.tar.gz` 和它的 `.sha256`：内含编译好的后端、生产依赖、数据库迁移和手机端静态文件，后端同时提供页面和接口。版本号在 `packages/shared/src/version.ts` 和各 `package.json`，手机端 关于我 › 设置 › 关于 里能看到。怎么装、环境变量、HTTPS 反向代理、数据目录和备份、生成建群码见 [docs/deploy.md](docs/deploy.md)。
+
+## 安卓调试安装包
+
+有 JDK 21 和 Android SDK 的机器上：
+
+```sh
+JAVA_HOME=<JDK 21 目录> ANDROID_HOME=<Android SDK 目录> pnpm android:apk
+```
+
+在 `apps/android-shell/release/` 下产出 `friends-eye-<版本>-android-debug.apk` 和 `.sha256`，包名 `cn.gensen.friendseye.dev`，versionName 和应用版本一致，默认连测试服。需要的 SDK 版本、可调的环境变量、装过旧包要先卸载和已知限制见 [apps/android-shell/README.md](apps/android-shell/README.md)。
 
 ## 检查命令
 

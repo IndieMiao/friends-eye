@@ -54,7 +54,12 @@ function output(command, args) {
 // 1. 版本号：各 package.json 和共用包里的 APP_VERSION 必须一致。
 const readJson = (path) => JSON.parse(readFileSync(at(path), "utf8"));
 const version = readJson("package.json").version;
-for (const path of ["apps/server/package.json", "apps/mobile/package.json", "packages/shared/package.json"]) {
+for (const path of [
+  "apps/server/package.json",
+  "apps/mobile/package.json",
+  "apps/android-shell/package.json",
+  "packages/shared/package.json",
+]) {
   if (readJson(path).version !== version) fail(`${path} 的版本号不是 ${version}`);
 }
 const shared = readFileSync(at("packages/shared/src/version.ts"), "utf8");
