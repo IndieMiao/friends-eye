@@ -8,6 +8,8 @@ import { THEME_BACKGROUND } from "./src/theme/theme.js";
 /** 后端地址，开发和预览时 /api 请求转发到这里。 */
 const apiTarget = process.env.FEY_API_TARGET ?? "http://127.0.0.1:3000";
 const proxy = { "/api": { target: apiTarget, changeOrigin: false } };
+/** 打进安卓壳（apps/android-shell，FEY-C-82 实验）时不要 Service Worker，产物放 dist-native。 */
+const nativeShell = process.env.FEY_NATIVE_SHELL === "1";
 
 export default defineConfig({
   plugins: [
@@ -18,6 +20,7 @@ export default defineConfig({
       transformIndexHtml: (html) => html.replaceAll("%FEY_THEME_BACKGROUND%", THEME_BACKGROUND),
     },
     VitePWA({
+      disable: nativeShell,
       registerType: "autoUpdate",
       includeAssets: ["apple-touch-icon.png"],
       manifest: {
@@ -61,6 +64,7 @@ export default defineConfig({
       "@friends-eye/shared": fileURLToPath(new URL("../../packages/shared/src/index.ts", import.meta.url)),
     },
   },
+  build: nativeShell ? { outDir: "dist-native" } : {},
   server: { host: "127.0.0.1", port: 5173, strictPort: true, proxy },
   preview: { host: "127.0.0.1", port: 4173, strictPort: true, proxy },
 });

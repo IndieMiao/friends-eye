@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">朋友眼里的我</string>
+    <string name="title_activity_main">朋友眼里的我</string>
+    <string name="package_name">cn.gensen.friendseye.dev</string>
+    <string name="custom_url_scheme">cn.gensen.friendseye.dev</string>
+</resources>
