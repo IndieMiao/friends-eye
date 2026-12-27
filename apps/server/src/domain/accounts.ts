@@ -100,6 +100,11 @@ export function findPasswordAccount(db: Db, email: string): { user: UserRow; pas
   return { user: { id: row.id, nickname: row.nickname }, passwordHash: row.passwordHash };
 }
 
+/** 按规整后的邮箱找账号（不管有没有密码），运营命令用。 */
+export function findUserByEmail(db: Db, email: string): UserRow | null {
+  return db.select({ id: users.id, nickname: users.nickname }).from(users).where(eq(users.email, email)).get() ?? null;
+}
+
 export function getPasswordHash(db: Db, userId: string): string | null {
   return (
     db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId)).get()?.passwordHash ?? null

@@ -7,6 +7,7 @@
 //   pnpm --filter @friends-eye/server admin scenarios rejections [--since …] > rejections.jsonl
 //   pnpm --filter @friends-eye/server admin scenarios remove <题目编号>
 //   pnpm --filter @friends-eye/server admin scenarios restore <题目编号>
+//   pnpm --filter @friends-eye/server admin account recovery-code --email <邮箱>
 // 打包部署后同样的命令是 node dist/src/cli/admin-main.js …（见 docs/deploy.md）。
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -16,9 +17,11 @@ import { sql } from "drizzle-orm";
 import { readConfig } from "../config.js";
 import { openDatabaseFile } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
+import { findUserByEmail, regenerateRecoveryCode } from "../domain/accounts.js";
 import { listGameJudgeUsage } from "../domain/game-usage.js";
 import { createGroupCode } from "../domain/groups.js";
 import { ModelBudget } from "../domain/model-budget.js";
+import { cleanEmail } from "../domain/passwords.js";
 import { exportReports } from "../domain/reports.js";
 import {
   bankSummary,
@@ -30,7 +33,7 @@ import {
 import { listBatchUsage, listRejections } from "../domain/scenario-generator.js";
 
 const USAGE =
-  "用法：admin group-code create [--uses <次数>] [--days <天数>]\n      admin reports export [--since <ISO 时间>]\n      admin db backup --to <备份文件>\n      admin games usage [--since <ISO 时间>]\n      admin scenarios batches|rejections [--since <ISO 时间>]\n      admin scenarios remove|restore <题目编号>";
+  "用法：admin group-code create [--uses <次数>] [--days <天数>]\n      admin reports export [--since <ISO 时间>]\n      admin db backup --to <备份文件>\n      admin games usage [--since <ISO 时间>]\n      admin scenarios batches|rejections [--since <ISO 时间>]\n      admin scenarios remove|restore <题目编号>\n      admin account recovery-code --email <邮箱>";
 
 export interface CliIo {
   out: (line: string) => void;
@@ -56,6 +59,7 @@ export function runAdmin(argv: string[], env: NodeJS.ProcessEnv, io: CliIo, now:
         days: { type: "string" },
         since: { type: "string" },
         to: { type: "string" },
+        email: { type: "string" },
       },
     });
   } catch (error) {
@@ -66,6 +70,8 @@ export function runAdmin(argv: string[], env: NodeJS.ProcessEnv, io: CliIo, now:
   if (resource === "reports" && action === "export") return exportReportsCommand(parsed.values.since, env, io);
   if (resource === "db" && action === "backup") return backupCommand(parsed.values.to, env, io);
   if (resource === "games" && action === "usage") return gameUsageCommand(parsed.values.since, env, io, now);
+  if (resource === "account" && action === "recovery-code")
+    return recoveryCodeCommand(parsed.values.email, env, io, now);
   if (resource === "scenarios")
     return scenariosCommand(action, parsed.positionals[2], parsed.values.since, env, io, now);
   if (resource !== "group-code" || action !== "create") {
@@ -217,6 +223,49 @@ function scenariosCommand(
       io.err(`题库：${summary}。`);
       const month = new ModelBudget(db, config.modelMonthlyBudgetCny, () => now).spentThisMonth() / 1_000_000;
       io.err(`本月（北京时间）模型费用 ¥${month.toFixed(4)}，上限 ¥${config.modelMonthlyBudgetCny}。`);
+    } finally {
+      database.close();
+    }
+    return 0;
+  } catch (error) {
+    io.err((error as Error).message);
+    return 1;
+  }
+}
+
+/**
+ * 给指定邮箱的账号重新生成恢复码（FEY-C-119）：帮忘了密码、也没有恢复码的用户登回。只在主机上用，没有对外的接口。
+ * 旧恢复码立即作废，库里只存新码的哈希；新码只打印到标准输出这一次，不写日志或文件。
+ * 用户拿新码在登录页“忘记密码？用恢复码找回”设新密码，其它设备照找回流程一并退出。
+ * 邮箱格式不对或找不到账号时报错退出，不改数据。
+ */
+function recoveryCodeCommand(emailRaw: unknown, env: NodeJS.ProcessEnv, io: CliIo, now: Date): number {
+  if (typeof emailRaw !== "string" || emailRaw.trim() === "") {
+    io.err(`要用 --email 指定账号的邮箱\n${USAGE}`);
+    return 2;
+  }
+  let email: string;
+  try {
+    email = cleanEmail(emailRaw);
+  } catch {
+    io.err(`邮箱格式不对：${emailRaw}`);
+    return 2;
+  }
+  try {
+    const database = openDatabaseFile(readConfig(env).databasePath);
+    try {
+      runMigrations(database.db);
+      const user = findUserByEmail(database.db, email);
+      if (!user) {
+        io.err(`没有找到邮箱是 ${email} 的账号，没有改动`);
+        return 1;
+      }
+      const code = regenerateRecoveryCode(database.db, user.id, now);
+      io.out(`账号：${user.nickname}（${email}）`);
+      io.out(`新恢复码：${code}`);
+      io.out(
+        "旧恢复码已作废。新码只显示这一次，只交给账号本人：请对方在登录页点“忘记密码？用恢复码找回”，填这个码并设新密码。",
+      );
     } finally {
       database.close();
     }

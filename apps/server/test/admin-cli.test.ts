@@ -5,7 +5,8 @@ import { PRIVACY_API_PATHS } from "@friends-eye/shared";
 import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdmin } from "../src/cli/admin.js";
-import { buildTestApp, join as joinGroup, seedGroup, sendText, T0, type TestApp } from "./helpers.js";
+import { hashCode } from "../src/domain/secrets.js";
+import { buildTestApp, join as joinGroup, seedGroup, sendText, sessionCookie, T0, type TestApp } from "./helpers.js";
 
 const dirs: string[] = [];
 let t: TestApp | undefined;
@@ -136,5 +137,91 @@ describe("运营者命令：备份数据库", () => {
     expect(missing.code).toBe(1);
     expect(missing.err[0]).toContain("不存在");
     expect(run(["db", "backup", "--to", join(dir, "b.db")], { DATABASE_PATH: ":memory:" }).code).toBe(1);
+  });
+});
+
+describe("运营者命令：给指定账号重新生成恢复码", () => {
+  const PASSWORD = "correct horse 1";
+
+  async function emailAccount() {
+    const dir = mkdtempSync(join(tmpdir(), "fey-cli-"));
+    dirs.push(dir);
+    const path = join(dir, "fey.db");
+    t = buildTestApp({ passwordScryptLogN: 10 }, path);
+    const app = t.app;
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/groups",
+      payload: {
+        groupCode: t.groupCode(),
+        name: "深夜食堂",
+        nickname: "阿哲",
+        email: "azhe@example.com",
+        password: PASSWORD,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const cookie = sessionCookie(created);
+    const old = await app.inject({ method: "POST", url: "/api/auth/recovery-code", headers: { cookie }, payload: {} });
+    expect(old.statusCode).toBe(200);
+    return { path, userId: created.json().user.id as string, oldCode: old.json().recoveryCode as string };
+  }
+
+  const recover = (payload: Record<string, unknown>) =>
+    (t as TestApp).app.inject({ method: "POST", url: "/api/auth/recover", payload });
+  const login = (password: string) =>
+    (t as TestApp).app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "azhe@example.com", password },
+    });
+  const storedHash = (userId: string) =>
+    (t as TestApp).database.db.get<{ h: string }>(sql`select recovery_code_hash as h from users where id = ${userId}`)
+      ?.h;
+
+  it("按邮箱生成新恢复码，只在标准输出显示一次；凭新码设新密码登回，旧码作废，库里只存哈希", async () => {
+    const { path, userId, oldCode } = await emailAccount();
+
+    const result = run(["account", "recovery-code", "--email", "  AZhe@Example.COM "], { DATABASE_PATH: path });
+    expect(result.code).toBe(0);
+    expect(result.err).toEqual([]);
+    expect(result.out[0]).toBe("账号：阿哲（azhe@example.com）");
+    const code = result.out[1]?.match(/^新恢复码：(\S+)$/)?.[1] as string;
+    expect(code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
+    expect(result.out[2]).toContain("只交给账号本人");
+    expect(result.out.filter((line) => line.includes(code))).toHaveLength(1);
+    expect(storedHash(userId)).toBe(hashCode(code));
+    expect(storedHash(userId)).not.toContain(code);
+
+    const withOld = await recover({ recoveryCode: oldCode, newPassword: "brand new password" });
+    expect(withOld.statusCode).toBe(401);
+    expect(withOld.json().error).toBe("recovery_code_invalid");
+
+    const recovered = await recover({ recoveryCode: code, newPassword: "brand new password" });
+    expect(recovered.statusCode).toBe(200);
+    expect(recovered.json().user.id).toBe(userId);
+    expect((await login(PASSWORD)).statusCode).toBe(401);
+    expect((await login("brand new password")).statusCode).toBe(200);
+  });
+
+  it("邮箱格式不对、找不到账号或没写 --email 时报错退出，不改数据", async () => {
+    const { path, userId, oldCode } = await emailAccount();
+    const before = storedHash(userId);
+
+    const invalid = run(["account", "recovery-code", "--email", "not-an-email"], { DATABASE_PATH: path });
+    expect(invalid.code).toBe(2);
+    expect(invalid.out).toEqual([]);
+    expect(invalid.err[0]).toContain("邮箱格式不对");
+
+    const missing = run(["account", "recovery-code", "--email", "nobody@example.com"], { DATABASE_PATH: path });
+    expect(missing.code).toBe(1);
+    expect(missing.out).toEqual([]);
+    expect(missing.err[0]).toContain("没有找到");
+
+    expect(run(["account", "recovery-code"], { DATABASE_PATH: path }).code).toBe(2);
+    expect(run(["account", "reset"], { DATABASE_PATH: path }).code).toBe(2);
+
+    expect(storedHash(userId)).toBe(before);
+    expect((await recover({ recoveryCode: oldCode })).statusCode).toBe(200);
   });
 });

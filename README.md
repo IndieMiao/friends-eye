@@ -184,6 +184,12 @@ pnpm --filter @friends-eye/server admin scenarios restore <题目编号>
 
 出题只在后端进程里跑，没有手动出题的命令（每月上限的预留只在后端进程内存里）。
 
+给指定邮箱的账号重新生成恢复码（帮忘了密码和恢复码的用户登回；旧码立即作废，新码只显示这一次、只交给账号本人，见 [docs/deploy.md](docs/deploy.md) 第 10 节）：
+
+```sh
+pnpm --filter @friends-eye/server admin account recovery-code --email <邮箱>
+```
+
 命令读写 `DATABASE_PATH` 指向的数据库，和后端用的是同一个。账号与邀请接口的清单见 `docs/plans/C-8.md`，隐私、屏蔽、举报与撤回见 `docs/plans/C-23.md`。
 
 在安卓模拟器里看：先 `adb reverse tcp:5173 tcp:5173`，再在模拟器浏览器打开 `http://localhost:5173`。
