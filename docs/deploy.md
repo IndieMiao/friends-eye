@@ -1,6 +1,6 @@
 # friends-eye 部署说明
 
-适用版本：0.4.1。部署包里也带着这份说明（`DEPLOY.md`）。
+适用版本：0.4.2。部署包里也带着这份说明（`DEPLOY.md`）。
 
 一台机器上跑一个后端进程：它同时提供接口（`/api/...`）和手机端页面，数据存在一个 SQLite 文件和一个照片目录里。对外由 HTTPS 反向代理（Caddy 或 nginx）接进来，后端本身只监听本机。
 
@@ -28,12 +28,12 @@ pnpm release
 `pnpm release` 依次做这些事：检查各包版本号一致 → `pnpm build`（类型检查、编译后端、构建手机端）→ 取后端的生产依赖 → 组装 → 打包并算 SHA-256。产出在 `release/`：
 
 ```
-release/friends-eye-0.4.1-linux-x64.tar.gz          部署包
-release/friends-eye-0.4.1-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
-release/friends-eye-0.4.1/                          打包用的临时目录，可以删
+release/friends-eye-0.4.2-linux-x64.tar.gz          部署包
+release/friends-eye-0.4.2-linux-x64.tar.gz.sha256   校验值（sha256sum 格式）
+release/friends-eye-0.4.2/                          打包用的临时目录，可以删
 ```
 
-包解开是一个目录 `friends-eye-0.4.1/`：
+包解开是一个目录 `friends-eye-0.4.2/`：
 
 ```
 dist/src/        后端（编译好的 JS）
@@ -51,7 +51,7 @@ DEPLOY.md        本说明
 
 | 放什么               | 位置                                    | 属主                       |
 | -------------------- | --------------------------------------- | -------------------------- |
-| 程序（每版一个目录） | `/opt/friends-eye/releases/0.4.1/`      | root，只读即可             |
+| 程序（每版一个目录） | `/opt/friends-eye/releases/0.4.2/`      | root，只读即可             |
 | 当前版本             | `/opt/friends-eye/current` → 上面的目录 | root                       |
 | 数据库               | `/var/lib/friends-eye/friends-eye.db`   | friends-eye                |
 | 照片                 | `/var/lib/friends-eye/photos/`          | friends-eye                |
@@ -59,11 +59,11 @@ DEPLOY.md        本说明
 
 ```sh
 # 校验并解开
-sha256sum -c friends-eye-0.4.1-linux-x64.tar.gz.sha256
+sha256sum -c friends-eye-0.4.2-linux-x64.tar.gz.sha256
 sudo mkdir -p /opt/friends-eye/releases
-sudo tar -xzf friends-eye-0.4.1-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.4.1 /opt/friends-eye/releases/0.4.1
-sudo ln -sfn /opt/friends-eye/releases/0.4.1 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.4.2-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.4.2 /opt/friends-eye/releases/0.4.2
+sudo ln -sfn /opt/friends-eye/releases/0.4.2 /opt/friends-eye/current
 
 # 运行用户和数据目录（数据目录要能写，程序目录不用）
 sudo useradd --system --home /var/lib/friends-eye --shell /usr/sbin/nologin friends-eye
@@ -429,9 +429,9 @@ FEY_SMTP_FROM_NAME=朋友眼里的我
 
 ```sh
 # 先备份（第 9 节），再解开新版本
-sudo tar -xzf friends-eye-0.4.1-linux-x64.tar.gz -C /opt/friends-eye/releases
-sudo mv /opt/friends-eye/releases/friends-eye-0.4.1 /opt/friends-eye/releases/0.4.1
-sudo ln -sfn /opt/friends-eye/releases/0.4.1 /opt/friends-eye/current
+sudo tar -xzf friends-eye-0.4.2-linux-x64.tar.gz -C /opt/friends-eye/releases
+sudo mv /opt/friends-eye/releases/friends-eye-0.4.2 /opt/friends-eye/releases/0.4.2
+sudo ln -sfn /opt/friends-eye/releases/0.4.2 /opt/friends-eye/current
 sudo systemctl restart friends-eye
 curl -s http://127.0.0.1:3000/api/health
 ```
@@ -538,6 +538,38 @@ sudo systemctl restart friends-eye
 只有库本身出了问题，才照第 9 节“恢复”用升级前的备份恢复数据库和照片目录，这时升级后的数据会丢掉。
 
 **还在 0.3.1 的机器**：直接装 0.4.1，按第 11.2 节做（迁移、题库、配置项都一样，把文中的 0.4.0 换成 0.4.1），不用先装 0.4.0。回滚到 0.3.1 同第 11.2 节，必须用备份恢复。
+
+### 11.4 从 0.4.1 升到 0.4.2
+
+0.4.2 只加了一条运营命令：按邮箱给账号重新生成恢复码（第 10 节“帮忘了密码和恢复码的用户登回”，FEY-C-119）。手机端和「这关怎么过？」都没有变化（见 `CHANGELOG.md`）。
+
+**数据库**：没有新迁移，升级后仍是 0000–0017 共 18 条，库里的东西一样不改。新命令用的是账号表里原有的恢复码一列，不加表也不加列。人写的 100 道题没有改动，启动时不会重新导入或更新。
+
+**环境变量**：不用改，也没有新配置项。原来的文件原样保留，AI 裁判和动态出题开着就还开着，没开就还关着。
+
+**步骤**：
+
+1. 照第 9 节备份数据库和照片目录（这次没有迁移，备份只防万一）。
+2. 照第 11 节开头的命令解开 0.4.2、把 `current` 指过去、`sudo systemctl restart friends-eye`。
+3. 重启时正在进行的对局不会丢：后端起来后从库里接着往下走。
+
+**升级后检查**：
+
+- `/api/health` 返回 `{"status":"ok"}`；启动日志“friends-eye 后端启动”那一行里 `version` 是 `0.4.2`，`gameJudge`、`scenarioGeneration` 和升级前一样（没配钥匙时是 `placeholder`、`off`）。
+- 启动日志里没有“人写题库有 … 道题和题库里已有的题重名”这条告警。
+- 新命令在：照第 10 节的前缀执行 `node dist/src/cli/admin-main.js account recovery-code`（不带邮箱），应报“要用 --email 指定账号的邮箱”并列出用法，退出码 2，不改数据。不要为了试命令对真实账号执行，执行一次就会作废那个账号原来的恢复码。
+- 手机端 关于我 › 设置 › 关于 里版本是 0.4.2；原来的账号不用重新登录，群、消息、照片、表情回应、开过的局和题库都在。
+
+**回滚到 0.4.1**：没有新迁移，0.4.1 能直接读 0.4.2 用过的库，只换回程序就行，升级后发的消息和开过的局都留着：
+
+```sh
+sudo ln -sfn /opt/friends-eye/releases/0.4.1 /opt/friends-eye/current
+sudo systemctl restart friends-eye
+```
+
+用新命令重新生成过的恢复码，回滚后照样能用（库里存的是同一列里的哈希）；只是 0.4.1 里没有这条命令，要再生成就得升回 0.4.2。只有库本身出了问题，才照第 9 节“恢复”用升级前的备份恢复数据库和照片目录，这时升级后的数据会丢掉，备份之后重新生成的恢复码也会回到旧码。
+
+**还在 0.4.0 的机器**：直接装 0.4.2，按第 11.3 节做（没有迁移，把文中的 0.4.1 换成 0.4.2），不用先装 0.4.1；回滚到 0.4.0 同样只换回程序。**还在 0.3.1 的机器**：直接装 0.4.2，按第 11.2 节做（迁移、题库、配置项都一样，把文中的 0.4.0 换成 0.4.2）；回滚到 0.3.1 同第 11.2 节，必须用备份恢复。
 
 ## 12. 排查
 
