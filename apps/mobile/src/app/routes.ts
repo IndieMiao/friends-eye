@@ -153,9 +153,10 @@ export const ROUTES = [
   { id: "invite", path: "/i/:token", screens: ["A4", "A5", "A6"], parent: "/chats" },
 
   // 账号（FEY-C-60，没有交互稿）：没登录时读后端的页面原位换成登录表单；这里是单独的登录页（注册页上“已有账号，去登录”）
-  // 和忘记密码时凭恢复码找回。
+  // 和忘记密码时凭恢复码找回、凭邮箱验证码重置（FEY-C-122，后端配了发信才有入口）。
   { id: "login", path: "/login", screens: [] },
   { id: "recover", path: "/login/recover", screens: [], parent: "/login" },
+  { id: "resetPassword", path: "/login/reset", screens: [], parent: "/login" },
 
   // 拍照
   { id: "camera", path: "/camera", screens: ["C1"], tab: "camera" },
