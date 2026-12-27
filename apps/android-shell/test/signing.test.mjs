@@ -95,6 +95,13 @@ describe("找钥匙和期望指纹", () => {
     });
   });
 
+  it("经 pnpm 运行时，相对路径按 INIT_CWD（执行命令的目录）算", () => {
+    placeKeystore("my.keystore");
+    writeFileSync(join(dir, "my.keystore.cert-sha256"), A);
+    const signing = resolveSigning({ FEY_ANDROID_KEYSTORE: "my.keystore", INIT_CWD: dir }, { home: "/nowhere" });
+    expect(signing.keystore).toBe(join(dir, "my.keystore"));
+  });
+
   it("期望指纹：环境变量优先于钥匙旁边的文件；都没有时停下", () => {
     const keystore = placeKeystore();
     expect(() => resolveSigning({ FEY_ANDROID_KEYSTORE: keystore })).toThrow(/没有配置期望的证书指纹/);

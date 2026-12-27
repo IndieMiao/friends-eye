@@ -41,8 +41,9 @@ const generateCommand = (keystore) =>
  * FEY_ANDROID_KEYSTORE：钥匙路径，默认 ~/.local/share/friends-eye/android/debug.keystore
  * FEY_ANDROID_KEY_ALIAS / FEY_ANDROID_KEYSTORE_PASSWORD / FEY_ANDROID_KEY_PASSWORD：默认是调试钥匙的通用约定
  * FEY_ANDROID_CERT_SHA256：期望的证书 SHA-256；不设时读 <钥匙>.cert-sha256
+ * 相对路径按执行命令的目录算（pnpm 记在 INIT_CWD 里；脚本本身在 apps/android-shell 下运行）。
  */
-export function resolveSigning(env = process.env, { home = homedir(), cwd = process.cwd() } = {}) {
+export function resolveSigning(env = process.env, { home = homedir(), cwd = env.INIT_CWD || process.cwd() } = {}) {
   const configured = env.FEY_ANDROID_KEYSTORE;
   const keystore = configured
     ? isAbsolute(configured)
